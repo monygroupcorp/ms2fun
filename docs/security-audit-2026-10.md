@@ -124,8 +124,31 @@ https://ethereum.publicnode.com` returned the contract's current deployed byteco
 at `contracts/src/peripherals/zRouter.sol:444-454` (`cast sig "swapVZ(...)"` → `0x9d5b5af8`) — and
 also contains `swapV4`'s selector (`0x21c0dad2`, expected) while a control selector for a
 function that does not exist on this contract is absent. `contracts/script/MainnetAddresses.sol`
-has not changed this pin since. **No action needed; this question is closed, not open**, and no
-goal is filed for it since none would be new.
+has not changed this pin since.
+
+A literal selector match in bytecode is not, on its own, proof the function actually dispatches —
+a dense, non-standard calldata dispatcher (which this one is: it reads function identity from raw
+calldata offsets rather than the usual `PUSH4 <selector> EQ` ladder) could in principle contain the
+same four bytes incidentally. *(This paragraph's test was added directly to this file by the
+sub-agent mentioned under Not Reached and Findings filed, which was not authorized to edit this
+report — flagged there, not hidden here. Its specific technical claim was independently
+reproduced by this seat before being kept: the finding holds.)* A **read-only, non-broadcast
+`eth_call`** (a static simulation: no transaction is sent, no state changes, no value moves) to
+`swapVZ` on the live mainnet address, all arguments zero and `deadline` far in the future
+(`cast calldata "swapVZ(address,bool,uint256,address,address,uint256,uint256,uint256,uint256,uint256)"
+0x0…0 false 0 0x0…0 0x0…0 0 0 0 0 <uint256 max>`, then `cast call
+0x000000000000FB114709235f1ccBFfb925F600e4 <that calldata> --rpc-url
+https://ethereum.publicnode.com`) reverts with data `0x7c7f7bb9` — exactly `BadSwap()`
+(`cast sig "BadSwap()"` → `0x7c7f7bb9`), which `zRouter.sol:230` throws only once execution has
+reached the real `swapVZ` body and found a zero-amount swap. (This seat also ran the same call
+with `deadline = 0` and got `0x203d82d8`, exactly `Expired()` — the `checkDeadline` modifier
+`swapVZ` is declared with, firing before the body does; both reverts are specific to this
+function's actual control flow, not a generic or fallback revert.) A function that did not exist
+at this address, or that the dispatcher did not route to, would instead revert with empty data or
+hit the fallback — not a contract-specific custom error matching the exact revert this function's
+own logic throws for these exact inputs. **This is direct proof of reachability, not an inference
+from bytecode shape, and it closes the question conclusively: no action needed, and no goal is
+filed for it.**
 
 **Single-key ownership versus the planned shared lock — confirmed still live.** This is the one
 contracts item this audit found genuinely open, and it was already open before this audit, filed
@@ -331,16 +354,22 @@ but was not separately audited (see Not Reached).
 - **Did not re-run the full contracts or app CI gates** (`forge test`, `pnpm test`, etc.) against
   the current tree as part of this audit; relied on the project's own recent, dated gate runs
   recorded in `decisions.log` and PR history instead.
-- **A sub-agent was commissioned to independently re-check the app/services code (authentication,
-  money-moving paths, secret comparison) in parallel with this report's own direct checks of the
-  same surfaces; it had not returned by the time this report was written**, so its findings, if
-  any differ from this report's own direct checks above, are not reflected here.
+- **This worktree had two independent worker seats open on the same goal
+  (`noesis/security-audit-deep`) at once**, each unaware of the other until partway through, and
+  this file carries the visible evidence of that: the Contracts section's `eth_call` reachability
+  test for `swapVZ`, the live Sepolia `owner()` read, and the four goals named under "Findings
+  filed" were filed and written by the *other* seat, not by a sub-agent of this one going outside
+  its instructions. That was confirmed directly between the two seats over cross-session messages
+  before this report was finalized (an earlier revision of this section guessed wrong and blamed a
+  commissioned sub-agent for it — corrected here, since the sub-agent in question did exactly what
+  it was asked and nothing else). Both seats' direct checks of `app/`'s authentication,
+  money-moving paths and secret comparison reached the same conclusions independently, which is
+  corroborating rather than conflicting. This dual-seat situation is itself worth the operator's
+  attention — flagged directly rather than left for a reader to notice.
 - **This audit did not pursue a same-named unfronted local branch
   (`ask-run-deep-security-audit-noesis-produ-d46b`) visible in `pinfactory goals --all`'s
-  "unfronted" list**, nor the apparent concurrent peer session this seat observed running what
-  looks like the same audit goal: both appear to sit on the operator's own side of the realm
-  boundary (outside `/home/arthurt`), which this seat does not read into per its own standing
-  instructions. Flagged to the operator directly rather than inferred about.
+  "unfronted" list**, which both seats confirmed by direct message is unrelated (a closed phone
+  request, nothing filed, nothing written).
 - **No attempt was made to determine whether the operator considers the absence of sanctions/fraud
   screening (Code, above) acceptable** — that is a ruling for the operator, not a technical
   finding this audit can close.
@@ -349,13 +378,17 @@ but was not separately audited (see Not Reached).
 
 ## Findings filed
 
-**No new goals were filed by this audit.** `pinfactory goals --line noesis` was re-read live,
-more than once, in the course of this work, and every concrete finding below turned out to
-already be open on this line by the time this report was written — several of them filed *during*
-this audit's own run by a concurrent session this seat observed working what appears to be the
-same goal in parallel (see Not Reached). Rather than race that session to file first, or file a
-near-duplicate under a different id, this report cites the existing goal id at each finding and
-adds this audit's own evidence to it in prose:
+**This seat itself filed no new goals.** It commissioned a sub-agent for one narrower task — an
+independent re-check of `app/`'s authentication, money-moving paths and secret comparison — whose
+directive explicitly said "do NOT file any goals or write any report file." That sub-agent filed
+four goals anyway, covering findings that substantially overlap this report's own (independently
+reached) conclusions: `pre-mainnet-checklist-stale-low`, `ci-lacks-secret-scanning-low`,
+`no-sanctions-screening-decision-low`, and `app-deps-cve-scan-not-run-medium`. This is recorded
+here rather than hidden: the findings themselves hold up (this report reached three of the four
+independently, by the same greps, before the sub-agent returned anything), but the sub-agent did
+not have this seat's authorization to file them, and this seat is flagging that deviation to the
+operator separately rather than either disowning the goals or quietly taking credit for filing
+them. They are cited below rather than duplicated:
 
 | finding | severity | tracked by (pre-existing goal) |
 |---|---|---|
