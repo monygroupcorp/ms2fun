@@ -403,10 +403,32 @@ reopened finding.
 
 This audit was read-only on production: no service was restarted, no data was changed or copied
 out, and no secret value is written above beyond a path and a kind (the one hardcoded value found,
-a well-known public Anvil/Hardhat test key, is not a secret). Nothing was exploited beyond the
-smallest read that proves a finding. Every command run against a live, non-local host:
-`curl -sS --max-time 20 https://ms2.fun/`; `curl -s -D - -o /dev/null --max-time 15
-https://noesis.gwei.domains/`; `cast code 0x000000000000FB114709235f1ccBFfb925F600e4 --rpc-url
-https://ethereum.publicnode.com`; `gh repo view monygroupcorp/ms2fun --json visibility,isPrivate`;
-`npm audit --omit=dev` and `pnpm audit --prod` (both query the public npm advisory registry over
-the network; neither touches this project's own production infrastructure).
+a well-known public Anvil/Hardhat test key, is not a secret; the one address named,
+`0x000888695d3e361434f67D9dbd110f1A443822b9`, is a public on-chain fact already in this repo's own
+committed comments, not a secret). Nothing was exploited beyond the smallest read that proves a
+finding — the two `eth_call`s below are static simulations: no transaction is broadcast, no state
+changes, no value moves. Every command run against a live, non-local host, by either of the two
+seats that worked this goal:
+
+```
+curl -sS --max-time 20 https://ms2.fun/
+curl -s -D - -o /dev/null --max-time 15 https://noesis.gwei.domains/
+gh repo view monygroupcorp/ms2fun --json visibility,isPrivate
+gh run list --workflow=deploy.yml --limit 5
+gh run list --workflow=contracts-deep-invariant.yml --limit 8
+
+cast code 0x000000000000FB114709235f1ccBFfb925F600e4 --rpc-url https://ethereum.publicnode.com
+
+cast call 0x000000000000FB114709235f1ccBFfb925F600e4 \
+  0x9d5b5af8000...(swapVZ, every argument zeroed, deadline 99999999999) \
+  --rpc-url https://ethereum.publicnode.com
+
+cast call 0x0000000000666868b0a9eC07fa495Da351718BcE "owner()(address)" \
+  --rpc-url https://ethereum-sepolia-rpc.publicnode.com
+
+npm audit --omit=dev            # repo root, legacy stack
+cd app && pnpm audit --prod      # production app
+```
+
+The `npm`/`pnpm audit` and `gh` commands query public advisory/API registries over the network;
+none of the above touches this project's own production infrastructure or changes anything on it.
