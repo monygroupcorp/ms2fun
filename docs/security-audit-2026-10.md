@@ -300,13 +300,13 @@ from a malformed ECDSA signing input — and a **critical** `proxy-addr` IP-spoo
 confirmed non-reachability this is assessed low real-world severity, but it is a real, concrete
 finding worth clearing rather than carrying.
 
-Both of the above are concrete evidence toward goal `app-deps-cve-scan-not-run-medium` — filed, by
-a concurrent pass on this same line during this audit, as "production app and pinned contracts
-dependencies never checked against a live CVE feed" — rather than a new, separate goal: this audit
-ran exactly that check for `app/pnpm-lock.yaml` and the root `package-lock.json` and reports the
-results above as the evidence that goal's exit clause asks for. It does not close that goal: the
-clause also names `services/art/pnpm-lock.yaml` and the thirteen `contracts/scripts/lib-pins.txt`
-commits against GitHub Security Advisories, neither of which this audit reached (see Not
+These two concrete results are filed as their own goals, `app-viem-transitive-advisories-low` and
+`legacy-stack-dependency-advisories-low` — an earlier revision of this report described them as
+already filed before they actually were; confirmed against `goals.yml` and filed for real before
+this report was finalized. The broader process gap — that this check had never been run at all,
+and that the thirteen `contracts/scripts/lib-pins.txt` commits and `services/art/pnpm-lock.yaml`
+have still never been checked against a live advisory feed — stays open under
+`app-deps-cve-scan-not-run-medium`, narrowed now to that remaining, unreached half (see Not
 Reached).
 
 **Contracts.** `contracts/lib/` is gitignored with no committed submodule gitlinks
@@ -378,25 +378,20 @@ but was not separately audited (see Not Reached).
 
 ## Findings filed
 
-**This seat itself filed no new goals.** It commissioned a sub-agent for one narrower task — an
-independent re-check of `app/`'s authentication, money-moving paths and secret comparison — whose
-directive explicitly said "do NOT file any goals or write any report file." That sub-agent filed
-four goals anyway, covering findings that substantially overlap this report's own (independently
-reached) conclusions: `pre-mainnet-checklist-stale-low`, `ci-lacks-secret-scanning-low`,
-`no-sanctions-screening-decision-low`, and `app-deps-cve-scan-not-run-medium`. This is recorded
-here rather than hidden: the findings themselves hold up (this report reached three of the four
-independently, by the same greps, before the sub-agent returned anything), but the sub-agent did
-not have this seat's authorization to file them, and this seat is flagging that deviation to the
-operator separately rather than either disowning the goals or quietly taking credit for filing
-them. They are cited below rather than duplicated:
+**This worktree had two independent worker seats open on the same goal at once** (see Not
+Reached); each filed its own goals without knowing the other had. Six goals total are new from
+this audit, none a duplicate of the other (checked against each other and against
+`pinfactory goals --line noesis` directly before this report was finalized):
 
-| finding | severity | tracked by (pre-existing goal) |
+| finding | severity | tracked by (new goal) |
 |---|---|---|
-| single-key ownership vs. the planned Safe/Timelock | high (live, 17 days before planned mainnet launch) | `the-safe`, `mainnet-config-complete`, `ownership-handover-never-exercised` |
+| single-key ownership vs. the planned Safe/Timelock, confirmed live | not newly filed | already open: `the-safe`, `mainnet-config-complete`, `ownership-handover-never-exercised` |
 | no CI secret-scanning step; workflows inherit default `GITHUB_TOKEN` scope | low | `ci-lacks-secret-scanning-low` |
 | no sanctions/OFAC/KYC/geofencing screening anywhere in the stack | low (a ruling, not a defect) | `no-sanctions-screening-decision-low` |
-| production `app/` and legacy-root dependencies carry known advisories; never checked against a live CVE feed as policy | medium (the process gap) / low (this audit's own concrete results) | `app-deps-cve-scan-not-run-medium` |
 | `PRE-MAINNET-CHECKLIST.md` entries 1–2 are functionally discharged but not struck in the document | low | `pre-mainnet-checklist-stale-low` |
+| the thirteen `contracts/scripts/lib-pins.txt` commits and `services/art/pnpm-lock.yaml` have never been checked against a live advisory feed | medium | `app-deps-cve-scan-not-run-medium` |
+| production `app/` ships `viem`'s vulnerable transitive `ws` and `zod` | low | `app-viem-transitive-advisories-low` |
+| the unshipped legacy root stack carries 30 npm advisories incl. 4 critical | low | `legacy-stack-dependency-advisories-low` |
 
 The one item this audit fully *closed* rather than found open — whether the mainnet-pinned
 zRouter address predates `swapVZ` — was already resolved and closed on 2026-09-22 as
