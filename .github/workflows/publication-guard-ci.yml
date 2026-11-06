@@ -9,17 +9,23 @@ name: publication-guard
 # So the guard runs on EVERY push and pull request, with no path filter. A path filter would be the
 # same mistake in a smaller form: the next writer to leak will not be a path anybody thought to list.
 #
-# What this job is NOT: a gate that holds the content back. Actions run after the push, so a red run
-# here means the bytes are already on the remote. `projects/` is gitignored so the common case never
-# gets staged; this job is the backstop that makes a leak loud rather than silent, and it is the
-# reason a second one gets noticed on the day instead of five days later.
+# What the `tree` job below is NOT: a gate that holds the content back. Actions run after the push,
+# so a red run here means the bytes are already on the remote. `projects/` is gitignored so the
+# common case never gets staged; this job is the backstop that makes a leak loud rather than silent,
+# and it is the reason a second one gets noticed on the day instead of five days later.
 #
-# Read-only, no network, no key. It checks what a tracked file SAYS about the machine — it does not
-# check for secrets, which is a different problem with different tools.
+# `tree` is read-only, no network, no key. It checks what a tracked file SAYS about the machine —
+# it does not check for secrets, which is a different problem with different tools. `secrets` below
+# is that different tool: it runs TruffleHog over the full git history on every push and PR, same
+# no-path-filter reasoning, so a credential pasted into one commit and deleted in the next is still
+# caught here instead of only in the commit that introduced it.
 
 on:
   push:
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   tree:
@@ -38,3 +44,28 @@ jobs:
 
       - name: No tracked file describes the machine it was written on
         run: node tools/check-no-local-paths.mjs
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 — TruffleHog's git mode walks the full history, not just the pushed range,
+      # so a secret committed once and removed later is still caught here.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Pinned to a tagged release, installed from the project's own install script rather than
+      # the marketplace action: the marketplace action's BASE/HEAD handling has known edge cases on
+      # single-commit pushes, and a full-history scan sidesteps needing it to compute a range at all.
+      - name: Install TruffleHog
+        run: curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/v3.99.8/scripts/install.sh | sh -s -- -b /usr/local/bin v3.99.8
+
+      # --only-verified: fail (exit 183) only on a secret TruffleHog confirmed live against the
+      # real provider API, not merely shaped like one. A full-history scan on THIS repo already
+      # turns up two dead, unverified, provider-rejected tokens pasted into an archived report in a
+      # past commit (contracts/archive/, deleted since) — the same backstop that cannot delete a
+      # past leak from published history (see the header above) also cannot fail the gate on it
+      # forever, or the next real leak drowns in a permanently-red check nobody reads. A verified
+      # hit has no such ambiguity, so it stays a hard fail.
+      - name: Scan full git history for leaked credentials
+        run: trufflehog git file://. --only-verified --fail --no-update --github-actions
