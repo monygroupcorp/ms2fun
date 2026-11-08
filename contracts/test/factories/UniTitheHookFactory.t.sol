@@ -2,6 +2,7 @@
 pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
+import { Ownable } from "solady/auth/Ownable.sol";
 import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { UniTitheHookFactory } from "../../src/factories/erc404/hooks/UniTitheHookFactory.sol";
@@ -10,6 +11,7 @@ import { HookAddressMiner } from "../../src/factories/erc404/hooks/HookAddressMi
 import { IAlignmentHookFactory } from "../../src/factories/erc404/hooks/IAlignmentHookFactory.sol";
 import { IAlignmentHook } from "../../src/factories/erc404/hooks/IAlignmentHook.sol";
 import { IAlignmentVault } from "../../src/interfaces/IAlignmentVault.sol";
+import { SafeOwnable } from "../../src/shared/SafeOwnable.sol";
 
 /**
  * @title UniTitheHookFactoryTest
@@ -21,6 +23,8 @@ import { IAlignmentVault } from "../../src/interfaces/IAlignmentVault.sol";
  *         v4-profile fork test). See UniAlignmentV4Hook_RealSettlement.t.sol.
  */
 contract UniTitheHookFactoryTest is Test {
+    event HookOwnerUpdated(address indexed previousHookOwner, address indexed newHookOwner);
+
     UniTitheHookFactory internal factory;
 
     // Non-zero dummy PoolManager — the hook ctor only null-checks it; nothing here calls into it.
@@ -122,6 +126,48 @@ contract UniTitheHookFactoryTest is Test {
         new UniTitheHookFactory(DUMMY_PM, WETH, address(0), REGISTRY);
         vm.expectRevert(UniTitheHookFactory.InvalidAddress.selector);
         new UniTitheHookFactory(DUMMY_PM, WETH, HOOK_OWNER, address(0));
+    }
+
+    /// @dev The constructor stamps the initial `hookOwner` through the same event `setHookOwner` uses,
+    ///      so a reader watching one topic sees every change to the value, including the first.
+    function test_constructor_emitsHookOwnerUpdated() public {
+        vm.expectEmit(true, true, true, true);
+        emit HookOwnerUpdated(address(0), HOOK_OWNER);
+        new UniTitheHookFactory(DUMMY_PM, WETH, HOOK_OWNER, REGISTRY);
+    }
+
+    function test_setHookOwner_updatesStateAndEmits() public {
+        address newHookOwner = address(0xCAFE);
+        vm.expectEmit(true, true, true, true, address(factory));
+        emit HookOwnerUpdated(HOOK_OWNER, newHookOwner);
+        factory.setHookOwner(newHookOwner);
+        assertEq(factory.hookOwner(), newHookOwner, "hookOwner updated to the new value");
+    }
+
+    /// @dev `hookOwner` is baked into the init-code hash `deployHook` mines against (see
+    ///      `test_deployHook_produces_distinct_hooks_per_call`'s sibling, the per-param-change test
+    ///      above), so a zero `hookOwner` would hand the next deployed hook an owner of `address(0)` —
+    ///      the hook constructor's own `InvalidAddress` guard is the second line of defense, this one
+    ///      is the first.
+    function test_setHookOwner_rejectsZero() public {
+        vm.expectRevert(UniTitheHookFactory.InvalidAddress.selector);
+        factory.setHookOwner(address(0));
+    }
+
+    function test_setHookOwner_onlyOwner() public {
+        vm.prank(address(0xDEAD));
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        factory.setHookOwner(address(0xCAFE));
+    }
+
+    /// @dev This factory stamps `hookOwner` into every future hook and nothing else can ever move it,
+    ///      so it is `SafeOwnable`, not plain Solady `Ownable`, for the same reason the vault factories
+    ///      are (L-3, 2026-09-17): a renounce here would freeze `hookOwner` at whatever it last was —
+    ///      including the deployer EOA, if renounced before `MigrateOwnership` runs — for every hook
+    ///      this factory deploys from then on, with no address left able to call `setHookOwner`.
+    function test_renounceOwnership_disabled() public {
+        vm.expectRevert(SafeOwnable.RenounceDisabled.selector);
+        factory.renounceOwnership();
     }
 
     /**

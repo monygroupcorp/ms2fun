@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import { Ownable } from "solady/auth/Ownable.sol";
 import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
 import { IAlignmentVault } from "../../../interfaces/IAlignmentVault.sol";
 import { IAlignmentHookFactory } from "./IAlignmentHookFactory.sol";
 import { HookAddressMiner } from "./HookAddressMiner.sol";
 import { UniAlignmentV4Hook } from "./UniAlignmentV4Hook.sol";
 import { IMasterRegistry } from "../../../master/interfaces/IMasterRegistry.sol";
+import { SafeOwnable } from "../../../shared/SafeOwnable.sol";
 
 /**
  * @title UniTitheHookFactory
@@ -24,19 +24,21 @@ import { IMasterRegistry } from "../../../master/interfaces/IMasterRegistry.sol"
  *      DeployCore); `deployHook` supplies only the per-graduation data (vault, benefactor, fees, pool).
  *      The hook constructor's `validateHookPermissions()` is the on-chain guard against a bad address.
  *
- *      The hook owner is not an immutable, and this factory is `Ownable`. Each deployed hook's owner
- *      holds `setLpFeeRate` and `rescueQueuedFees` on that hook for its whole life, fixed at the hook's
- *      construction. An immutable owner set to the deploying EOA would leave every hook owned by that
- *      key past the governance handover, with no path to move it. So `hookOwner` is owner-settable
- *      state, and `script/MigrateOwnership.s.sol` moves both the factory and, via `setHookOwner`, the
- *      owner of the hooks it goes on to deploy.
+ *      The hook owner is not an immutable, and this factory is `SafeOwnable`: single-step transfer, no
+ *      renounce. Each deployed hook's owner holds `setLpFeeRate` and `rescueQueuedFees` on that hook
+ *      for its whole life, fixed at the hook's construction. An immutable owner set to the deploying
+ *      EOA would leave every hook owned by that key past the governance handover, with no path to move
+ *      it. So `hookOwner` is owner-settable state, moved only by this factory's owner — a renounce
+ *      here would freeze `hookOwner` for every hook deployed from then on, with no address left able to
+ *      call `setHookOwner`. `script/MigrateOwnership.s.sol` moves both the factory and, via
+ *      `setHookOwner`, the owner of the hooks it goes on to deploy.
  *
  *      The mined address varies across attempts: the scan starts at a block-derived offset so that a
  *      mine which does not fit in one block is retryable in the next. The hook's identity is fixed:
  *      the init-code hash over the creation code and all ten constructor arguments, which
  *      `deployedHook` keys on, so one parameterization yields one hook.
  */
-contract UniTitheHookFactory is IAlignmentHookFactory, Ownable {
+contract UniTitheHookFactory is IAlignmentHookFactory, SafeOwnable {
     /// @notice Uniswap v4 PoolManager the deployed hooks bind to (immutable, factory config).
     IPoolManager public immutable poolManager;
 
@@ -96,8 +98,9 @@ contract UniTitheHookFactory is IAlignmentHookFactory, Ownable {
         weth = _weth;
         hookOwner = _hookOwner;
         masterRegistry = _masterRegistry;
-        // Plain Solady `Ownable` like the other factories, so `MigrateOwnership` handles it in the
-        // same loop.
+        // `SafeOwnable`, like the other factories that own something with no recovery path: an
+        // ownerless factory could never move `hookOwner` off whatever it was last set to, including
+        // the deployer. `MigrateOwnership` still handles the single-step transfer in its usual loop.
         _initializeOwner(msg.sender);
         emit HookOwnerUpdated(address(0), _hookOwner);
     }
