@@ -71,7 +71,9 @@ function option(name: string): string | undefined {
 }
 
 function defaultVersion(): string {
-  const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: appDir }).toString().trim()
+  const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: appDir })
+    .toString()
+    .trim()
   return `commit-${sha}`
 }
 

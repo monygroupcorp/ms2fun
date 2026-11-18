@@ -41,10 +41,12 @@ contract DeployFrontendRegistrySepoliaTest is Test {
         nodes[0] = keccak256("noesis.gwei.domains");
         nodes[1] = keccak256("noesis.wei.domains");
 
-        // deploy() calls addEnsName as the deploying account, so the owner it initializes with
-        // must be this test contract — exactly as a real run needs owner == the broadcaster when
-        // nodes are supplied at deploy time (see DeployFrontendRegistrySepolia's own require).
-        (, address proxy) = deployer.deploy(address(this), address(resolver), nodes);
+        // deploy() is called externally (as `forge script`'s run() -> deploy() is not, but a test
+        // calling deployer.deploy(...) is), so the addEnsName calls it makes are seen by the
+        // registry as coming from `deployer`, not from this test contract. The owner it
+        // initializes with must match that — exactly as a real run needs owner == the broadcaster
+        // when nodes are supplied at deploy time (see DeployFrontendRegistrySepolia's own require).
+        (, address proxy) = deployer.deploy(address(deployer), address(resolver), nodes);
         FrontendRegistry registry = FrontendRegistry(proxy);
 
         assertTrue(registry.isEnsNode(nodes[0]));
@@ -63,27 +65,38 @@ contract DeployFrontendRegistrySepoliaTest is Test {
         deployer.deploy(owner, address(resolver), nodes);
     }
 
+    /// @dev Deploys with no nodes, owned by `owner`, then adds both directly as `owner` — deploying
+    ///      with the nodes already populated would need owner == `deployer` (deploy()'s own
+    ///      addEnsName calls land as `deployer`, the immediate caller, not as whoever called
+    ///      `deployer.deploy(...)`), which is not the fact this helper is for.
     function _deployedWithTwoNodes() internal returns (FrontendRegistry registry, bytes32 node1, bytes32 node2) {
         node1 = keccak256("noesis.gwei.domains");
         node2 = keccak256("noesis.wei.domains");
-        bytes32[] memory nodes = new bytes32[](2);
-        nodes[0] = node1;
-        nodes[1] = node2;
-        (, address proxy) = deployer.deploy(owner, address(resolver), nodes);
+        (, address proxy) = deployer.deploy(owner, address(resolver), new bytes32[](0));
         registry = FrontendRegistry(proxy);
+
+        vm.prank(owner);
+        registry.addEnsName(node1);
+        vm.prank(owner);
+        registry.addEnsName(node2);
     }
 
     function test_addNodes_addsEachNodeAsTheOwner() public {
-        (FrontendRegistry registry,,) = _deployedWithTwoNodes();
-        bytes32 node3 = keccak256("ms2fun.wei");
+        AddFrontendRegistryEnsName adder = new AddFrontendRegistryEnsName();
+        // Registry owner is the adder script instance itself: that is what msg.sender reads as,
+        // seen by the registry, once `adder.addNodes(...)` is called below — not whoever called
+        // `adder.addNodes`, and not any address a `vm.prank` set before this `new` (a prank's
+        // one-shot effect lands on the CREATE below, not on a call made after it).
+        (, address proxy) = deployer.deploy(address(adder), address(resolver), new bytes32[](0));
+        FrontendRegistry registry = FrontendRegistry(proxy);
+        bytes32 node = keccak256("ms2fun.wei");
 
         bytes32[] memory toAdd = new bytes32[](1);
-        toAdd[0] = node3;
-        vm.prank(owner);
-        new AddFrontendRegistryEnsName().addNodes(registry, toAdd);
+        toAdd[0] = node;
+        adder.addNodes(registry, toAdd);
 
-        assertTrue(registry.isEnsNode(node3));
-        assertEq(registry.getManagedNodes().length, 3);
+        assertTrue(registry.isEnsNode(node));
+        assertEq(registry.getManagedNodes().length, 1);
     }
 
     function test_addNodes_revertsIfNotCalledByTheOwner() public {
@@ -91,16 +104,27 @@ contract DeployFrontendRegistrySepoliaTest is Test {
         bytes32[] memory toAdd = new bytes32[](1);
         toAdd[0] = keccak256("ms2fun.wei");
 
+        AddFrontendRegistryEnsName adder = new AddFrontendRegistryEnsName();
         vm.expectRevert();
-        new AddFrontendRegistryEnsName().addNodes(registry, toAdd);
+        adder.addNodes(registry, toAdd);
     }
 
     function test_publish_pointsEveryManagedNodeInOneCall() public {
-        (FrontendRegistry registry, bytes32 node1, bytes32 node2) = _deployedWithTwoNodes();
+        PublishFrontendRegistryRelease publisher = new PublishFrontendRegistryRelease();
+        bytes32 node1 = keccak256("noesis.gwei.domains");
+        bytes32 node2 = keccak256("noesis.wei.domains");
+        // Owned by the publisher script instance, so publisher.publish(...) below is an authorized
+        // call; nodes are added directly as that same owner rather than at deploy time (deploy()'s
+        // own addEnsName calls would land as `deployer`, not as `publisher`).
+        (, address proxy) = deployer.deploy(address(publisher), address(resolver), new bytes32[](0));
+        FrontendRegistry registry = FrontendRegistry(proxy);
+        vm.prank(address(publisher));
+        registry.addEnsName(node1);
+        vm.prank(address(publisher));
+        registry.addEnsName(node2);
         bytes memory contentHash = hex"e3010170122001020304";
 
-        vm.prank(owner);
-        uint256 nodeCount = new PublishFrontendRegistryRelease().publish(registry, contentHash, "commit-abc1234", "");
+        uint256 nodeCount = publisher.publish(registry, contentHash, "commit-abc1234", "");
 
         assertEq(nodeCount, 2);
         assertEq(registry.releaseCount(), 1);
@@ -114,8 +138,8 @@ contract DeployFrontendRegistrySepoliaTest is Test {
         (, address proxy) = deployer.deploy(owner, address(resolver), new bytes32[](0));
         FrontendRegistry registry = FrontendRegistry(proxy);
 
-        vm.prank(owner);
+        PublishFrontendRegistryRelease publisher = new PublishFrontendRegistryRelease();
         vm.expectRevert("PublishFrontendRegistryRelease: no managed ENS nodes");
-        new PublishFrontendRegistryRelease().publish(registry, hex"e301", "commit-abc1234", "");
+        publisher.publish(registry, hex"e301", "commit-abc1234", "");
     }
 }
