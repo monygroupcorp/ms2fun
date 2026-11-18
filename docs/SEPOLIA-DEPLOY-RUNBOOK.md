@@ -902,6 +902,57 @@ This is rth's wallet transaction, from the address that holds the name. Set the 
 to the CID, then load `https://noesis.gwei.domains/`, confirm the footer shows the expected commit,
 and walk one deep link (`#/collections`).
 
+### 7.3a Point the name through `FrontendRegistry` instead
+
+`contracts/src/registry/FrontendRegistry.sol` turns §7.3 into one contract call that updates both
+noesis.gwei.domains and noesis.wei.domains atomically, in exchange for a one-time setup per name.
+Ruled 2026-11-18 (card `sepolia-contract-redeploy.html`): a **Sepolia-only** instance, owned by rth's
+own key rather than a Timelock — there is no DAO on Sepolia, so the mainnet-governance shape the
+contract was written for does not apply here.
+
+**Setup, once:**
+
+1. Deploy it, broadcasting from the same keystore that holds the names — the deployer becomes the
+   owner, so this must not be `SepoliaSalts.DEPLOYER`:
+
+   ```
+   cd contracts
+   FRONTEND_REGISTRY_ENS_RESOLVER=<the resolver the gwei.domains/wei.domains system actually uses> \
+   forge script script/DeployFrontendRegistrySepolia.s.sol \
+     --account <keystore holding the names> --rpc-url <sepolia-rpc> --broadcast
+   ```
+
+   `FRONTEND_REGISTRY_ENS_RESOLVER` is required and never defaulted — this script does not guess it.
+   Writes `contracts/deployments/sepolia-frontend-registry.json` (proxy, implementation, owner,
+   resolver).
+
+2. Add the two managed nodes, once their `bytes32` identifiers are confirmed (this script does not
+   assume a particular hashing convention — supply whatever the resolver expects):
+
+   ```
+   FRONTEND_REGISTRY=<proxy from step 1> FRONTEND_REGISTRY_ENS_NODES=<node1>,<node2> \
+   forge script script/AddFrontendRegistryEnsName.s.sol \
+     --account <keystore holding the names> --rpc-url <sepolia-rpc> --broadcast
+   ```
+
+3. **The one manual step that does not go away.** On each name, approve the registry's proxy address
+   with the resolver's own per-name approval call, so the registry can call `setContenthash` on that
+   name's behalf — ENS's own authorization step, which no contract can perform for itself. This is
+   one signature per name, not per release.
+
+**Every release after that**, from `app/`:
+
+```
+SEPOLIA_RPC_URL=<sepolia-rpc> FRONTEND_REGISTRY_ACCOUNT=<keystore holding the names> \
+pnpm release:point <cid> --broadcast
+```
+
+This derives the ENSIP-7 `ipfs-ns` contenthash from the CID and broadcasts
+`FrontendRegistry.publishRelease`, which updates every managed node in the one call — replacing the
+per-name "open the dapp, paste the CID, sign" of §7.3 with one signature regardless of how many
+names are managed. Without `--broadcast` it only prints the computed contenthash and the command it
+would run.
+
 ---
 
 ## 8. What cannot be taken back

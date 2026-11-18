@@ -36,7 +36,8 @@
     "rpc:check": "tsx scripts/check-rpcs.ts",
     "release:sepolia": "tsx scripts/ipfs-dist/release.ts",
     "release:verify": "tsx scripts/ipfs-dist/verify-release.ts",
-    "art:examples": "tsx scripts/art-examples/write.ts"
+    "art:examples": "tsx scripts/art-examples/write.ts",
+    "release:point": "tsx scripts/release-point.ts"
   },
   "dependencies": {
     "@ipld/car": "5.4.7",
