@@ -74,7 +74,11 @@ const adminWallet = createWalletClient({
 
 /** Find a seeded ERC-404 instance by name via the factory's InstanceCreated logs. */
 async function findInstanceByName(target: string): Promise<Address> {
-  const logs = await client.getLogs({ address: FACTORY, fromBlock: DEPLOY_BLOCK, toBlock: 'latest' })
+  const logs = await client.getLogs({
+    address: FACTORY,
+    fromBlock: DEPLOY_BLOCK,
+    toBlock: 'latest',
+  })
   for (const log of logs) {
     if (log.topics[0] !== INSTANCE_CREATED || !log.topics[1]) continue
     const instance = `0x${log.topics[1].slice(26)}` as Address

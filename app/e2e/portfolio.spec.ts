@@ -47,7 +47,11 @@ const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 const testClient = createTestClient({ mode: 'anvil', chain: forkChain, transport: http(ANVIL_RPC) })
-const adminWallet = createWalletClient({ account: ADMIN, chain: forkChain, transport: http(ANVIL_RPC) })
+const adminWallet = createWalletClient({
+  account: ADMIN,
+  chain: forkChain,
+  transport: http(ANVIL_RPC),
+})
 
 // ── Locate the seeded instances by name via their factories' InstanceCreated logs ────────────────
 const INSTANCE_CREATED_404 = {
