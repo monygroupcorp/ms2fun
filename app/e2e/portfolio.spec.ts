@@ -19,7 +19,14 @@
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { createPublicClient, createTestClient, formatUnits, http, type Address } from 'viem'
+import {
+  createPublicClient,
+  createTestClient,
+  createWalletClient,
+  formatUnits,
+  http,
+  type Address,
+} from 'viem'
 import { adminTest as test, expect, connectWallet, ADMIN, ANVIL_RPC } from './fixtures/anvilWallet'
 
 const forkChain = {
@@ -34,10 +41,13 @@ const deployment = JSON.parse(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { factories: { ERC404Factory: Address; ERC1155Factory: Address } }
+) as { deployBlock: number; contracts: { ERC404Factory: Address; ERC1155Factory: Address } }
+// ADR-0010 Tier 1B log-scan floor — never fromBlock: 0n (chain genesis on a mainnet fork).
+const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 const testClient = createTestClient({ mode: 'anvil', chain: forkChain, transport: http(ANVIL_RPC) })
+const adminWallet = createWalletClient({ account: ADMIN, chain: forkChain, transport: http(ANVIL_RPC) })
 
 // ── Locate the seeded instances by name via their factories' InstanceCreated logs ────────────────
 const INSTANCE_CREATED_404 = {
@@ -67,7 +77,12 @@ async function findByName(
   event: typeof INSTANCE_CREATED_404 | typeof INSTANCE_CREATED_1155,
   name: string,
 ): Promise<Address> {
-  const logs = await client.getLogs({ address: factory, event, fromBlock: 0n, toBlock: 'latest' })
+  const logs = await client.getLogs({
+    address: factory,
+    event,
+    fromBlock: DEPLOY_BLOCK,
+    toBlock: 'latest',
+  })
   const hit = logs.find((l) => l.args.name === name)
   if (!hit?.args.instance) throw new Error(`seeded instance "${name}" not found`)
   return hit.args.instance
@@ -120,12 +135,12 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
   test.setTimeout(90_000)
 
   const vaporMid = await findByName(
-    deployment.factories.ERC404Factory,
+    deployment.contracts.ERC404Factory,
     INSTANCE_CREATED_404,
     'vapor-mid',
   )
   const neonDrift = await findByName(
-    deployment.factories.ERC1155Factory,
+    deployment.contracts.ERC1155Factory,
     INSTANCE_CREATED_1155,
     'neon-drift',
   )
@@ -173,8 +188,12 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
   // own collection page still offers is the creator's yield claim, gated on harvested yield existing
   // to claim — so the chain clock is warped to let Aave interest accrue, then `harvest()` is called
   // directly (permissionless, off-UI) to crystallize it before the claim button is exercised.
-  await page.goto(`/collection/${neonDrift}`)
-  await connectWallet(page)
+  // Navigate to the second collection within the SPA rather than a fresh `page.goto` — a hard
+  // navigation tears down WagmiProvider along with everything else, and reconnecting the injected
+  // wallet afterward hangs (the CONNECT WALLET modal never remounts). CollectionsPage links each row
+  // by `/${chainId}/${name}`, so this stays client-side and keeps the wallet connected throughout.
+  await page.getByRole('link', { name: 'COLLECTIONS' }).click()
+  await page.locator('a[href="/1337/neon-drift"]').click()
 
   const vaultPanel = page.getByTestId('vault-panel')
   await expect(vaultPanel).toBeVisible({ timeout: 15_000 })
@@ -220,8 +239,7 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
     await testClient.increaseTime({ seconds: 365 * 24 * 3600 })
     await testClient.mine({ blocks: 1 })
     await testClient.impersonateAccount({ address: ADMIN })
-    await testClient.sendTransaction({
-      account: ADMIN,
+    await adminWallet.sendTransaction({
       to: vault,
       data: '0x4641257d', // harvest()
     })
@@ -236,11 +254,20 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
     })) as bigint
     expect(claimableAfterHarvest).toBeGreaterThan(0n)
 
-    await page.reload()
-    await connectWallet(page)
+    // Remount via an SPA nav-away-and-back rather than `page.reload()` — a hard reload tears down
+    // WagmiProvider along with the route, and the injected wallet's reconnect modal never remounts
+    // afterward (see the same fix at the top of this test). The remount re-reads the post-harvest
+    // claimable amount without needing a reconnect, since WagmiProvider — above the router — stays
+    // mounted and connected throughout.
+    await page.getByRole('link', { name: 'COLLECTIONS' }).click()
+    await page.locator('a[href="/1337/neon-drift"]').click()
     const panel = page.getByTestId('vault-panel')
     await expect(panel).toBeVisible({ timeout: 15_000 })
-    await panel.locator('summary').click() // open the <details> disclosure — content is hidden until then
+    // `vault-panel` is the <details> itself (see Disclosure.tsx) — force it open directly rather
+    // than toggling via a summary click, which assumes a collapsed starting state.
+    await panel.evaluate((el) => {
+      ;(el as HTMLDetailsElement).open = true
+    })
     await expect(panel.getByTestId('vault-claim-yield')).toBeEnabled({ timeout: 20_000 })
     await panel.getByTestId('vault-claim-yield').click()
     await expect(panel.getByTestId('vault-claim-yield-success')).toBeVisible({ timeout: 20_000 })

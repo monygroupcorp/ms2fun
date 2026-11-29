@@ -45,20 +45,23 @@ const deployment = JSON.parse(
     'utf8',
   ),
 ) as {
+  deployBlock: number
   contracts: {
     MasterRegistryV1: Address
     AlignmentRegistryV1: Address
     AlignmentTargetRequestRegistry: Address
     ComponentRegistry: Address
     FeaturedQueueManager: Address
+    ERC1155Factory: Address
   }
-  factories: { ERC1155Factory: Address }
 }
 const MASTER_REGISTRY = deployment.contracts.MasterRegistryV1
 const ALIGNMENT_REGISTRY = deployment.contracts.AlignmentRegistryV1
 const REQUEST_REGISTRY = deployment.contracts.AlignmentTargetRequestRegistry
 const COMPONENT_REGISTRY = deployment.contracts.ComponentRegistry
 const FQM = deployment.contracts.FeaturedQueueManager
+// ADR-0010 Tier 1B log-scan floor — never fromBlock: 0n (chain genesis on a mainnet fork).
+const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 // anvil #0 is unlocked — used only to submit the target request this spec's admin side then processes.
@@ -87,9 +90,9 @@ const INSTANCE_CREATED_1155 = {
 
 async function findErc1155ByName(name: string): Promise<Address> {
   const logs = await client.getLogs({
-    address: deployment.factories.ERC1155Factory,
+    address: deployment.contracts.ERC1155Factory,
     event: INSTANCE_CREATED_1155,
-    fromBlock: 0n,
+    fromBlock: DEPLOY_BLOCK,
     toBlock: 'latest',
   })
   const hit = logs.find((l) => l.args.name === name)
@@ -131,11 +134,12 @@ const REGISTRY_ABI = [
       {
         type: 'tuple',
         components: [
+          { name: 'id', type: 'uint256' },
           { name: 'title', type: 'string' },
           { name: 'description', type: 'string' },
           { name: 'metadataURI', type: 'string' },
-          { name: 'active', type: 'bool' },
           { name: 'approvedAt', type: 'uint256' },
+          { name: 'active', type: 'bool' },
         ],
       },
     ],
@@ -301,7 +305,7 @@ test('admin console: one write per handed-over registry, all through the real UI
   const regLogs = await client.getLogs({
     address: ALIGNMENT_REGISTRY,
     event: REGISTRY_ABI[1],
-    fromBlock: 0n,
+    fromBlock: DEPLOY_BLOCK,
     toBlock: 'latest',
   })
   const registered = regLogs.filter((l) => l.args.title === targetTitle)
@@ -329,10 +333,37 @@ test('admin console: one write per handed-over registry, all through the real UI
   await expect(requestsSection.getByTestId(`request-${reqId}-register-success`)).toBeVisible({
     timeout: 20_000,
   })
-  await requestsSection.getByTestId(`request-${reqId}-approve`).click()
-  await expect(requestsSection.getByTestId(`request-${reqId}-approve-success`)).toBeVisible({
-    timeout: 20_000,
+
+  // register target just produced a new target id (distinct from step 2's) — approveRequest binds
+  // to it explicitly, so the admin names it in the row's own target-id input before "approve" enables.
+  const requestRegLogs = await client.getLogs({
+    address: ALIGNMENT_REGISTRY,
+    event: REGISTRY_ABI[1],
+    fromBlock: DEPLOY_BLOCK,
+    toBlock: 'latest',
   })
+  const requestTarget = requestRegLogs.filter((l) => l.args.title === 'E2E Admin-Console Target')
+  expect(requestTarget.length).toBeGreaterThan(0)
+  const requestTargetId = requestTarget[requestTarget.length - 1]!.args.targetId!
+
+  await requestsSection.getByTestId(`request-${reqId}-target-id`).fill(requestTargetId.toString())
+  await requestsSection.getByTestId(`request-${reqId}-approve`).click()
+  // Approving delists the request, so the pending-id refetch can unmount this row (and its own
+  // "approve-success" testid) before the UI observes it — poll the on-chain status instead.
+  await expect
+    .poll(
+      async () =>
+        (
+          (await client.readContract({
+            address: REQUEST_REGISTRY,
+            abi: REQ_ABI,
+            functionName: 'getRequest',
+            args: [reqId],
+          })) as { status: number }
+        ).status,
+      { timeout: 20_000 },
+    )
+    .toBe(2) // Approved
 
   const req = (await client.readContract({
     address: REQUEST_REGISTRY,

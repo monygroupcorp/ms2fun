@@ -26,8 +26,9 @@ const deployment = JSON.parse(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { contracts: { FeaturedQueueManager: Address } }
+) as { deployBlock: number; contracts: { FeaturedQueueManager: Address; ERC1155Factory: Address } }
 const FQM = deployment.contracts.FeaturedQueueManager
+const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const forkChain = {
   id: 1337,
@@ -62,6 +63,31 @@ const rentalInfo = (instance: Address) =>
     args: [instance],
   })
 
+// The deploy redirect now lands on a slug URL (`/${chainId}/${slug}`), not `/collection/0x...` —
+// resolve the fresh instance from the factory's own creation event instead of the URL.
+const INSTANCE_CREATED_1155 = {
+  type: 'event',
+  name: 'InstanceCreated',
+  inputs: [
+    { name: 'instance', type: 'address', indexed: true },
+    { name: 'creator', type: 'address', indexed: true },
+    { name: 'name', type: 'string', indexed: false },
+    { name: 'vault', type: 'address', indexed: true },
+  ],
+} as const
+
+async function findErc1155ByName(name: string): Promise<Address> {
+  const logs = await client.getLogs({
+    address: deployment.contracts.ERC1155Factory,
+    event: INSTANCE_CREATED_1155,
+    fromBlock: DEPLOY_BLOCK,
+    toBlock: 'latest',
+  })
+  const hit = logs.find((l) => l.args.name === name)
+  if (!hit?.args.instance) throw new Error(`created ERC1155 instance "${name}" not found`)
+  return hit.args.instance
+}
+
 const DAY = 24 * 60 * 60
 
 test('featured queue: rent, boost, renew, then prune once expired, all as anvil #0 @fork', async ({
@@ -73,25 +99,27 @@ test('featured queue: rent, boost, renew, then prune once expired, all as anvil 
   await page.goto('/launch')
   await connectWallet(page)
 
+  // The Contract step no longer carries Name/Collection-metadata fields — name is set later via
+  // #cmf-name on the Collection-page step, and metadataURI is no longer a user-facing field.
   const name = `E2E-Featured-${Date.now()}`
-  await page.getByLabel(/^Name/).fill(name)
-  await page.getByLabel(/^Collection metadata/).fill('data:application/json,{}')
   await page.getByLabel(/^Creator/).fill(TEST_ACCOUNT)
   await page.getByRole('button', { name: /Continue/ }).click() // → Gating
   await page.getByRole('button', { name: /Continue/ }).click() // → Alignment (leave open)
 
-  await page.getByRole('button', { name: /^Yield/ }).click()
-  await page
-    .getByRole('button', { name: /target #/ })
-    .first()
-    .click()
+  // Target-first picker: pick the seeded community target with every venue deployed (MS2), then
+  // its Aave vault — this spec only needs a working alignment vault, not a specific flavor.
+  await page.getByRole('button', { name: /Milady-Station-2/ }).click()
+  await page.getByRole('button', { name: /^Aave/ }).click()
   await page.getByRole('button', { name: /Continue/ }).click() // → Collection page
 
   await page.locator('#cmf-name').fill(name)
   await page.getByRole('button', { name: /Continue/ }).click() // → Review & deploy
   await page.getByRole('button', { name: 'Deploy collection' }).click()
-  await page.waitForURL(/\/collection\/0x[0-9a-fA-F]{40}/, { timeout: 30_000 })
-  const instance = page.url().match(/\/collection\/(0x[0-9a-fA-F]{40})/)![1] as Address
+  // ERC-1155 offers a post-create "add an edition" step before redirecting; this spec doesn't
+  // need an edition, so skip it.
+  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await page.waitForURL((url) => !url.pathname.startsWith('/launch'), { timeout: 30_000 })
+  const instance = await findErc1155ByName(name)
 
   // Fresh collection starts unfeatured.
   const before = await rentalInfo(instance)
@@ -144,15 +172,24 @@ test('featured queue: rent, boost, renew, then prune once expired, all as anvil 
     await testClient.mine({ blocks: 1 })
 
     // Move the browser's Date.now() the same distance so FeaturedPanel's client-side `expired` flag
-    // (which the "prune" control is gated on) agrees with the chain. `install` with a future `time`
-    // sets the clock directly — no timer replay, unlike `fastForward` over a multi-day span.
-    await page.clock.install({ time: Date.now() + forwardSecs * 1000 })
-    await page.reload()
-    await connectWallet(page)
+    // agrees with the chain. FeaturedPanel computes `expired` straight from `Date.now()` in its render
+    // body (no state, no interval, no block watcher), so nothing re-renders it on its own — it needs a
+    // remount. A full `page.reload()` would do that, but it also tears down the injected wallet's
+    // connection (WagmiProvider wraps the router, so a hard reload re-runs the whole app). Navigate
+    // away and back within the SPA instead: the route component remounts and re-reads `Date.now()`,
+    // while WagmiProvider — which sits above the router — stays mounted and connected throughout.
+    await page.clock.setFixedTime(Date.now() + forwardSecs * 1000)
+    await page.getByRole('link', { name: 'COLLECTIONS' }).click()
+    await page.goBack()
 
     const expired = page.getByTestId('featured-panel')
     await expect(expired).toBeVisible({ timeout: 15_000 })
-    await expired.locator('summary').click() // reload reset the <details> to collapsed — reopen it
+    // `featured-panel` is the <details> itself (see Disclosure.tsx) — force it open rather than
+    // toggling via a summary click, since whether the SPA back-navigation left it open or collapsed
+    // isn't reliable to assume either way.
+    await expired.evaluate((el) => {
+      ;(el as HTMLDetailsElement).open = true
+    })
     await expect(expired.getByTestId('featured-prune')).toBeVisible({ timeout: 15_000 })
     await expired.getByTestId('featured-prune').click()
     await expect(expired.getByTestId('featured-prune-success')).toBeVisible({ timeout: 20_000 })
