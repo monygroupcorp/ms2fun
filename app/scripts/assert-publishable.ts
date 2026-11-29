@@ -17,6 +17,13 @@
  * `assertPublishable` is a pure function so it can be unit-tested without touching the filesystem;
  * the CLI below is the thin wrapper that reads the real config and exits non-zero on any reason.
  *
+ * It also refuses a config carrying a `forkRehearsal` stamp (`scripts/dev-chain/sepolia-config.ts`).
+ * That bridge projects the Sepolia and mainnet fork-rehearsal channels onto the same config path a
+ * live deploy projects onto, so a fork-local config and a live one can land at the same file; the
+ * stamp is how this script tells them apart once chain id and addresses alone no longer can. `build:
+ * ipfs` runs the same check (`scripts/ipfs-dist/assert-chain-set.ts` imports this function), so
+ * either command refuses a stamped config before it reaches a bundle.
+ *
  * It guards `VITE_ART_SERVICE` on the same grounds. That variable is inlined at build time too, so
  * the pin CID is a function of the commit AND its value: a release built without it has art
  * delivery switched off, and a pin cannot be edited afterwards. Unset stays a supported way to
@@ -32,6 +39,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { normaliseArtServiceBase } from '../src/lib/metadata/artServiceBase'
+import { FORK_STAMP_KEY } from './dev-chain/sepolia-config'
 
 /** The chain id the dev-chain bridge always writes; never a value to publish against. */
 const LOCAL_CHAIN_ID = 1337
@@ -85,6 +93,13 @@ export function assertPublishable(
     }
   } else if (chainId === LOCAL_CHAIN_ID) {
     reasons.push(`chainId is ${LOCAL_CHAIN_ID}, the local dev-chain placeholder`)
+  }
+
+  if (d[FORK_STAMP_KEY] !== undefined) {
+    reasons.push(
+      `carries a "${FORK_STAMP_KEY}" stamp — this config was projected from a fork rehearsal ` +
+        '(sepolia-config.ts --fork), not a live broadcast, and its addresses exist only on that fork',
+    )
   }
 
   const contracts = d.contracts
