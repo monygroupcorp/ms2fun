@@ -78,7 +78,7 @@ vi.mock('./useGraduatedVenue', () => ({
 }))
 vi.mock('./SwapPanel', () => ({ SwapPanel: () => null }))
 vi.mock('./FreeMintPanel', () => ({ FreeMintPanel: () => null }))
-vi.mock('./StakingPanel', () => ({ StakingPanel: () => null }))
+vi.mock('./StakingPanel', () => ({ StakingPanel: () => <div data-testid="staking-panel" /> }))
 vi.mock('./GraduatedSwapPanel', () => ({ GraduatedSwapPanel: () => null }))
 
 // viem has no one-call `encodeEventLog`: indexed args go through `encodeEventTopics`, the wei amounts
@@ -203,6 +203,17 @@ test('the immutable declared ceiling stays on the page after graduation', async 
   await settledReceipt()
   expect(screen.getByTestId('erc404-phase-graduated')).toBeInTheDocument()
   expect(screen.getByTestId('erc404-carve-disclosure')).toHaveTextContent(/may take up to 25%/i)
+})
+
+// Staking has no graduation gate on chain: a holder can still unstake and claim, and the rewards
+// are the fees swept in after graduation. The panel has to be on the graduated surface too, or a
+// stake made during bonding has no way back through the app.
+test('the staking panel stays on the page after graduation', async () => {
+  historyWithCarve()
+  mount()
+  await settledReceipt()
+  expect(screen.getByTestId('erc404-phase-graduated')).toBeInTheDocument()
+  expect(screen.getByTestId('staking-panel')).toBeInTheDocument()
 })
 
 /**
