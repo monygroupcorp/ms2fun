@@ -26,6 +26,9 @@ import {
   walletTest,
   expect,
   connectWallet,
+  collectorTest,
+  ADMIN,
+  COLLECTOR,
   TEST_ACCOUNT,
 } from './fixtures/anvilWallet'
 import { goToStep, launchErc1155 } from './fixtures/launch'
@@ -34,15 +37,6 @@ import { alignmentRegistryV1Abi } from '../src/generated/contracts'
 
 const PETRAVOICE = 4n
 const vault = seedVault('AaveEndowment', Number(PETRAVOICE))
-const collection = (
-  JSON.parse(
-    readFileSync(
-      fileURLToPath(new URL('../../contracts/deployments/anvil-seed.json', import.meta.url)),
-      'utf8',
-    ),
-  ) as { instances: Record<string, Address> }
-).instances.petravoice!
-
 const registry = { address: deployed.AlignmentRegistryV1, abi: alignmentRegistryV1Abi } as const
 const payoutOf = (targetId: bigint) =>
   client.readContract({ ...registry, functionName: 'getCommunityPayout', args: [targetId] })
@@ -223,5 +217,66 @@ test.describe.serial('walk C-19, B-16 · a held community share, delivered', () 
     await page.goto(`/vault/${endowment}`)
     await connectWallet(page)
     await sends(page.getByTestId('vault-payout-deliver'))
+  })
+})
+
+/*
+ * B-21 … B-23 on a liquidity vault's benefactor position. A wallet becomes a benefactor of a Uni or
+ * ZAMM vault by sending it ETH directly — a plain transfer, which the app offers no button for — and
+ * its contribution becomes shares at the next conversion, a keeper's call. Both are done here off
+ * the page; everything the position section offers is then walked from it.
+ */
+test.describe.serial('walk B-21 … B-23 · a benefactor position, its claim and its delegate', () => {
+  const zamm = seedVault('ZAMM', 2)
+  let snapshot: `0x${string}` = '0x'
+  test.beforeAll(async () => {
+    snapshot = await testClient.snapshot()
+    const pay = await testClient.sendUnsignedTransaction({
+      from: COLLECTOR,
+      to: zamm,
+      value: parseEther('0.002'),
+    })
+    expect((await client.waitForTransactionReceipt({ hash: pay })).status).toBe('success')
+    const convert = await testClient.sendUnsignedTransaction({
+      from: TEST_ACCOUNT,
+      to: zamm,
+      data: encodeFunctionData({
+        abi: parseAbi([
+          'function convertAndAddLiquidity(uint256 minTokenOut, uint256 minEth, uint256 minToken)',
+        ]),
+        args: [1n, 0n, 0n],
+      }),
+    })
+    expect((await client.waitForTransactionReceipt({ hash: convert })).status).toBe('success')
+  })
+  test.afterAll(async () => {
+    if (snapshot !== '0x') await testClient.revert({ id: snapshot })
+  })
+
+  collectorTest('the benefactor claims, then names a delegate @fork', async ({ page }) => {
+    await page.goto(`/vault/${zamm}`)
+    await connectWallet(page)
+    const position = page.getByTestId('vault-benefactor-position')
+    await sends(position.getByTestId('vault-position-claim'))
+    await position.getByRole('textbox', { name: 'pay this wallet’s claims to' }).fill(ADMIN)
+    await sends(position.getByTestId('vault-position-delegate-btn'))
+  })
+
+  adminTest('the delegate claims for the benefactor that named it @fork', async ({ page }) => {
+    await page.goto(`/vault/${zamm}`)
+    await connectWallet(page)
+    const position = page.getByTestId('vault-benefactor-position')
+    await position
+      .getByRole('textbox', { name: 'claim for benefactors who delegated to you' })
+      .fill(COLLECTOR)
+    await sends(position.getByTestId('vault-position-claim-for-btn'))
+  })
+
+  collectorTest('the benefactor revokes the delegate @fork', async ({ page }) => {
+    await page.goto(`/vault/${zamm}`)
+    await connectWallet(page)
+    const position = page.getByTestId('vault-benefactor-position')
+    await position.getByRole('textbox', { name: 'pay this wallet’s claims to' }).fill('')
+    await sends(position.getByTestId('vault-position-delegate-btn'))
   })
 })
