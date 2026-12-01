@@ -10,9 +10,25 @@
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { parseEther, type Address, type Page } from 'viem'
-import { adminTest, test, walletTest, expect, connectWallet } from './fixtures/anvilWallet'
-import { goToStep } from './fixtures/launch'
+import {
+  encodeFunctionData,
+  keccak256,
+  parseAbi,
+  parseEther,
+  parseEventLogs,
+  toHex,
+  type Address,
+  type Page,
+} from 'viem'
+import {
+  adminTest,
+  test,
+  walletTest,
+  expect,
+  connectWallet,
+  TEST_ACCOUNT,
+} from './fixtures/anvilWallet'
+import { goToStep, launchErc1155 } from './fixtures/launch'
 import { client, deployed, freshAddress, seedVault, sends, testClient } from './fixtures/walk'
 import { alignmentRegistryV1Abi } from '../src/generated/contracts'
 
@@ -37,16 +53,6 @@ async function accrue(page: Page): Promise<void> {
   await testClient.mine({ blocks: 1 })
   const { timestamp } = await client.getBlock()
   await page.clock.install({ time: Number(timestamp) * 1000 })
-}
-
-/** Harvest from the collection page's endowment panel, and return the panel, open. */
-async function harvest(page: Page): Promise<ReturnType<Page['locator']>> {
-  await page.goto(`/collection/${collection}`)
-  await connectWallet(page)
-  const panel = page.getByTestId('vault-panel')
-  await panel.locator('summary').click()
-  await sends(panel.getByRole('button', { name: 'harvest', exact: true }))
-  return panel
 }
 
 test('walk C-4 · ask for a vault a target does not have yet @fork', async ({ page }) => {
@@ -93,5 +99,129 @@ test.describe.serial('walk H-3, B-18 · an artist endowment and its payout', () 
     await page.goto(`/vault/${vault}`)
     await connectWallet(page)
     await sends(page.getByTestId('vault-payout-release-btn'))
+  })
+})
+
+/*
+ * C-19 and B-16 deliver a community share the vault is HOLDING, and an endowment vault holds it only
+ * while its target has no payout address — with one set, harvest pays the share out at once. So
+ * this group makes a target of its own, harvests before the operator pins its payout, and then
+ * delivers the held share once from each page (reverting between, so both deliver the same share).
+ */
+test.describe.serial('walk C-19, B-16 · a held community share, delivered', () => {
+  let snapshot: `0x${string}` = '0x'
+  let targetId = 0n
+  let endowment: Address = '0x'
+  let slug = ''
+  const title = `Walk Endowment ${Date.now()}`
+  test.beforeAll(async () => {
+    snapshot = await testClient.snapshot()
+  })
+  test.afterAll(async () => {
+    if (snapshot !== '0x') await testClient.revert({ id: snapshot })
+  })
+
+  adminTest('the operator registers a target with no payout yet @fork', async ({ page }) => {
+    const token = freshAddress()
+    await page.goto('/admin')
+    await connectWallet(page)
+    await page.getByLabel('target title', { exact: true }).fill(title)
+    await page.getByLabel('target description', { exact: true }).fill('an endowment the walk makes')
+    await page.getByLabel('target metadata URI', { exact: true }).fill('ipfs://walk-endowment')
+    await page.getByLabel('asset token address', { exact: true }).fill(token)
+    await page.getByLabel('asset symbol', { exact: true }).fill('WEND')
+    await sends(page.getByRole('button', { name: 'register target', exact: true }))
+    const logs = await client.getContractEvents({
+      ...registry,
+      eventName: 'AlignmentTargetRegistered',
+      fromBlock: 0n,
+    })
+    targetId = logs.filter((l) => l.args.title === title).at(-1)!.args.targetId!
+
+    // The endowment factory's owner deploys the target's vault, which registers itself. An
+    // operator's deploy, not an app write.
+    const factory = (
+      JSON.parse(
+        readFileSync(
+          fileURLToPath(new URL('../../contracts/deployments/anvil.json', import.meta.url)),
+          'utf8',
+        ),
+      ) as { factories: { AAVE: Address } }
+    ).factories.AAVE
+    const hash = await testClient.sendUnsignedTransaction({
+      from: TEST_ACCOUNT,
+      to: factory,
+      data: encodeFunctionData({
+        abi: parseAbi([
+          'function deployVault(bytes32 salt, address alignmentToken, uint256 targetId)',
+        ]),
+        args: [keccak256(toHex(title)), token, targetId],
+      }),
+    })
+    const receipt = await client.waitForTransactionReceipt({ hash })
+    expect(receipt.status).toBe('success')
+    const [registered] = parseEventLogs({
+      abi: parseAbi([
+        'event VaultRegistered(address indexed vault, address indexed creator, string name, uint256 indexed targetId)',
+      ]),
+      logs: receipt.logs,
+    })
+    endowment = registered!.args.vault
+  })
+
+  test('a creator launches on it, pays in, and the yield is harvested @fork', async ({ page }) => {
+    test.setTimeout(180_000)
+    await page.goto('/launch')
+    await connectWallet(page)
+    slug = await launchErc1155(page, {
+      name: `walk-endow-${Date.now()}`,
+      community: new RegExp(`^${title}`),
+      venue: /^Aave /,
+      firstEdition: async (p) => {
+        await p.getByRole('textbox', { name: 'Title', exact: true }).fill('Endowment edition')
+        await p.getByRole('spinbutton', { name: 'Base price ETH' }).fill('0.01')
+        await p.getByRole('textbox', { name: 'Edition metadata URI' }).fill('ipfs://walk-endow')
+        await sends(p.getByRole('button', { name: 'Add edition', exact: true }))
+      },
+    })
+    await page.getByRole('spinbutton', { name: 'mint amount' }).first().fill('10')
+    await sends(page.getByRole('button', { name: 'mint', exact: true }).first())
+    const admin = page.getByRole('group').filter({ hasText: 'CREATOR ADMIN' })
+    await admin.locator('summary').click()
+    await admin.getByLabel('withdraw amount in ETH').fill('0.1')
+    await sends(admin.getByRole('button', { name: 'withdraw', exact: true }))
+
+    await accrue(page)
+    await page.goto(`/1337/${slug}`)
+    await connectWallet(page)
+    const panel = page.getByTestId('vault-panel')
+    await panel.locator('summary').click()
+    await sends(panel.getByRole('button', { name: 'harvest', exact: true }))
+  })
+
+  adminTest('the operator pins the payout @fork', async ({ page }) => {
+    await page.goto('/admin')
+    await connectWallet(page)
+    await page.getByLabel('payout target id', { exact: true }).fill(targetId.toString())
+    await page.getByLabel('community payout address', { exact: true }).fill(freshAddress())
+    await sends(page.getByRole('button', { name: 'pin payout', exact: true }))
+  })
+
+  test('the held share is delivered from the collection page, and from the vault page @fork', async ({
+    page,
+  }) => {
+    // C-19 · from the collection's endowment panel
+    const before = await testClient.snapshot()
+    await page.goto(`/1337/${slug}`)
+    await connectWallet(page)
+    const panel = page.getByTestId('vault-panel')
+    await panel.locator('summary').click()
+    await sends(panel.getByTestId('vault-flush-target'))
+    await testClient.revert({ id: before })
+
+    // B-16 · the same share, from the vault page
+    await page.goto(`/vault/${endowment}`)
+    await connectWallet(page)
+    await sends(page.getByTestId('vault-payout-deliver'))
   })
 })

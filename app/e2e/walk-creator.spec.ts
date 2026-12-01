@@ -7,8 +7,8 @@
  * surface, requiring every write to mine successfully (`sends`).
  */
 import type { Address, Page } from 'viem'
-import { test, adminTest, expect, connectWallet } from './fixtures/anvilWallet'
-import { launchCollection, launchErc1155 } from './fixtures/launch'
+import { test, adminTest, expect, connectWallet, ADMIN, COLLECTOR } from './fixtures/anvilWallet'
+import { goToStep, launchCollection, launchErc1155 } from './fixtures/launch'
 import { client, deployed, seedVault, sends, testClient } from './fixtures/walk'
 import {
   erc1155InstanceAbi,
@@ -265,4 +265,24 @@ test.describe
       await testClient.revert({ id: snapshot })
     }
   })
+})
+
+test('walk C-6 · gate an ERC-1155 to an allowlist from the creator panel @fork', async ({
+  page,
+}) => {
+  test.setTimeout(180_000)
+  await page.goto('/launch')
+  await connectWallet(page)
+  await launchCollection(page, {
+    name: `walk-gated-${Date.now()}`,
+    between: async (p) => {
+      await goToStep(p, 'Gating')
+      await p.getByRole('button', { name: /^Merkle Allowlist/ }).click()
+    },
+  })
+  const admin = await openCreatorAdmin(page)
+  await admin.getByTestId('erc1155-allowlist-mode-paste').click()
+  await admin.getByTestId('erc1155-allowlist-paste').fill(`${ADMIN},2\n${COLLECTOR},2`)
+  await admin.getByTestId('erc1155-allowlist-check').click()
+  await sends(admin.getByTestId('erc1155-allowlist-configure'))
 })
