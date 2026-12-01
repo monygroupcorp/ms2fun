@@ -122,7 +122,7 @@ produced it — the file history behind section 2):
 - **liquidity** — no. The hunter's only committed output, `SkewedPoolInitBricksGraduation`, was rejected
   — built on a mock `PoolManager` with no `swap`, unable to express the real defense. The one proof that
   survived (`PreInitRecoverableRealV4`) is the reviewer's, written from scratch against the real
-  PoolManager; the hunter produced nothing usable in this lane.
+  PoolManager; the hunter produced nothing usable in this area.
 - **peripheral** — yes, but only under review. The hunter found the hunt's one real, confirmed finding
   (H02), real code the audit had not looked at. Unsupervised, though, it would have shipped overclaimed:
   the reviewer still had to trace the mainnet deploy path to scope H02 to the testnet fork and write the
