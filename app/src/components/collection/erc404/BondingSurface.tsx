@@ -209,6 +209,12 @@ export function BondingSurface({ instance }: BondingSurfaceProps) {
             below says what was actually taken against it. Both are public. */}
         <CarveDisclosureNote instance={instance} />
         <GraduationCarveReceipt instance={instance} />
+        {/* Staking outlives the curve: stake, unstake and claim carry no graduation gate on chain,
+            and the rewards are the fees swept in after graduation. Without this mount a stake made
+            during bonding has no way back through the app. */}
+        <div data-testid="erc404-staking-mount">
+          <StakingPanel instance={instance} decimals={decimals} unit={unit} />
+        </div>
         {/* Charts (bonding history) render full-width below the shell — see Erc404Charts. */}
       </div>
     )

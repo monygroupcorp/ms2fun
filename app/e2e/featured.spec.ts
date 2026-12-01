@@ -20,15 +20,17 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createPublicClient, createTestClient, http, type Address } from 'viem'
 import { test, expect, connectWallet, ANVIL_RPC, TEST_ACCOUNT } from './fixtures/anvilWallet'
+import { launchErc1155 } from './fixtures/launch'
+import { masterRegistryV1Abi } from '../src/generated/contracts'
 
 const deployment = JSON.parse(
   readFileSync(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { deployBlock: number; contracts: { FeaturedQueueManager: Address; ERC1155Factory: Address } }
+) as { contracts: { FeaturedQueueManager: Address; MasterRegistryV1: Address } }
 const FQM = deployment.contracts.FeaturedQueueManager
-const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
+const MASTER_REGISTRY = deployment.contracts.MasterRegistryV1
 
 const forkChain = {
   id: 1337,
@@ -63,31 +65,6 @@ const rentalInfo = (instance: Address) =>
     args: [instance],
   })
 
-// The deploy redirect now lands on a slug URL (`/${chainId}/${slug}`), not `/collection/0x...` —
-// resolve the fresh instance from the factory's own creation event instead of the URL.
-const INSTANCE_CREATED_1155 = {
-  type: 'event',
-  name: 'InstanceCreated',
-  inputs: [
-    { name: 'instance', type: 'address', indexed: true },
-    { name: 'creator', type: 'address', indexed: true },
-    { name: 'name', type: 'string', indexed: false },
-    { name: 'vault', type: 'address', indexed: true },
-  ],
-} as const
-
-async function findErc1155ByName(name: string): Promise<Address> {
-  const logs = await client.getLogs({
-    address: deployment.contracts.ERC1155Factory,
-    event: INSTANCE_CREATED_1155,
-    fromBlock: DEPLOY_BLOCK,
-    toBlock: 'latest',
-  })
-  const hit = logs.find((l) => l.args.name === name)
-  if (!hit?.args.instance) throw new Error(`created ERC1155 instance "${name}" not found`)
-  return hit.args.instance
-}
-
 const DAY = 24 * 60 * 60
 
 test('featured queue: rent, boost, renew, then prune once expired, all as anvil #0 @fork', async ({
@@ -99,27 +76,13 @@ test('featured queue: rent, boost, renew, then prune once expired, all as anvil 
   await page.goto('/launch')
   await connectWallet(page)
 
-  // The Contract step no longer carries Name/Collection-metadata fields — name is set later via
-  // #cmf-name on the Collection-page step, and metadataURI is no longer a user-facing field.
-  const name = `E2E-Featured-${Date.now()}`
-  await page.getByLabel(/^Creator/).fill(TEST_ACCOUNT)
-  await page.getByRole('button', { name: /Continue/ }).click() // → Gating
-  await page.getByRole('button', { name: /Continue/ }).click() // → Alignment (leave open)
-
-  // Target-first picker: pick the seeded community target with every venue deployed (MS2), then
-  // its Aave vault — this spec only needs a working alignment vault, not a specific flavor.
-  await page.getByRole('button', { name: /Milady-Station-2/ }).click()
-  await page.getByRole('button', { name: /^Aave/ }).click()
-  await page.getByRole('button', { name: /Continue/ }).click() // → Collection page
-
-  await page.locator('#cmf-name').fill(name)
-  await page.getByRole('button', { name: /Continue/ }).click() // → Review & deploy
-  await page.getByRole('button', { name: 'Deploy collection' }).click()
-  // ERC-1155 offers a post-create "add an edition" step before redirecting; this spec doesn't
-  // need an edition, so skip it.
-  await page.getByRole('button', { name: 'Skip for now' }).click()
-  await page.waitForURL((url) => !url.pathname.startsWith('/launch'), { timeout: 30_000 })
-  const instance = await findErc1155ByName(name)
+  const slug = await launchErc1155(page, { name: `E2E-Featured-${Date.now()}` })
+  const instance = (await client.readContract({
+    address: MASTER_REGISTRY,
+    abi: masterRegistryV1Abi,
+    functionName: 'resolveName',
+    args: [slug],
+  })) as Address
 
   // Fresh collection starts unfeatured.
   const before = await rentalInfo(instance)

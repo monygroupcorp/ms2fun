@@ -19,14 +19,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import {
-  createPublicClient,
-  createTestClient,
-  createWalletClient,
-  formatUnits,
-  http,
-  type Address,
-} from 'viem'
+import { createPublicClient, createTestClient, formatUnits, http, type Address } from 'viem'
 import { adminTest as test, expect, connectWallet, ADMIN, ANVIL_RPC } from './fixtures/anvilWallet'
 
 const forkChain = {
@@ -42,16 +35,10 @@ const deployment = JSON.parse(
     'utf8',
   ),
 ) as { deployBlock: number; contracts: { ERC404Factory: Address; ERC1155Factory: Address } }
-// ADR-0010 Tier 1B log-scan floor — never fromBlock: 0n (chain genesis on a mainnet fork).
 const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 const testClient = createTestClient({ mode: 'anvil', chain: forkChain, transport: http(ANVIL_RPC) })
-const adminWallet = createWalletClient({
-  account: ADMIN,
-  chain: forkChain,
-  transport: http(ANVIL_RPC),
-})
 
 // ── Locate the seeded instances by name via their factories' InstanceCreated logs ────────────────
 const INSTANCE_CREATED_404 = {
@@ -171,6 +158,9 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
   await portfolio.getByTestId('erc404-reroll-disclosure').click()
   await portfolio.getByTestId('erc404-reroll-amount').fill(rerollAmountStr)
   await portfolio.getByTestId('erc404-reroll').click()
+  // The amount field is cleared by the reroll's own onDone, i.e. only once the transaction confirms;
+  // the balance check below holds whether or not a reroll was ever sent, so this is the proof.
+  await expect(portfolio.getByTestId('erc404-reroll-amount')).toHaveValue('', { timeout: 20_000 })
   // The reroll disclosure has no dedicated success testid; the reroll button itself is disabled again
   // (amount field clears via onDone) once the tx confirms — poll balance for the definitive signal.
   await expect
@@ -190,14 +180,10 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
   // There is no maturity clock and no benefactor withdraw any more: principal is permanent, pooled,
   // and leaves only when the curated target deploys it via `execute`. The one write a benefactor's
   // own collection page still offers is the creator's yield claim, gated on harvested yield existing
-  // to claim — so the chain clock is warped to let Aave interest accrue, then `harvest()` is called
-  // directly (permissionless, off-UI) to crystallize it before the claim button is exercised.
-  // Navigate to the second collection within the SPA rather than a fresh `page.goto` — a hard
-  // navigation tears down WagmiProvider along with everything else, and reconnecting the injected
-  // wallet afterward hangs (the CONNECT WALLET modal never remounts). CollectionsPage links each row
-  // by `/${chainId}/${name}`, so this stays client-side and keeps the wallet connected throughout.
-  await page.getByRole('link', { name: 'COLLECTIONS' }).click()
-  await page.locator('a[href="/1337/neon-drift"]').click()
+  // to claim — so the chain clock is warped to let Aave interest accrue, then the panel's own
+  // permissionless harvest button crystallizes it before the claim button is exercised.
+  await page.goto(`/collection/${neonDrift}`)
+  await connectWallet(page)
 
   const vaultPanel = page.getByTestId('vault-panel')
   await expect(vaultPanel).toBeVisible({ timeout: 15_000 })
@@ -237,26 +223,9 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
 
   const snapshot = await testClient.snapshot()
   try {
-    // A year of Aave interest is plenty to crystallize into a nonzero creator leg. `harvest()` is
-    // permissionless, so any unlocked anvil account can send it — impersonate ADMIN rather than pull
-    // in a second funded key for a single call.
+    // A year of Aave interest is plenty to crystallize into a nonzero creator leg.
     await testClient.increaseTime({ seconds: 365 * 24 * 3600 })
     await testClient.mine({ blocks: 1 })
-    await testClient.impersonateAccount({ address: ADMIN })
-    await adminWallet.sendTransaction({
-      to: vault,
-      data: '0x4641257d', // harvest()
-    })
-    await testClient.mine({ blocks: 1 })
-    await testClient.stopImpersonatingAccount({ address: ADMIN })
-
-    const claimableAfterHarvest = (await client.readContract({
-      address: vault,
-      abi: VAULT_ABI,
-      functionName: 'calculateClaimableAmount',
-      args: [neonDrift],
-    })) as bigint
-    expect(claimableAfterHarvest).toBeGreaterThan(0n)
 
     // Remount via an SPA nav-away-and-back rather than `page.reload()` — a hard reload tears down
     // WagmiProvider along with the route, and the injected wallet's reconnect modal never remounts
@@ -267,11 +236,22 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
     await page.locator('a[href="/1337/neon-drift"]').click()
     const panel = page.getByTestId('vault-panel')
     await expect(panel).toBeVisible({ timeout: 15_000 })
-    // `vault-panel` is the <details> itself (see Disclosure.tsx) — force it open directly rather
-    // than toggling via a summary click, which assumes a collapsed starting state.
-    await panel.evaluate((el) => {
-      ;(el as HTMLDetailsElement).open = true
-    })
+    await panel.locator('summary').click() // open the <details> disclosure — content is hidden until then
+    const harvest = panel.getByRole('button', { name: 'harvest', exact: true })
+    await expect(harvest).toBeEnabled({ timeout: 20_000 })
+    await harvest.click()
+    await expect
+      .poll(
+        async () =>
+          client.readContract({
+            address: vault,
+            abi: VAULT_ABI,
+            functionName: 'calculateClaimableAmount',
+            args: [neonDrift],
+          }) as Promise<bigint>,
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThan(0n)
     await expect(panel.getByTestId('vault-claim-yield')).toBeEnabled({ timeout: 20_000 })
     await panel.getByTestId('vault-claim-yield').click()
     await expect(panel.getByTestId('vault-claim-yield-success')).toBeVisible({ timeout: 20_000 })

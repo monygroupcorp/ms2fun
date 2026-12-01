@@ -4,8 +4,8 @@
  *   - `molten-ready` → real ZAMM pool (swapVZ)
  *   - `cinder-ready` → real Uni-V4 native-ETH pool (swapV4)
  * The seed binds each to its real LP deployer, matured so it can graduate. For each, the spec:
- *   1. (Node/viem) finds the instance via the ERC404 factory logs and graduates it (deployLiquidity)
- *      if it hasn't been already — graduation stands up the real pool.
+ *   1. finds the instance via the ERC404 factory logs and, if it hasn't graduated yet, graduates it
+ *      through the creator-admin panel as its owner (ADMIN) — graduation stands up the real pool.
  *   2. (UI) opens the collection, asserts the embedded GraduatedSwapPanel renders (not the link-out)
  *      with the right venue label, buys with ETH, and asserts the swap confirms — i.e. quote (sim) →
  *      write → receipt all wire up.
@@ -14,8 +14,8 @@
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { createPublicClient, createTestClient, createWalletClient, http, type Address } from 'viem'
-import { test, expect, connectWallet, ADMIN, ANVIL_RPC } from './fixtures/anvilWallet'
+import { createPublicClient, http, type Address } from 'viem'
+import { adminTest as test, expect, connectWallet, ANVIL_RPC } from './fixtures/anvilWallet'
 
 const forkChain = {
   id: 1337,
@@ -52,25 +52,9 @@ const INSTANCE_ABI = [
     inputs: [],
     outputs: [{ type: 'bool' }],
   },
-  {
-    type: 'function',
-    name: 'deployLiquidity',
-    stateMutability: 'nonpayable',
-    inputs: [{ name: 'carveRequestBps', type: 'uint256' }],
-    outputs: [],
-  },
 ] as const
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
-const testClient = createTestClient({ mode: 'anvil', chain: forkChain, transport: http(ANVIL_RPC) })
-// `deployLiquidity` is owner-only (ERC404BondingInstance.sol) — SeedAnvil's `_transferAdmin` hands
-// these seeded instances to ADMIN before this spec runs, so graduating them needs ADMIN's signature,
-// impersonated the same way target-requests.spec/admin-panels.spec drive their ADMIN-gated writes.
-const adminWallet = createWalletClient({
-  account: ADMIN,
-  chain: forkChain,
-  transport: http(ANVIL_RPC),
-})
 
 /** Find a seeded ERC-404 instance by name via the factory's InstanceCreated logs. */
 async function findInstanceByName(target: string): Promise<Address> {
@@ -102,27 +86,23 @@ async function verifyEmbeddedBuy(
     abi: INSTANCE_ABI,
     functionName: 'graduated',
   })
-  if (!already) {
-    await testClient.impersonateAccount({ address: ADMIN })
-    try {
-      const hash = await adminWallet.writeContract({
-        address: instance,
-        abi: INSTANCE_ABI,
-        functionName: 'deployLiquidity',
-        args: [0n], // no carve — this spec exercises the plain graduation + embedded swap path
-        gas: 9_000_000n,
-      })
-      await client.waitForTransactionReceipt({ hash })
-    } finally {
-      await testClient.stopImpersonatingAccount({ address: ADMIN })
-    }
-  }
-  expect(
-    await client.readContract({ address: instance, abi: INSTANCE_ABI, functionName: 'graduated' }),
-  ).toBe(true)
-
   await page.goto(`/collection/${instance}`)
   await connectWallet(page)
+  if (!already) {
+    // Graduate through the creator-admin panel, as the instance's owner, with no carve — this spec
+    // exercises the plain graduation + embedded swap path.
+    await page.getByRole('group').filter({ hasText: 'CREATOR ADMIN' }).locator('summary').click()
+    await page.getByRole('button', { name: 'deploy liquidity' }).click()
+    await expect
+      .poll(
+        () =>
+          client.readContract({ address: instance, abi: INSTANCE_ABI, functionName: 'graduated' }),
+        { timeout: 30_000 },
+      )
+      .toBe(true)
+    await page.reload()
+    await connectWallet(page)
+  }
 
   // The graduated phase embeds the swap panel (in-site), NOT the Uniswap link-out, and names the venue.
   const swap = page.getByTestId('erc404-graduated-swap')

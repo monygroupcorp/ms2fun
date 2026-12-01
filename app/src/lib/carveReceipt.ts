@@ -120,7 +120,7 @@ export function useCarveSettlement(
     staleTime: 60_000,
     queryFn: async (): Promise<CarveSettlement> => {
       if (!client || !deployer) throw new Error('carve settlement: no client or deployer module')
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward<Log>(
         async (fromBlock, toBlock) => {
           const [paid, excess] = await Promise.all([

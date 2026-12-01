@@ -316,7 +316,7 @@ function useMyRequests(): {
     queryFn: async (): Promise<MyRequest[]> => {
       if (!client || !address) return []
       // requester is an indexed topic, so this filters server-side; pickMyRequestIds is the guard.
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward(
         (fromBlock, toBlock) =>
           client.getContractEvents({

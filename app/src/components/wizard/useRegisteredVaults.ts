@@ -73,7 +73,7 @@ export function useRegisteredVaults(): {
     staleTime: 60_000,
     queryFn: async (): Promise<RegisteredVault[]> => {
       if (!client) return []
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward(
         (fromBlock, toBlock) =>
           client.getContractEvents({

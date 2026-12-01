@@ -42,7 +42,7 @@ async function scanLiveInstances(
   client: PublicClient,
   creator?: `0x${string}`,
 ): Promise<`0x${string}`[]> {
-  const latest = await client.getBlockNumber()
+  const latest = await client.getBlockNumber({ cacheTime: 0 })
   const events = await scanBackward<RegistryEvent>(
     async (fromBlock, toBlock) => {
       const [added, revoked] = await Promise.all([

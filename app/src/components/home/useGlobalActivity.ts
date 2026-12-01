@@ -37,7 +37,7 @@ export function useGlobalActivity(): {
 
       // Home preview shows only the most-recent handful, so EARLY-STOP after a couple of windows
       // (ADR-0010 Tier 1B) — never scan to the floor for a preview.
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward(
         (fromBlock, toBlock) =>
           client.getContractEvents({
