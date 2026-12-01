@@ -80,7 +80,7 @@ contract HookedGraduationGasAcrossBlocksTest is ForkTestBase {
         }
     }
 
-    /// @notice The scenario the goal's clause 2 observed on the fork rehearsal: a graduation whose
+    /// @notice The scenario a mainnet-fork rehearsal observed: a graduation whose
     ///         block draws a mine that runs deep into `SCAN_WINDOW` before it matches, rather than the
     ///         ~2^14-iteration expectation. Reproduced deterministically — not hoped for by chance —
     ///         by searching `prevrandao` candidates (off-meter) for one whose derived start offset
