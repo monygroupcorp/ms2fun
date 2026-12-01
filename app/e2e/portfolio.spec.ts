@@ -152,6 +152,9 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
   await portfolio.getByTestId('erc404-reroll-disclosure').click()
   await portfolio.getByTestId('erc404-reroll-amount').fill(rerollAmountStr)
   await portfolio.getByTestId('erc404-reroll').click()
+  // The amount field is cleared by the reroll's own onDone, i.e. only once the transaction confirms;
+  // the balance check below holds whether or not a reroll was ever sent, so this is the proof.
+  await expect(portfolio.getByTestId('erc404-reroll-amount')).toHaveValue('', { timeout: 20_000 })
   // The reroll disclosure has no dedicated success testid; the reroll button itself is disabled again
   // (amount field clears via onDone) once the tx confirms — poll balance for the definitive signal.
   await expect

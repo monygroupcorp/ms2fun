@@ -20,14 +20,17 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createPublicClient, createTestClient, http, type Address } from 'viem'
 import { test, expect, connectWallet, ANVIL_RPC, TEST_ACCOUNT } from './fixtures/anvilWallet'
+import { launchErc1155 } from './fixtures/launch'
+import { masterRegistryV1Abi } from '../src/generated/contracts'
 
 const deployment = JSON.parse(
   readFileSync(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { contracts: { FeaturedQueueManager: Address } }
+) as { contracts: { FeaturedQueueManager: Address; MasterRegistryV1: Address } }
 const FQM = deployment.contracts.FeaturedQueueManager
+const MASTER_REGISTRY = deployment.contracts.MasterRegistryV1
 
 const forkChain = {
   id: 1337,
@@ -73,25 +76,13 @@ test('featured queue: rent, boost, renew, then prune once expired, all as anvil 
   await page.goto('/launch')
   await connectWallet(page)
 
-  const name = `E2E-Featured-${Date.now()}`
-  await page.getByLabel(/^Name/).fill(name)
-  await page.getByLabel(/^Collection metadata/).fill('data:application/json,{}')
-  await page.getByLabel(/^Creator/).fill(TEST_ACCOUNT)
-  await page.getByRole('button', { name: /Continue/ }).click() // → Gating
-  await page.getByRole('button', { name: /Continue/ }).click() // → Alignment (leave open)
-
-  await page.getByRole('button', { name: /^Yield/ }).click()
-  await page
-    .getByRole('button', { name: /target #/ })
-    .first()
-    .click()
-  await page.getByRole('button', { name: /Continue/ }).click() // → Collection page
-
-  await page.locator('#cmf-name').fill(name)
-  await page.getByRole('button', { name: /Continue/ }).click() // → Review & deploy
-  await page.getByRole('button', { name: 'Deploy collection' }).click()
-  await page.waitForURL(/\/collection\/0x[0-9a-fA-F]{40}/, { timeout: 30_000 })
-  const instance = page.url().match(/\/collection\/(0x[0-9a-fA-F]{40})/)![1] as Address
+  const slug = await launchErc1155(page, { name: `E2E-Featured-${Date.now()}` })
+  const instance = (await client.readContract({
+    address: MASTER_REGISTRY,
+    abi: masterRegistryV1Abi,
+    functionName: 'resolveName',
+    args: [slug],
+  })) as Address
 
   // Fresh collection starts unfeatured.
   const before = await rentalInfo(instance)

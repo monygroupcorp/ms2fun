@@ -9,7 +9,9 @@
  * part a browser can drive: the e2e wallet fixture records each `eth_sendTransaction` that leaves the
  * page, and this decodes each one's selector back to the `abi.fn` key the walk uses, then asks the
  * fork whether it was mined successfully. A write counts as walked only when a mined, successful
- * transaction carried it; a send that reverted or never got a hash is reported, not counted.
+ * transaction carried it; a send that reverted or never got a hash is reported, not counted. The
+ * fixture records each receipt's status as it is mined, so a spec that later reverts the fork to a
+ * snapshot does not erase its own walk; only a ledger without that field is checked against the fork.
  *
  * A selector two ABIs share (an ERC-20 `approve` and an instance's `approve`) cannot be told apart
  * from calldata alone, so such a send is credited to every key it could be and listed as ambiguous —
@@ -38,6 +40,8 @@ type Send = {
   to: string | null
   selector: string
   hash: string | null
+  /** Receipt status as the fixture saw it at send time; absent in a ledger written before it did. */
+  status?: 'success' | 'reverted' | null
   error: string | null
 }
 type Write = { key: string; abi: string; fn: string }
@@ -96,9 +100,14 @@ async function main(): Promise<void> {
       failed.push({ ...s, why: s.error ?? 'no hash' })
       continue
     }
-    const receipt = await client.getTransactionReceipt({ hash: s.hash as Hash }).catch(() => null)
-    if (receipt?.status !== 'success') {
-      failed.push({ ...s, why: receipt ? 'reverted' : 'no receipt on this fork' })
+    const status =
+      s.status ??
+      (await client
+        .getTransactionReceipt({ hash: s.hash as Hash })
+        .then((r) => r.status)
+        .catch(() => null))
+    if (status !== 'success') {
+      failed.push({ ...s, why: status ?? 'no receipt on this fork' })
       continue
     }
     if (keys.length > 1) ambiguous.add(keys.join(' | '))

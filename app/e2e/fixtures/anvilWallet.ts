@@ -52,14 +52,26 @@ const forkChain = {
 /**
  * Opt-in send ledger. With `WALK_LEDGER=<file>` set, every `eth_sendTransaction` the page makes
  * through the injected wallet is appended to that file as one JSON line: the target, the calldata's
- * selector, the hash anvil returned (or its error) and the test that sent it. Only sends that leave
- * the page are recorded, so the ledger is the set of contract writes the app itself fired — not the
- * deploy or seed scripts, and not a spec's own viem calls. `scripts/walk-ledger.ts` reads it back
- * against the walk manifest.
+ * selector, the hash anvil returned (or its error), the receipt's status and the test that sent it.
+ * Only sends that leave the page are recorded, so the ledger is the set of contract writes the app
+ * itself fired — not the deploy or seed scripts, and not a spec's own viem calls.
+ * `scripts/walk-ledger.ts` reads it back against the walk manifest.
+ *
+ * The status is read here, at send time, because a spec that brackets a time warp in a snapshot
+ * reverts the fork afterwards and takes the receipt with it.
  */
 const WALK_LEDGER = process.env.WALK_LEDGER
 
-function recordSend(body: string, response: string, test: string): void {
+async function rpc(method: string, params: unknown[]): Promise<unknown> {
+  const resp = await fetch(ANVIL_RPC, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  })
+  return ((await resp.json()) as { result?: unknown }).result
+}
+
+async function recordSend(body: string, response: string, test: string): Promise<void> {
   const req = JSON.parse(body) as {
     method: string
     params?: Array<{ to?: string; data?: string; input?: string }>
@@ -67,11 +79,21 @@ function recordSend(body: string, response: string, test: string): void {
   if (req.method !== 'eth_sendTransaction') return
   const tx = req.params?.[0] ?? {}
   const res = JSON.parse(response) as { result?: string; error?: { message: string } }
+  let status: string | null = null
+  // anvil mines on send, so the receipt is normally there at once; a short wait covers the rest.
+  for (let i = 0; res.result && status === null && i < 20; i++) {
+    const receipt = (await rpc('eth_getTransactionReceipt', [res.result])) as {
+      status?: string
+    } | null
+    if (receipt?.status) status = receipt.status === '0x1' ? 'success' : 'reverted'
+    else await new Promise((r) => setTimeout(r, 100))
+  }
   const line = {
     test,
     to: tx.to ?? null,
     selector: (tx.data ?? tx.input ?? '0x').slice(0, 10),
     hash: res.result ?? null,
+    status,
     error: res.error?.message ?? null,
   }
   appendFileSync(WALK_LEDGER as string, `${JSON.stringify(line)}\n`)
@@ -103,7 +125,7 @@ function makeWalletTest(account: Address) {
             body,
           })
           const text = await resp.text()
-          if (WALK_LEDGER) recordSend(body, text, testInfo.titlePath.join(' › '))
+          if (WALK_LEDGER) await recordSend(body, text, testInfo.titlePath.join(' › '))
           return text
         })
 
