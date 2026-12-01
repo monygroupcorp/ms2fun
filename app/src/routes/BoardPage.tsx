@@ -8,7 +8,7 @@ import {
   useReadQueryAggregatorGetHomePageData,
 } from '../generated/contracts'
 import { deployBlock, forkAddresses, forkChainId } from '../lib/addresses'
-import { DEFAULT_LOG_WINDOW } from '../lib/logScan'
+import { DEFAULT_LOG_WINDOW, scanBackward } from '../lib/logScan'
 import { useAllVaults } from '../lib/vaults/useAllVaults'
 import { truncateAddress } from '../lib/format'
 import { MessageComposer } from '../components/MessageComposer'
@@ -133,13 +133,20 @@ export function useGlobalFeed(): {
       const lo = toBlock - DEFAULT_LOG_WINDOW + 1n
       const fromBlock = lo > deployBlock ? lo : deployBlock
 
-      const logs = await client.getContractEvents({
-        address: forkAddresses.GlobalMessageRegistry,
-        abi: globalMessageRegistryAbi,
-        eventName: 'MessagePosted',
-        fromBlock,
-        toBlock,
-      })
+      // Routed through scanBackward (not a bare getContractEvents) so a page's own window, if
+      // refused at this width, is served again in FALLBACK_LOG_WINDOW pieces rather than failing
+      // the page outright (ADR-0010 Tier 1B — see rpc.ts).
+      const logs = await scanBackward(
+        (from, to) =>
+          client.getContractEvents({
+            address: forkAddresses.GlobalMessageRegistry,
+            abi: globalMessageRegistryAbi,
+            eventName: 'MessagePosted',
+            fromBlock: from,
+            toBlock: to,
+          }),
+        { latest: toBlock, floor: fromBlock },
+      )
 
       const messages: FeedMessage[] = []
       for (const log of logs) {
