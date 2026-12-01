@@ -9,6 +9,7 @@ import {
   probeArtService,
   resolvePublishChainId,
 } from './assert-publishable'
+import { FORK_STAMP_KEY } from './dev-chain/sepolia-config'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const committedConfig = JSON.parse(
@@ -70,6 +71,18 @@ describe('assertPublishable', () => {
       [],
     )
     expect(assertPublishable(realFixture({ chainId: 1337 }), { allowChainIds: [1337] })).toEqual([])
+  })
+
+  // The gap this closes: sepolia-config.ts --fork writes to the same path a live projection would,
+  // so a fork-local config and a live one can land at the same file. The stamp is what still tells
+  // them apart once chain id and non-zero addresses no longer can, on every chain this app publishes.
+  it('refuses a config carrying the fork-rehearsal stamp, even when otherwise publishable', () => {
+    for (const chainId of [1, 11155111]) {
+      const stamped = realFixture({ chainId, [FORK_STAMP_KEY]: { channel: 'sepolia-fork' } })
+      const reasons = assertPublishable(stamped, { allowChainIds: [chainId] })
+      expect(reasons).toHaveLength(1)
+      expect(reasons[0]).toContain(FORK_STAMP_KEY)
+    }
   })
 })
 

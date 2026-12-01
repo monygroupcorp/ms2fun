@@ -248,7 +248,16 @@ test('target request: submit via the form, admin register+approve, target goes a
   expect(req.status).toBe(1) // Pending
   // escrow grew by exactly one deposit
   expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore + deposit)
-  // the requester sees it as pending in "my requests"
+  // the requester sees it as pending in "my requests" — `useMyRequests` reads the fork's block
+  // number through a wagmi/viem client whose cached chain head doesn't reliably advance in-session,
+  // so the submit's own `invalidateQueries` refetch can keep missing the row it just created. A
+  // `page.reload()` gets a fresh client with no stale cache; it drops the injected wallet's
+  // connection, but wagmi's own `reconnectOnMount` silently reconnects it without a click — clicking
+  // CONNECT WALLET after a reload never opens the modal (a separate, real bug), so don't click it.
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'disconnect wallet' }).first()).toBeVisible({
+    timeout: 10_000,
+  })
   await expect(page.getByTestId(`my-request-${id}`)).toContainText('Pending', { timeout: 15_000 })
 
   // ── Admin — register the target (prefilled) + approve, as the ADMIN owner ────

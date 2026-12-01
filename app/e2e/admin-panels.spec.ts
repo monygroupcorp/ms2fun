@@ -46,6 +46,7 @@ const deployment = JSON.parse(
     'utf8',
   ),
 ) as {
+  deployBlock: number
   contracts: {
     MasterRegistryV1: Address
     AlignmentRegistryV1: Address
@@ -60,6 +61,8 @@ const ALIGNMENT_REGISTRY = deployment.contracts.AlignmentRegistryV1
 const REQUEST_REGISTRY = deployment.contracts.AlignmentTargetRequestRegistry
 const COMPONENT_REGISTRY = deployment.contracts.ComponentRegistry
 const FQM = deployment.contracts.FeaturedQueueManager
+// ADR-0010 Tier 1B log-scan floor — never fromBlock: 0n (chain genesis on a mainnet fork).
+const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 // anvil #0 is unlocked — used only to submit the target request this spec's admin side then processes.
@@ -90,7 +93,7 @@ async function findErc1155ByName(name: string): Promise<Address> {
   const logs = await client.getLogs({
     address: deployment.contracts.ERC1155Factory,
     event: INSTANCE_CREATED_1155,
-    fromBlock: 0n,
+    fromBlock: DEPLOY_BLOCK,
     toBlock: 'latest',
   })
   const hit = logs.find((l) => l.args.name === name)
@@ -284,7 +287,7 @@ test('admin console: one write per handed-over registry, all through the real UI
   const regLogs = await client.getLogs({
     address: ALIGNMENT_REGISTRY,
     event: REGISTRY_ABI[0],
-    fromBlock: 0n,
+    fromBlock: DEPLOY_BLOCK,
     toBlock: 'latest',
   })
   const registered = regLogs.filter((l) => l.args.title === targetTitle)
@@ -318,7 +321,7 @@ test('admin console: one write per handed-over registry, all through the real UI
     await client.getLogs({
       address: ALIGNMENT_REGISTRY,
       event: REGISTRY_ABI[0],
-      fromBlock: 0n,
+      fromBlock: DEPLOY_BLOCK,
       toBlock: 'latest',
     })
   )
@@ -331,7 +334,6 @@ test('admin console: one write per handed-over registry, all through the real UI
   await expect(requestsSection.getByTestId(`request-${reqId}-readout`)).toHaveCount(0, {
     timeout: 20_000,
   })
-
   const req = (await client.readContract({
     address: REQUEST_REGISTRY,
     abi: REQ_ABI,

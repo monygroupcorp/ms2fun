@@ -34,7 +34,9 @@ const deployment = JSON.parse(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { contracts: { MasterRegistryV1: Address } }
+) as {
+  contracts: { MasterRegistryV1: Address; ERC1155Factory: Address }
+}
 const MASTER_REGISTRY = deployment.contracts.MasterRegistryV1
 
 const REGISTRY_ABI = [

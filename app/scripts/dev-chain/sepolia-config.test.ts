@@ -88,6 +88,25 @@ describe('projectConfig', () => {
       Object.keys(placeholder.contracts).sort(),
     )
   })
+
+  // `--fork` writes to the SAME path a live run would, so the written config is the only thing
+  // left that can say it is not a live deploy once it is sitting at that path. The stamp has to
+  // survive the projection, not just the input record, for assertPublishable to catch it there.
+  it('carries the fork-rehearsal stamp from the input record into the written config', () => {
+    const stamped = forgeRecord({
+      [FORK_STAMP_KEY]: { channel: 'sepolia-fork', rpc: 'http://127.0.0.1:8546' },
+    })
+    const config = projectConfig(stamped, 0, 'fixture')
+    expect(config[FORK_STAMP_KEY]).toEqual({
+      channel: 'sepolia-fork',
+      rpc: 'http://127.0.0.1:8546',
+    })
+  })
+
+  it('writes no stamp at all when the input record carries none', () => {
+    const config = projectConfig(forgeRecord(), 0, 'fixture')
+    expect(Object.hasOwn(config, FORK_STAMP_KEY)).toBe(false)
+  })
 })
 
 describe('the mainnet target', () => {

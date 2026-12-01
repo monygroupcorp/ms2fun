@@ -135,15 +135,24 @@ test('featured queue: rent, boost, renew, then prune once expired, all as anvil 
     await testClient.mine({ blocks: 1 })
 
     // Move the browser's Date.now() the same distance so FeaturedPanel's client-side `expired` flag
-    // (which the "prune" control is gated on) agrees with the chain. `install` with a future `time`
-    // sets the clock directly — no timer replay, unlike `fastForward` over a multi-day span.
-    await page.clock.install({ time: Date.now() + forwardSecs * 1000 })
-    await page.reload()
-    await connectWallet(page)
+    // agrees with the chain. FeaturedPanel computes `expired` straight from `Date.now()` in its render
+    // body (no state, no interval, no block watcher), so nothing re-renders it on its own — it needs a
+    // remount. A full `page.reload()` would do that, but it also tears down the injected wallet's
+    // connection (WagmiProvider wraps the router, so a hard reload re-runs the whole app). Navigate
+    // away and back within the SPA instead: the route component remounts and re-reads `Date.now()`,
+    // while WagmiProvider — which sits above the router — stays mounted and connected throughout.
+    await page.clock.setFixedTime(Date.now() + forwardSecs * 1000)
+    await page.getByRole('link', { name: 'COLLECTIONS' }).click()
+    await page.goBack()
 
     const expired = page.getByTestId('featured-panel')
     await expect(expired).toBeVisible({ timeout: 15_000 })
-    await expired.locator('summary').click() // reload reset the <details> to collapsed — reopen it
+    // `featured-panel` is the <details> itself (see Disclosure.tsx) — force it open rather than
+    // toggling via a summary click, since whether the SPA back-navigation left it open or collapsed
+    // isn't reliable to assume either way.
+    await expired.evaluate((el) => {
+      ;(el as HTMLDetailsElement).open = true
+    })
     await expect(expired.getByTestId('featured-prune')).toBeVisible({ timeout: 15_000 })
     await expired.getByTestId('featured-prune').click()
     await expect(expired.getByTestId('featured-prune-success')).toBeVisible({ timeout: 20_000 })

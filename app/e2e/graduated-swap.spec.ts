@@ -29,8 +29,10 @@ const deployment = JSON.parse(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { contracts: { ERC404Factory: Address } }
+) as { deployBlock: number; contracts: { ERC404Factory: Address } }
 const FACTORY = deployment.contracts.ERC404Factory
+// ADR-0010 Tier 1B log-scan floor — never fromBlock: 0n (chain genesis on a mainnet fork).
+const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 /** keccak256("InstanceCreated(address,address,address,string,string)") — instance is topic[1]. */
 const INSTANCE_CREATED = '0xef385e577da1427cc970a482e2560d72afabebdae40f0b84044f73fe332117cb'
@@ -56,7 +58,11 @@ const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC)
 
 /** Find a seeded ERC-404 instance by name via the factory's InstanceCreated logs. */
 async function findInstanceByName(target: string): Promise<Address> {
-  const logs = await client.getLogs({ address: FACTORY, fromBlock: 0n, toBlock: 'latest' })
+  const logs = await client.getLogs({
+    address: FACTORY,
+    fromBlock: DEPLOY_BLOCK,
+    toBlock: 'latest',
+  })
   for (const log of logs) {
     if (log.topics[0] !== INSTANCE_CREATED || !log.topics[1]) continue
     const instance = `0x${log.topics[1].slice(26)}` as Address

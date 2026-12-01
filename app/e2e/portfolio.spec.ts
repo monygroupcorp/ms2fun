@@ -34,7 +34,8 @@ const deployment = JSON.parse(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { contracts: { ERC404Factory: Address; ERC1155Factory: Address } }
+) as { deployBlock: number; contracts: { ERC404Factory: Address; ERC1155Factory: Address } }
+const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 const testClient = createTestClient({ mode: 'anvil', chain: forkChain, transport: http(ANVIL_RPC) })
@@ -67,7 +68,12 @@ async function findByName(
   event: typeof INSTANCE_CREATED_404 | typeof INSTANCE_CREATED_1155,
   name: string,
 ): Promise<Address> {
-  const logs = await client.getLogs({ address: factory, event, fromBlock: 0n, toBlock: 'latest' })
+  const logs = await client.getLogs({
+    address: factory,
+    event,
+    fromBlock: DEPLOY_BLOCK,
+    toBlock: 'latest',
+  })
   const hit = logs.find((l) => l.args.name === name)
   if (!hit?.args.instance) throw new Error(`seeded instance "${name}" not found`)
   return hit.args.instance
@@ -221,8 +227,13 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
     await testClient.increaseTime({ seconds: 365 * 24 * 3600 })
     await testClient.mine({ blocks: 1 })
 
-    await page.reload()
-    await connectWallet(page)
+    // Remount via an SPA nav-away-and-back rather than `page.reload()` — a hard reload tears down
+    // WagmiProvider along with the route, and the injected wallet's reconnect modal never remounts
+    // afterward (see the same fix at the top of this test). The remount re-reads the post-harvest
+    // claimable amount without needing a reconnect, since WagmiProvider — above the router — stays
+    // mounted and connected throughout.
+    await page.getByRole('link', { name: 'COLLECTIONS' }).click()
+    await page.locator('a[href="/1337/neon-drift"]').click()
     const panel = page.getByTestId('vault-panel')
     await expect(panel).toBeVisible({ timeout: 15_000 })
     await panel.locator('summary').click() // open the <details> disclosure — content is hidden until then
