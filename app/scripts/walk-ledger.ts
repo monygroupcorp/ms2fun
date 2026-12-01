@@ -87,13 +87,17 @@ async function main(): Promise<void> {
     outOfWalk: Array<{ call: string }>
     acts: Array<{ steps: Array<{ route: string; calls: string[] }> }>
   }
-  /** key -> the routes of the steps that walk it, as path patterns. */
-  const routesOf = new Map<string, RegExp[]>()
+  /** key -> the routes of the steps that walk it: a path pattern, and how many literal segments
+   *  it has, which is how specific it is. */
+  const routesOf = new Map<string, Array<{ pattern: RegExp; literal: number }>>()
   for (const step of manifest.acts.flatMap((a) => a.steps)) {
     const pattern = new RegExp(
       `^${step.route === '*' ? '.*' : step.route.replace(/:[A-Za-z]+/g, '[^/]+')}$`,
     )
-    for (const call of step.calls) routesOf.set(call, [...(routesOf.get(call) ?? []), pattern])
+    const literal = step.route.split('/').filter((seg) => seg && !seg.startsWith(':')).length
+    for (const call of step.calls) {
+      routesOf.set(call, [...(routesOf.get(call) ?? []), { pattern, literal }])
+    }
   }
   const excused = new Set(manifest.outOfWalk.map((o) => o.call))
   const writes = new Map([...surface].filter(([k]) => !excused.has(k)))
@@ -129,7 +133,15 @@ async function main(): Promise<void> {
   async function narrow(keys: string[], to: string | null, page?: string): Promise<string[]> {
     if (keys.length < 2) return keys
     if (page) {
-      const onPage = keys.filter((k) => (routesOf.get(k) ?? []).some((r) => r.test(page)))
+      // The most specific route that matches wins: `/vault/:address` over `/:chainId/:slug`,
+      // which matches any two-segment path, the vault page's included.
+      const best = new Map<string, number>()
+      for (const k of keys) {
+        const hits = (routesOf.get(k) ?? []).filter((r) => r.pattern.test(page))
+        if (hits.length) best.set(k, Math.max(...hits.map((r) => r.literal)))
+      }
+      const top = Math.max(-1, ...best.values())
+      const onPage = keys.filter((k) => best.get(k) === top)
       if (onPage.length === 1) return onPage
       if (onPage.length > 1) keys = onPage
     }

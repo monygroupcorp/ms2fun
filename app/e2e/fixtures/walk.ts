@@ -11,7 +11,7 @@ import type { Locator } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createPublicClient, createTestClient, http, type Address } from 'viem'
-import { expect, ANVIL_RPC } from './anvilWallet'
+import { expect, ANVIL_RPC, ledgerSettled } from './anvilWallet'
 
 export const forkChain = {
   id: 1337,
@@ -64,6 +64,7 @@ export async function sends(control: Locator): Promise<void> {
   await expect
     .poll(() => client.getBlockNumber({ cacheTime: 0 }), { timeout: 20_000 })
     .toBeGreaterThan(before)
+  await ledgerSettled()
   const block = await client.getBlock({ blockNumber: before + 1n })
   for (const hash of block.transactions) {
     const receipt = await client.getTransactionReceipt({ hash })

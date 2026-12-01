@@ -129,8 +129,12 @@ test.describe
     // ── B-4 · turn skip-NFT on (the reroll itself is walked by the portfolio spec) ────────────
     // Before staking: a stake moves coin out of the wallet and can take its last whole piece, and
     // the portfolio only renders for a holder of one.
-    await reopen(page, slug)
+    // The portfolio lists the wallet's pieces from a log scan; reload until it has them.
     const portfolio = page.getByTestId('erc404-portfolio')
+    await expect(async () => {
+      await reopen(page, slug)
+      await expect(portfolio).toBeVisible({ timeout: 5_000 })
+    }).toPass({ timeout: 60_000 })
     await portfolio.getByTestId('erc404-reroll-disclosure').click()
     await sends(portfolio.getByTestId('erc404-setskipnft'))
 

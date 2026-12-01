@@ -82,6 +82,12 @@ test('walk C-2, C-8, C-10 … C-14, B-7, B-8 · an ERC-1155 from launch to migra
   await sends(button(admin, 'Add edition'))
   expect(await editions()).toBe(3n)
 
+  // Reloaded first: edition 1 has sold, and its schedule form closes only once the page has re-read
+  // it, which a reload guarantees; the form left open is then edition 2's.
+  await page.reload()
+  await connectWallet(page)
+  await openCreatorAdmin(page)
+  await expect(admin.getByTestId('edition-schedule-locked')).toBeVisible({ timeout: 20_000 })
   await sends(button(admin, 'update schedule').first())
 
   await admin.getByLabel('edition to update').selectOption({ index: 1 })

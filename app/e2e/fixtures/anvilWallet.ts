@@ -63,6 +63,15 @@ const forkChain = {
  */
 const WALK_LEDGER = process.env.WALK_LEDGER
 
+/** Every ledger record still being written, across pages. */
+const ledgerInFlight = new Set<Promise<void>>()
+
+/** Resolves once every send made so far is in the ledger. A spec that is about to revert the fork
+ *  waits on this, or the receipt a record reads could be gone before it is read. */
+export async function ledgerSettled(): Promise<void> {
+  await Promise.all([...ledgerInFlight])
+}
+
 async function rpc(method: string, params: unknown[]): Promise<unknown> {
   const resp = await fetch(ANVIL_RPC, {
     method: 'POST',
@@ -139,7 +148,8 @@ function makeWalletTest(who: Address | (() => Promise<Address>)) {
           if (WALK_LEDGER) {
             const write = recordSend(body, text, testInfo.titlePath.join(' › '), source.page.url())
             ledgerWrites.push(write)
-            await write
+            ledgerInFlight.add(write)
+            await write.finally(() => ledgerInFlight.delete(write))
           }
           return text
         })
