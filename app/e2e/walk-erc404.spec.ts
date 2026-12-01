@@ -9,7 +9,7 @@
  * share this fork.
  */
 import type { Address, Page } from 'viem'
-import { test, expect, connectWallet } from './fixtures/anvilWallet'
+import { test, expect, connectWallet, TEST_ACCOUNT } from './fixtures/anvilWallet'
 import { goToStep, launchCollection } from './fixtures/launch'
 import { client, deployed, seedVault, sends, testClient } from './fixtures/walk'
 import { erc404BondingInstanceAbi, masterRegistryV1Abi } from '../src/generated/contracts'
@@ -204,5 +204,161 @@ test.describe
 
   test.afterAll(async () => {
     if (snapshot !== '0x') await testClient.revert({ id: snapshot })
+  })
+})
+
+/*
+ * The overlay and tier steps (H-1, B-10, B-3) need an ERC-404 launched with those modules, which sit
+ * behind the wizard's Advanced settings switch. Same shape as above: one collection, one snapshot
+ * around the clock move.
+ */
+test.describe.serial('walk H-1, B-10, B-3 · an ERC-404 with an artist overlay and tiers', () => {
+  let slug = ''
+  let snapshot: `0x${string}` = '0x'
+  test.afterAll(async () => {
+    if (snapshot !== '0x') await testClient.revert({ id: snapshot })
+  })
+
+  test('the artist launches with an overlay and a two-rung tier ladder, and the curve opens @fork', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000)
+    await page.goto('/launch')
+    await connectWallet(page)
+    slug = await launchCollection(page, {
+      name: `walk-overlay-${Date.now()}`,
+      type: 'ERC-404',
+      venue: /^Uniswap V4 /,
+      contract: async (p) => {
+        await p.getByRole('switch', { name: /Advanced settings/i }).check()
+        await p.getByRole('textbox', { name: 'Symbol', exact: true }).fill('WOVR')
+        await p.getByRole('spinbutton', { name: 'NFT supply' }).fill('1000')
+        await p.getByLabel('Launch preset').selectOption({ label: 'HYPE — 50 ETH target' })
+        await p.getByRole('textbox', { name: 'Piece art link' }).fill('ipfs://walk-overlay/')
+      },
+      between: async (p) => {
+        await goToStep(p, 'Modules')
+        for (const module of ['Metadata Resolver', 'Artist Overlay', 'Token Tiers']) {
+          await p
+            .getByRole('button', { name: new RegExp(module, 'i') })
+            .first()
+            .click()
+        }
+        const rungs = [
+          { weight: '2', count: '10', uri: 'ipfs://walk-lo/' },
+          { weight: '10', count: '5', uri: 'ipfs://walk-hi/' },
+        ]
+        for (const [i, rung] of rungs.entries()) {
+          await p.getByRole('button', { name: '+ Add Weight' }).click()
+          await p.getByRole('button', { name: '+ Add Count' }).click()
+          await p.getByRole('button', { name: '+ Add Band URI' }).click()
+          await p
+            .getByLabel(`Weight ${i + 1}`, { exact: true })
+            .first()
+            .fill(rung.weight)
+          await p
+            .getByLabel(`Count ${i + 1}`, { exact: true })
+            .first()
+            .fill(rung.count)
+          await p
+            .getByLabel(`Band URI ${i + 1}`, { exact: true })
+            .first()
+            .fill(rung.uri)
+        }
+      },
+    })
+
+    await reopen(page, slug)
+    let admin = await openCreatorAdmin(page)
+    await button(admin, 'in 1 hour').click()
+    await sends(button(admin, 'set open time'))
+    await reopen(page, slug)
+    admin = await openCreatorAdmin(page)
+    await sends(button(admin, 'activate bonding'))
+
+    snapshot = await testClient.snapshot()
+    await testClient.increaseTime({ seconds: 2 * 3600 })
+    await testClient.mine({ blocks: 1 })
+    const { timestamp } = await client.getBlock()
+    await page.clock.install({ time: Number(timestamp) * 1000 })
+    await reopen(page, slug)
+    await page.getByTestId('erc404-amount-input').fill('0.5')
+    await page.getByTestId('erc404-mintnft').check()
+    await sends(button(page.getByTestId('erc404-swap'), 'buy').last())
+
+    // ── B-3 · fold ten pieces into a tier-1 band NFT, unfold it, and claim what it released ─────
+    // The panel lists the wallet's pieces from a log scan; reload until the bought pieces are in it.
+    const tiers = page.getByTestId('erc404-tier-panel')
+    await expect(async () => {
+      await reopen(page, slug)
+      await tiers.getByRole('combobox', { name: 'target tier' }).selectOption({ index: 1 })
+      await expect(tiers.getByRole('combobox', { name: 'id to consume' })).toBeEnabled({
+        timeout: 5_000,
+      })
+    }).toPass({ timeout: 60_000 })
+    await tiers.getByRole('combobox', { name: 'id to consume' }).selectOption({ index: 1 })
+    await sends(button(tiers, 'mint up'))
+    await expect(async () => {
+      await reopen(page, slug)
+      await expect(tiers.getByRole('combobox', { name: 'band NFT to unfold' })).toBeEnabled({
+        timeout: 5_000,
+      })
+    }).toPass({ timeout: 60_000 })
+    await tiers.getByRole('combobox', { name: 'band NFT to unfold' }).selectOption({ index: 1 })
+    await sends(button(tiers, 'mint down'))
+
+    // The piece the collector (here the artist's own wallet) will dress in B-10.
+    const instance = await client.readContract({
+      address: deployed.MasterRegistryV1,
+      abi: masterRegistryV1Abi,
+      functionName: 'resolveName',
+      args: [slug],
+    })
+    const [id] = await client.readContract({
+      address: instance,
+      abi: erc404BondingInstanceAbi,
+      functionName: 'ownedIdsOf',
+      args: [TEST_ACCOUNT],
+    })
+
+    // ── H-1 · as the artist: publish an open wave, set a paid commission on that piece, turn
+    //    auto-latest on, then publish a second wave that is paid to unlock ─────────────────────
+    const artist = async () => {
+      await reopen(page, slug)
+      return openCreatorAdmin(page)
+    }
+    admin = await artist()
+    await admin.getByRole('textbox', { name: 'wave base uri' }).fill('ipfs://walk-wave-1/')
+    await sends(button(admin, 'publish wave'))
+    admin = await artist()
+    await admin.getByRole('spinbutton', { name: 'token id' }).fill(id!.toString())
+    await admin.getByRole('textbox', { name: 'commission uri' }).fill('ipfs://walk-commission')
+    await admin.getByRole('combobox', { name: 'commission condition' }).selectOption({ index: 1 })
+    await admin.getByRole('textbox', { name: 'commission price in ETH' }).fill('0.001')
+    await sends(button(admin, 'set commission'))
+    admin = await artist()
+    await sends(button(admin, 'enable auto-latest'))
+    admin = await artist()
+    await admin.getByRole('textbox', { name: 'wave base uri' }).fill('ipfs://walk-wave-2/')
+    await admin
+      .getByRole('combobox', { name: 'wave eligibility condition' })
+      .selectOption({ index: 2 })
+    await admin.getByRole('textbox', { name: 'wave price in ETH' }).fill('0.001')
+    await sends(button(admin, 'publish wave'))
+
+    // ── B-10 · on that piece: unlock the commission, unlock the paid wave, pin a version ────────
+    const holder = async () => {
+      await page.goto(`/1337/${slug}/token/${id}`)
+      await connectWallet(page)
+      const panel = page.getByTestId('metadata-holder-panel')
+      await expect(panel).toBeVisible({ timeout: 20_000 })
+      return panel
+    }
+    let panel = await holder()
+    await sends(panel.getByTestId('metadata-holder-unlock-commission'))
+    panel = await holder()
+    await sends(panel.getByTestId('metadata-holder-unlock-wave-1'))
+    panel = await holder()
+    await sends(panel.getByTestId('metadata-holder-pin-commission'))
   })
 })
