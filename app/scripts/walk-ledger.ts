@@ -13,9 +13,11 @@
  * fixture records each receipt's status as it is mined, so a spec that later reverts the fork to a
  * snapshot does not erase its own walk; only a ledger without that field is checked against the fork.
  *
- * A selector two ABIs share (an ERC-20 `approve` and an instance's `approve`) cannot be told apart
- * from calldata alone, so such a send is credited to every key it could be and listed as ambiguous —
- * it states the overlap rather than picking one.
+ * A selector two ABIs share (`setStyle` on an ERC-1155 and on an ERC-404 instance) cannot be told
+ * apart from calldata alone. Such a send is narrowed by its target: the registry names the factory
+ * that made the instance, and the factory names the instance ABI. A send that still cannot be
+ * narrowed to one key is credited to none and listed as ambiguous — it states the overlap rather
+ * than counting a write nobody can show was sent.
  *
  * The manifest's `outOfWalk` calls are listed as excused, with nothing decoded for them: they are
  * the /exec404 trade against a mainnet contract no fork deploy carries, and their ABI module reads
@@ -26,7 +28,15 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createPublicClient, erc20Abi, http, toFunctionSelector, type Abi, type Hash } from 'viem'
+import {
+  createPublicClient,
+  erc20Abi,
+  http,
+  toFunctionSelector,
+  type Abi,
+  type Address,
+  type Hash,
+} from 'viem'
 import * as generated from '../src/generated/contracts'
 import { lpVaultAbi } from '../src/lib/vaults/lpVaultAbi'
 import { communityPayoutAbi } from '../src/lib/vaults/communityPayoutAbi'
@@ -54,6 +64,13 @@ const abis: Record<string, Abi> = {
   lpVaultAbi: lpVaultAbi as Abi,
   communityPayoutAbi: communityPayoutAbi as Abi,
   benefactorPositionAbi: benefactorPositionAbi as Abi,
+}
+
+/** The instance ABI each deployed factory makes. */
+const INSTANCE_ABI_OF: Record<string, string> = {
+  ERC404Factory: 'erc404BondingInstanceAbi',
+  ERC1155Factory: 'erc1155InstanceAbi',
+  ERC721AuctionFactory: 'erc721AuctionInstanceAbi',
 }
 
 async function main(): Promise<void> {
@@ -85,6 +102,31 @@ async function main(): Promise<void> {
     .filter(Boolean)
     .map((l) => JSON.parse(l) as Send)
   const client = createPublicClient({ transport: http(anvilRpcUrl()) })
+  const deployed = (
+    JSON.parse(readFileSync(resolve(REPO, 'app/src/config/local-deployment.json'), 'utf8')) as {
+      contracts: Record<string, Address>
+    }
+  ).contracts
+  const abiOfFactory = new Map(
+    Object.entries(INSTANCE_ABI_OF)
+      .filter(([name]) => deployed[name])
+      .map(([name, abi]) => [deployed[name]!.toLowerCase(), abi]),
+  )
+  /** Narrow a shared selector to the one key whose ABI the target instance was made with. */
+  async function narrow(keys: string[], to: string | null): Promise<string[]> {
+    if (keys.length < 2 || !to) return keys
+    const info = await client
+      .readContract({
+        address: deployed.MasterRegistryV1!,
+        abi: generated.masterRegistryV1Abi,
+        functionName: 'getInstanceInfo',
+        args: [to as Address],
+      })
+      .catch(() => null)
+    const abi = info && abiOfFactory.get(info.factory.toLowerCase())
+    const hit = abi ? keys.filter((k) => k.startsWith(`${abi}.`)) : []
+    return hit.length === 1 ? hit : []
+  }
 
   const walked = new Map<string, Set<string>>()
   const failed: Array<Send & { why: string }> = []
@@ -110,8 +152,9 @@ async function main(): Promise<void> {
       failed.push({ ...s, why: status ?? 'no receipt on this fork' })
       continue
     }
-    if (keys.length > 1) ambiguous.add(keys.join(' | '))
-    for (const k of keys) walked.set(k, (walked.get(k) ?? new Set()).add(s.test))
+    const credited = await narrow(keys, s.to)
+    if (!credited.length) ambiguous.add(`${keys.join(' | ')} -> ${s.to}`)
+    for (const k of credited) walked.set(k, (walked.get(k) ?? new Set()).add(s.test))
   }
 
   const unwalked = [...writes.keys()].filter((k) => !walked.has(k)).sort()
