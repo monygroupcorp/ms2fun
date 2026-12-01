@@ -41,7 +41,7 @@ export async function findInstanceCreatedBlock(
   const registry = addressesForChain(chainId)?.MasterRegistryV1
   if (!registry) return floor
 
-  const latest = await client.getBlockNumber()
+  const latest = await client.getBlockNumber({ cacheTime: 0 })
   const [added] = await scanBackward(
     (fromBlock, toBlock) =>
       client.getContractEvents({

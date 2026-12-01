@@ -129,7 +129,7 @@ export function useGlobalFeed(): {
     initialPageParam: null as bigint | null,
     queryFn: async ({ pageParam }): Promise<FeedPage> => {
       if (!client) return { messages: [], nextCursor: null }
-      const toBlock = pageParam ?? (await client.getBlockNumber())
+      const toBlock = pageParam ?? (await client.getBlockNumber({ cacheTime: 0 }))
       const lo = toBlock - DEFAULT_LOG_WINDOW + 1n
       const fromBlock = lo > deployBlock ? lo : deployBlock
 

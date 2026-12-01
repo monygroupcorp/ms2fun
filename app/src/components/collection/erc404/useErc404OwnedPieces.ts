@@ -108,7 +108,7 @@ export function useErc404OwnedPieces(
       // Owned-set reconstruction: full Transfer replay touching this wallet (can't early-stop), but
       // floored at the collection's own registration block (its mirror is deployed with it) and
       // windowed (cap-safe).
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const scan = (args: { to: `0x${string}` } | { from: `0x${string}` }) =>
         scanBackward(
           (fromBlock, toBlock) =>
