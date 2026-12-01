@@ -2,13 +2,14 @@
  * @fork — write-path walk of the vault-flavors family → venue picker (vault-flavors.md, exit #3).
  *
  * Drives the REAL stepped launch wizard with an injected, auto-signing anvil wallet to prove the
- * alignment step renders the two-level picker grouped off on-chain `vaultType()`:
- *   - Level 1: the two economic families — Yield (Aave endowment) and Liquidity (LP).
- *   - Level 2: the venues under the chosen family — Liquidity ⇒ Uniswap V4 / ZAMM (both deployed
- *     + liquidity-ready on the fork), Yield ⇒ Aave. The retired Cypher venue is asserted ABSENT, so
- *     a picker that starts offering it again fails here rather than at create time.
+ * alignment step renders the target-first picker's level 2 grouped off on-chain `vaultType()`:
+ *   - Level 1: pick a community target (MS2 — seeded with every venue deployed).
+ *   - Level 2: that target's vaults, grouped family → venue — Yield ⇒ Aave, Liquidity ⇒
+ *     Uniswap V4 / ZAMM (both deployed + liquidity-ready on the fork). The retired Cypher venue is
+ *     asserted ABSENT, so a picker that starts offering it again fails here rather than at create
+ *     time.
  * Then it creates an ERC-1155 collection aligned to the Liquidity → Uniswap V4 venue and asserts on
- * -chain (via viem) that the bound vault is actually a `UniswapV4LP` vault — i.e. picking a family
+ * -chain (via viem) that the bound vault is actually a `UniswapV4LP` vault — i.e. picking a venue
  * produced a working create tx bound to the venue the creator chose.
  *
  * Needs the local fork up + deployed (`pnpm chain:fork` then `pnpm chain:deploy`). Run via
@@ -33,8 +34,12 @@ const deployment = JSON.parse(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { contracts: { MasterRegistryV1: Address } }
+) as {
+  deployBlock: number
+  contracts: { MasterRegistryV1: Address; ERC1155Factory: Address }
+}
 const MASTER_REGISTRY = deployment.contracts.MasterRegistryV1
+const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const REGISTRY_ABI = [
   {
@@ -64,6 +69,31 @@ const VAULT_ABI = [
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 
+// The deploy redirect now lands on a slug URL (`/${chainId}/${slug}`), not `/collection/0x...` —
+// resolve the fresh instance from the factory's own creation event instead of the URL.
+const INSTANCE_CREATED_1155 = {
+  type: 'event',
+  name: 'InstanceCreated',
+  inputs: [
+    { name: 'instance', type: 'address', indexed: true },
+    { name: 'creator', type: 'address', indexed: true },
+    { name: 'name', type: 'string', indexed: false },
+    { name: 'vault', type: 'address', indexed: true },
+  ],
+} as const
+
+async function findErc1155ByName(name: string): Promise<Address> {
+  const logs = await client.getLogs({
+    address: deployment.contracts.ERC1155Factory,
+    event: INSTANCE_CREATED_1155,
+    fromBlock: DEPLOY_BLOCK,
+    toBlock: 'latest',
+  })
+  const hit = logs.find((l) => l.args.name === name)
+  if (!hit?.args.instance) throw new Error(`created ERC1155 instance "${name}" not found`)
+  return hit.args.instance
+}
+
 test('vault flavors: alignment step is a family → venue picker; Liquidity → Uni binds a UniswapV4LP vault @fork', async ({
   page,
 }) => {
@@ -71,37 +101,29 @@ test('vault flavors: alignment step is a family → venue picker; Liquidity → 
   await connectWallet(page)
 
   // ── STEP 01 · Contract — ERC-1155 is the wizard default; fill core details. ──
+  // The Contract step no longer carries Name/Collection-metadata fields — name is set later via
+  // #cmf-name on the Collection-page step, and metadataURI is no longer a user-facing field.
   const name = `E2E-Flavor-${Date.now()}`
-  await page.getByLabel(/^Name/).fill(name)
-  await page.getByLabel(/^Collection metadata/).fill('data:application/json,{}')
   await page.getByLabel(/^Creator/).fill(TEST_ACCOUNT)
   await page.getByRole('button', { name: /Continue/ }).click() // → Gating
 
   // ── STEP · Gating — leave open (skip). ──
   await page.getByRole('button', { name: /Continue/ }).click() // → Alignment
 
-  // ── STEP · Alignment — the two-level picker. ──────────────────────────────
-  // Level 1: both economic families present. (Anchored `^` avoids the stepper's "04 Liquidity"
-  // button, whose accessible name starts with the step number, not the label.)
-  const yieldFamily = page.getByRole('button', { name: /^Yield/ })
-  const lpFamily = page.getByRole('button', { name: /^Liquidity/ })
-  await expect(yieldFamily).toBeVisible()
-  await expect(lpFamily).toBeVisible()
+  // ── STEP · Alignment — the target-first picker. ──────────────────────────
+  // Level 1: pick the seeded community target with every venue deployed (MS2) — only after a
+  // target is chosen does level 2 (its vaults, grouped family → venue) render.
+  await page.getByRole('button', { name: /Milady-Station-2/ }).click()
 
-  // Level 2 under Liquidity: both LP venues are deployed + liquidity-ready on the fork, and the
-  // retired one is offered by neither family.
-  await lpFamily.click()
+  // Level 2: both economic families render at once, grouped by venue. Both LP venues are
+  // deployed + liquidity-ready on the fork, Yield's single Aave venue is always ready, and the
+  // retired Cypher venue is offered by neither family.
+  await expect(page.getByRole('button', { name: /^Aave/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Uniswap V4/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^ZAMM/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Cypher/ })).toHaveCount(0)
 
-  // Switching to Yield swaps the venue set to the endowment (Aave) and drops the LP venues.
-  await yieldFamily.click()
-  await expect(page.getByRole('button', { name: /^Aave/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Uniswap V4/ })).toHaveCount(0)
-
-  // Pick Liquidity → Uniswap V4 (the workhorse venue) and continue.
-  await lpFamily.click()
+  // Pick the Liquidity → Uniswap V4 venue (the workhorse) and continue.
   await page.getByRole('button', { name: /^Uniswap V4/ }).click()
   await page.getByRole('button', { name: /Continue/ }).click() // → Collection page
 
@@ -111,8 +133,11 @@ test('vault flavors: alignment step is a family → venue picker; Liquidity → 
 
   // ── STEP · Review — the injected wallet auto-signs; wait for the collection redirect. ──
   await page.getByRole('button', { name: 'Deploy collection' }).click()
-  await page.waitForURL(/\/collection\/0x[0-9a-fA-F]{40}/, { timeout: 30_000 })
-  const instance = page.url().match(/\/collection\/(0x[0-9a-fA-F]{40})/)![1] as Address
+  // ERC-1155 offers a post-create "add an edition" step before redirecting; this spec doesn't
+  // need an edition, so skip it.
+  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await page.waitForURL((url) => !url.pathname.startsWith('/launch'), { timeout: 30_000 })
+  const instance = await findErc1155ByName(name)
 
   // ── On-chain — the bound vault is the Uni LP venue the creator picked. ──────
   const readVault = () =>
