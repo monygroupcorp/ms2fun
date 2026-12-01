@@ -258,7 +258,7 @@ export function AlignmentTargetPicker({
 
       {/* Level 2 — the vault (venue) for the chosen community. */}
       {activeTarget && (
-        <div className={styles.venueSection}>
+        <div className={styles.venueSection} data-testid="alignment-venue-section">
           <h3 className={styles.sectionTitle}>Vault for {activeTarget.title}</h3>
           {groups.length === 0 && (
             <p className={styles.help}>
