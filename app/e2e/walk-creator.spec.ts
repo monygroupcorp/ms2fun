@@ -6,30 +6,15 @@
  * another spec reads is changed — then drives that collection's creator-admin panel and its mint
  * surface, requiring every write to mine successfully (`sends`).
  */
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import type { Address, Page } from 'viem'
 import { test, adminTest, expect, connectWallet } from './fixtures/anvilWallet'
 import { launchCollection, launchErc1155 } from './fixtures/launch'
-import { client, deployed, sends, testClient } from './fixtures/walk'
+import { client, deployed, seedVault, sends, testClient } from './fixtures/walk'
 import {
   erc1155InstanceAbi,
   erc721AuctionInstanceAbi,
   masterRegistryV1Abi,
 } from '../src/generated/contracts'
-
-type SeedVault = { address: Address; type: string; targetId: number }
-const seedVaults = JSON.parse(
-  JSON.parse(
-    readFileSync(
-      fileURLToPath(new URL('../../contracts/deployments/anvil.json', import.meta.url)),
-      'utf8',
-    ),
-  ).vaults as string,
-) as SeedVault[]
-/** A seeded vault by family and target: target 1 is MS2, target 2 is CULT. */
-const seedVault = (type: string, targetId: number): Address =>
-  seedVaults.find((v) => v.type === type && v.targetId === targetId)!.address
 
 const button = (page: Page | ReturnType<Page['locator']>, name: string) =>
   page.getByRole('button', { name, exact: true })

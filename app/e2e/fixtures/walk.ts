@@ -37,10 +37,30 @@ export const deployed = (
   ) as { contracts: Record<string, Address> }
 ).contracts
 
+type SeedVault = { address: Address; type: string; targetId: number }
+const seedVaults = JSON.parse(
+  (
+    JSON.parse(
+      readFileSync(
+        fileURLToPath(new URL('../../../contracts/deployments/anvil.json', import.meta.url)),
+        'utf8',
+      ),
+    ) as { vaults: string }
+  ).vaults,
+) as SeedVault[]
+
+/** A vault the deploy seeded, by family (`UNIv4`, `ZAMM`, `AaveEndowment`) and target id: target
+ *  1 is MS2, target 2 is CULT. */
+export function seedVault(type: string, targetId: number): Address {
+  const hit = seedVaults.find((v) => v.type === type && v.targetId === targetId)
+  if (!hit) throw new Error(`no seeded ${type} vault for target ${targetId}`)
+  return hit.address
+}
+
 /** Click `control` and require that the page sent a transaction and the fork mined it successfully. */
 export async function sends(control: Locator): Promise<void> {
   const before = await client.getBlockNumber({ cacheTime: 0 })
-  await control.click()
+  await control.click({ timeout: 20_000 })
   await expect
     .poll(() => client.getBlockNumber({ cacheTime: 0 }), { timeout: 20_000 })
     .toBeGreaterThan(before)
