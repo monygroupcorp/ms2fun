@@ -13,11 +13,13 @@
  * fixture records each receipt's status as it is mined, so a spec that later reverts the fork to a
  * snapshot does not erase its own walk; only a ledger without that field is checked against the fork.
  *
- * A selector two ABIs share (`setStyle` on an ERC-1155 and on an ERC-404 instance) cannot be told
- * apart from calldata alone. Such a send is narrowed by its target: the registry names the factory
- * that made the instance, and the factory names the instance ABI. A send that still cannot be
- * narrowed to one key is credited to none and listed as ambiguous — it states the overlap rather
- * than counting a write nobody can show was sent.
+ * A selector two ABIs share (`setStyle` on an ERC-1155 and on an ERC-404 instance, `flushTargetFees`
+ * as the collection page and as the vault page name it) cannot be told apart from calldata alone.
+ * Such a send is narrowed first by the page that sent it — a key counts only where one of its walk
+ * steps' routes matches that page — and then by its target: the registry names the factory that made
+ * the instance, and the factory names the instance ABI. A send that still cannot be narrowed to one
+ * key is credited to none and listed as ambiguous — it states the overlap rather than counting a
+ * write nobody can show was sent.
  *
  * The manifest's `outOfWalk` calls are listed as excused, with nothing decoded for them: they are
  * the /exec404 trade against a mainnet contract no fork deploy carries, and their ABI module reads
@@ -50,6 +52,8 @@ type Send = {
   to: string | null
   selector: string
   hash: string | null
+  /** Path of the page that sent it. */
+  page?: string
   /** Receipt status as the fixture saw it at send time; absent in a ledger written before it did. */
   status?: 'success' | 'reverted' | null
   error: string | null
@@ -81,6 +85,15 @@ async function main(): Promise<void> {
   const surface = (writeSurface(REPO) as { writes: Map<string, Write> }).writes
   const manifest = JSON.parse(readFileSync(resolve(REPO, 'data/walk/manifest.json'), 'utf8')) as {
     outOfWalk: Array<{ call: string }>
+    acts: Array<{ steps: Array<{ route: string; calls: string[] }> }>
+  }
+  /** key -> the routes of the steps that walk it, as path patterns. */
+  const routesOf = new Map<string, RegExp[]>()
+  for (const step of manifest.acts.flatMap((a) => a.steps)) {
+    const pattern = new RegExp(
+      `^${step.route === '*' ? '.*' : step.route.replace(/:[A-Za-z]+/g, '[^/]+')}$`,
+    )
+    for (const call of step.calls) routesOf.set(call, [...(routesOf.get(call) ?? []), pattern])
   }
   const excused = new Set(manifest.outOfWalk.map((o) => o.call))
   const writes = new Map([...surface].filter(([k]) => !excused.has(k)))
@@ -113,8 +126,14 @@ async function main(): Promise<void> {
       .map(([name, abi]) => [deployed[name]!.toLowerCase(), abi]),
   )
   /** Narrow a shared selector to the one key whose ABI the target instance was made with. */
-  async function narrow(keys: string[], to: string | null): Promise<string[]> {
-    if (keys.length < 2 || !to) return keys
+  async function narrow(keys: string[], to: string | null, page?: string): Promise<string[]> {
+    if (keys.length < 2) return keys
+    if (page) {
+      const onPage = keys.filter((k) => (routesOf.get(k) ?? []).some((r) => r.test(page)))
+      if (onPage.length === 1) return onPage
+      if (onPage.length > 1) keys = onPage
+    }
+    if (!to) return []
     const info = await client
       .readContract({
         address: deployed.MasterRegistryV1!,
@@ -152,7 +171,7 @@ async function main(): Promise<void> {
       failed.push({ ...s, why: status ?? 'no receipt on this fork' })
       continue
     }
-    const credited = await narrow(keys, s.to)
+    const credited = await narrow(keys, s.to, s.page)
     if (!credited.length) ambiguous.add(`${keys.join(' | ')} -> ${s.to}`)
     for (const k of credited) walked.set(k, (walked.get(k) ?? new Set()).add(s.test))
   }

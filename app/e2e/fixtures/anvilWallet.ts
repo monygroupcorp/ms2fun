@@ -52,7 +52,8 @@ const forkChain = {
 /**
  * Opt-in send ledger. With `WALK_LEDGER=<file>` set, every `eth_sendTransaction` the page makes
  * through the injected wallet is appended to that file as one JSON line: the target, the calldata's
- * selector, the hash anvil returned (or its error), the receipt's status and the test that sent it.
+ * selector, the hash anvil returned (or its error), the receipt's status, the page path it was
+ * sent from and the test that sent it.
  * Only sends that leave the page are recorded, so the ledger is the set of contract writes the app
  * itself fired — not the deploy or seed scripts, and not a spec's own viem calls.
  * `scripts/walk-ledger.ts` reads it back against the walk manifest.
@@ -71,7 +72,12 @@ async function rpc(method: string, params: unknown[]): Promise<unknown> {
   return ((await resp.json()) as { result?: unknown }).result
 }
 
-async function recordSend(body: string, response: string, test: string): Promise<void> {
+async function recordSend(
+  body: string,
+  response: string,
+  test: string,
+  url: string,
+): Promise<void> {
   const req = JSON.parse(body) as {
     method: string
     params?: Array<{ to?: string; data?: string; input?: string }>
@@ -90,6 +96,7 @@ async function recordSend(body: string, response: string, test: string): Promise
   }
   const line = {
     test,
+    page: new URL(url).pathname,
     to: tx.to ?? null,
     selector: (tx.data ?? tx.input ?? '0x').slice(0, 10),
     hash: res.result ?? null,
@@ -107,13 +114,14 @@ const anvilTestClient = createTestClient({
 
 /** Build a Playwright `test` whose injected wallet reports `account`. Impersonates on the anvil fork
  *  (setup) / releases (teardown) whenever `account` isn't the already-unlocked anvil default (#0). */
-function makeWalletTest(account: Address) {
-  const needsImpersonation = account.toLowerCase() !== TEST_ACCOUNT.toLowerCase()
-
+function makeWalletTest(who: Address | (() => Promise<Address>)) {
   return base.extend({
     // `runTest` is Playwright's fixture-use callback (renamed from the conventional `use` so the
     // react-hooks lint rule doesn't mistake it for React's `use` hook).
     page: async ({ page }, runTest, testInfo) => {
+      // An address read from the chain (a target's payout address) is resolved per test.
+      const account = typeof who === 'function' ? await who() : who
+      const needsImpersonation = account.toLowerCase() !== TEST_ACCOUNT.toLowerCase()
       if (needsImpersonation) await anvilTestClient.impersonateAccount({ address: account })
       // A spec confirms a write from the chain, not from the page, so it can finish while the bridge
       // is still recording that write; teardown waits for every record to land.
@@ -121,7 +129,7 @@ function makeWalletTest(account: Address) {
 
       try {
         // Node-side RPC bridge — no browser CORS because the fetch originates in Node.
-        await page.exposeFunction('__anvilRpc', async (body: string): Promise<string> => {
+        await page.exposeBinding('__anvilRpc', async (source, body: string): Promise<string> => {
           const resp = await fetch(ANVIL_RPC, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -129,7 +137,7 @@ function makeWalletTest(account: Address) {
           })
           const text = await resp.text()
           if (WALK_LEDGER) {
-            const write = recordSend(body, text, testInfo.titlePath.join(' › '))
+            const write = recordSend(body, text, testInfo.titlePath.join(' › '), source.page.url())
             ledgerWrites.push(write)
             await write
           }
@@ -193,6 +201,9 @@ export const test = makeWalletTest(TEST_ACCOUNT)
 export const adminTest = makeWalletTest(ADMIN)
 /** anvil default account #1 — funded and unlocked, owns nothing the seed made, and is on no allowlist. */
 export const COLLECTOR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as const
+/** Injected wallet = any address, impersonated on the fork (a target's payout address, an
+ *  ambassador, a delegate), given outright or resolved from the chain when the test starts. */
+export const walletTest = makeWalletTest
 /** Injected wallet = anvil #1, for walks that change a wallet's own state (its profile, its sets)
  *  without touching an account other specs read. */
 export const collectorTest = makeWalletTest(COLLECTOR)
