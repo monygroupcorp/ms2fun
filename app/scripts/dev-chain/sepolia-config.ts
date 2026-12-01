@@ -50,6 +50,12 @@
  *      file read cannot be: it catches a record that predates the stamp, and a record written by a
  *      deploy that reverted partway. There is no flag to skip it — an unverifiable projection is
  *      refused, because a config nobody checked is worth less than no config.
+ *
+ * A `--fork` run writes to the SAME path a live run would (`src/config/sepolia-deployment.json`), so
+ * the output of the two is indistinguishable by path too. `projectConfig` therefore carries the
+ * `forkRehearsal` stamp through into the written config, not just the input record — so if a fork
+ * run's output ever sits at that path, `assertPublishable` (`scripts/assert-publishable.ts`) refuses
+ * it, and neither `publish:preflight` nor `build:ipfs` can ship it.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -156,17 +162,22 @@ export function projectConfig(
   deployBlock: number
   deployer: string
   contracts: Record<string, string>
+  [FORK_STAMP_KEY]?: unknown
 } {
   const c = deployed.contracts ?? {}
   const f = deployed.factories ?? {}
   const required = (record: Record<string, string>, key: string) =>
     requiredAddress(record, key, inPath)
+  const forkStamp = deployed[FORK_STAMP_KEY]
 
   return {
     generatedAt: new Date().toISOString(),
     chainId: deployed.chainId,
     deployBlock,
     deployer: deployed.deployer ?? '0x0000000000000000000000000000000000000000',
+    // Carried through, not re-derived: the projected config is refused downstream on its own
+    // presence (assertPublishable), whatever shape the fork channel gave it.
+    ...(forkStamp !== undefined ? { [FORK_STAMP_KEY]: forkStamp } : {}),
     contracts: {
       MasterRegistryV1: required(c, 'MasterRegistry'),
       AlignmentRegistryV1: required(c, 'AlignmentRegistry'),
