@@ -34,7 +34,7 @@ const deployment = JSON.parse(
     fileURLToPath(new URL('../src/config/local-deployment.json', import.meta.url)),
     'utf8',
   ),
-) as { factories: { ERC404Factory: Address; ERC1155Factory: Address } }
+) as { contracts: { ERC404Factory: Address; ERC1155Factory: Address } }
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 const testClient = createTestClient({ mode: 'anvil', chain: forkChain, transport: http(ANVIL_RPC) })
@@ -120,12 +120,12 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
   test.setTimeout(90_000)
 
   const vaporMid = await findByName(
-    deployment.factories.ERC404Factory,
+    deployment.contracts.ERC404Factory,
     INSTANCE_CREATED_404,
     'vapor-mid',
   )
   const neonDrift = await findByName(
-    deployment.factories.ERC1155Factory,
+    deployment.contracts.ERC1155Factory,
     INSTANCE_CREATED_1155,
     'neon-drift',
   )
@@ -171,8 +171,8 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
   // There is no maturity clock and no benefactor withdraw any more: principal is permanent, pooled,
   // and leaves only when the curated target deploys it via `execute`. The one write a benefactor's
   // own collection page still offers is the creator's yield claim, gated on harvested yield existing
-  // to claim — so the chain clock is warped to let Aave interest accrue, then `harvest()` is called
-  // directly (permissionless, off-UI) to crystallize it before the claim button is exercised.
+  // to claim — so the chain clock is warped to let Aave interest accrue, then the panel's own
+  // permissionless harvest button crystallizes it before the claim button is exercised.
   await page.goto(`/collection/${neonDrift}`)
   await connectWallet(page)
 
@@ -214,33 +214,30 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
 
   const snapshot = await testClient.snapshot()
   try {
-    // A year of Aave interest is plenty to crystallize into a nonzero creator leg. `harvest()` is
-    // permissionless, so any unlocked anvil account can send it — impersonate ADMIN rather than pull
-    // in a second funded key for a single call.
+    // A year of Aave interest is plenty to crystallize into a nonzero creator leg.
     await testClient.increaseTime({ seconds: 365 * 24 * 3600 })
     await testClient.mine({ blocks: 1 })
-    await testClient.impersonateAccount({ address: ADMIN })
-    await testClient.sendTransaction({
-      account: ADMIN,
-      to: vault,
-      data: '0x4641257d', // harvest()
-    })
-    await testClient.mine({ blocks: 1 })
-    await testClient.stopImpersonatingAccount({ address: ADMIN })
-
-    const claimableAfterHarvest = (await client.readContract({
-      address: vault,
-      abi: VAULT_ABI,
-      functionName: 'calculateClaimableAmount',
-      args: [neonDrift],
-    })) as bigint
-    expect(claimableAfterHarvest).toBeGreaterThan(0n)
 
     await page.reload()
     await connectWallet(page)
     const panel = page.getByTestId('vault-panel')
     await expect(panel).toBeVisible({ timeout: 15_000 })
     await panel.locator('summary').click() // open the <details> disclosure — content is hidden until then
+    const harvest = panel.getByRole('button', { name: 'harvest', exact: true })
+    await expect(harvest).toBeEnabled({ timeout: 20_000 })
+    await harvest.click()
+    await expect
+      .poll(
+        async () =>
+          client.readContract({
+            address: vault,
+            abi: VAULT_ABI,
+            functionName: 'calculateClaimableAmount',
+            args: [neonDrift],
+          }) as Promise<bigint>,
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThan(0n)
     await expect(panel.getByTestId('vault-claim-yield')).toBeEnabled({ timeout: 20_000 })
     await panel.getByTestId('vault-claim-yield').click()
     await expect(panel.getByTestId('vault-claim-yield-success')).toBeVisible({ timeout: 20_000 })

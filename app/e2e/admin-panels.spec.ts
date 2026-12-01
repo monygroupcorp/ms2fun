@@ -31,6 +31,7 @@ import {
   ANVIL_RPC,
   TEST_ACCOUNT,
 } from './fixtures/anvilWallet'
+import { alignmentRegistryV1Abi } from '../src/generated/contracts'
 
 const forkChain = {
   id: 1337,
@@ -51,8 +52,8 @@ const deployment = JSON.parse(
     AlignmentTargetRequestRegistry: Address
     ComponentRegistry: Address
     FeaturedQueueManager: Address
+    ERC1155Factory: Address
   }
-  factories: { ERC1155Factory: Address }
 }
 const MASTER_REGISTRY = deployment.contracts.MasterRegistryV1
 const ALIGNMENT_REGISTRY = deployment.contracts.AlignmentRegistryV1
@@ -87,7 +88,7 @@ const INSTANCE_CREATED_1155 = {
 
 async function findErc1155ByName(name: string): Promise<Address> {
   const logs = await client.getLogs({
-    address: deployment.factories.ERC1155Factory,
+    address: deployment.contracts.ERC1155Factory,
     event: INSTANCE_CREATED_1155,
     fromBlock: 0n,
     toBlock: 'latest',
@@ -122,24 +123,6 @@ const MASTER_ABI = [
 ] as const
 
 const REGISTRY_ABI = [
-  {
-    type: 'function',
-    name: 'getAlignmentTarget',
-    stateMutability: 'view',
-    inputs: [{ type: 'uint256' }],
-    outputs: [
-      {
-        type: 'tuple',
-        components: [
-          { name: 'title', type: 'string' },
-          { name: 'description', type: 'string' },
-          { name: 'metadataURI', type: 'string' },
-          { name: 'active', type: 'bool' },
-          { name: 'approvedAt', type: 'uint256' },
-        ],
-      },
-    ],
-  },
   {
     type: 'event',
     name: 'AlignmentTargetRegistered',
@@ -300,7 +283,7 @@ test('admin console: one write per handed-over registry, all through the real UI
 
   const regLogs = await client.getLogs({
     address: ALIGNMENT_REGISTRY,
-    event: REGISTRY_ABI[1],
+    event: REGISTRY_ABI[0],
     fromBlock: 0n,
     toBlock: 'latest',
   })
@@ -309,7 +292,7 @@ test('admin console: one write per handed-over registry, all through the real UI
   const targetId = registered[registered.length - 1]!.args.targetId!
   const target = (await client.readContract({
     address: ALIGNMENT_REGISTRY,
-    abi: REGISTRY_ABI,
+    abi: alignmentRegistryV1Abi,
     functionName: 'getAlignmentTarget',
     args: [targetId],
   })) as { title: string; active: boolean }
@@ -329,8 +312,23 @@ test('admin console: one write per handed-over registry, all through the real UI
   await expect(requestsSection.getByTestId(`request-${reqId}-register-success`)).toBeVisible({
     timeout: 20_000,
   })
+  // Approve names the target id register produced (two txs, D7): the operator reads it off the
+  // registration and types it in, so the spec takes it from the event.
+  const requestTargetId = (
+    await client.getLogs({
+      address: ALIGNMENT_REGISTRY,
+      event: REGISTRY_ABI[0],
+      fromBlock: 0n,
+      toBlock: 'latest',
+    })
+  )
+    .filter((l) => l.args.title === 'E2E Admin-Console Target')
+    .at(-1)!.args.targetId!
+  await requestsSection.getByTestId(`request-${reqId}-target-id`).fill(requestTargetId.toString())
   await requestsSection.getByTestId(`request-${reqId}-approve`).click()
-  await expect(requestsSection.getByTestId(`request-${reqId}-approve-success`)).toBeVisible({
+  // Approving delists the request, so its row (and the success label with it) unmounts as soon as the
+  // pending read refetches — the row leaving is the UI's confirmation, the chain is the proof.
+  await expect(requestsSection.getByTestId(`request-${reqId}-readout`)).toHaveCount(0, {
     timeout: 20_000,
   })
 

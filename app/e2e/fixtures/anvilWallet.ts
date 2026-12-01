@@ -18,6 +18,7 @@
  * Use the exported `test`/`expect` from this module instead of '@playwright/test' in write-path specs.
  * The fork it talks to is the one `ANVIL_PORT` names — see {@link ANVIL_RPC}.
  */
+import { appendFileSync } from 'node:fs'
 import { test as base, expect } from '@playwright/test'
 import { createTestClient, http, type Address } from 'viem'
 import { anvilRpcUrl } from '../../scripts/dev-chain/anvil-port'
@@ -48,6 +49,34 @@ const forkChain = {
   rpcUrls: { default: { http: [ANVIL_RPC] } },
 } as const
 
+/**
+ * Opt-in send ledger. With `WALK_LEDGER=<file>` set, every `eth_sendTransaction` the page makes
+ * through the injected wallet is appended to that file as one JSON line: the target, the calldata's
+ * selector, the hash anvil returned (or its error) and the test that sent it. Only sends that leave
+ * the page are recorded, so the ledger is the set of contract writes the app itself fired — not the
+ * deploy or seed scripts, and not a spec's own viem calls. `scripts/walk-ledger.ts` reads it back
+ * against the walk manifest.
+ */
+const WALK_LEDGER = process.env.WALK_LEDGER
+
+function recordSend(body: string, response: string, test: string): void {
+  const req = JSON.parse(body) as {
+    method: string
+    params?: Array<{ to?: string; data?: string; input?: string }>
+  }
+  if (req.method !== 'eth_sendTransaction') return
+  const tx = req.params?.[0] ?? {}
+  const res = JSON.parse(response) as { result?: string; error?: { message: string } }
+  const line = {
+    test,
+    to: tx.to ?? null,
+    selector: (tx.data ?? tx.input ?? '0x').slice(0, 10),
+    hash: res.result ?? null,
+    error: res.error?.message ?? null,
+  }
+  appendFileSync(WALK_LEDGER as string, `${JSON.stringify(line)}\n`)
+}
+
 const anvilTestClient = createTestClient({
   mode: 'anvil',
   chain: forkChain,
@@ -62,7 +91,7 @@ function makeWalletTest(account: Address) {
   return base.extend({
     // `runTest` is Playwright's fixture-use callback (renamed from the conventional `use` so the
     // react-hooks lint rule doesn't mistake it for React's `use` hook).
-    page: async ({ page }, runTest) => {
+    page: async ({ page }, runTest, testInfo) => {
       if (needsImpersonation) await anvilTestClient.impersonateAccount({ address: account })
 
       try {
@@ -73,7 +102,9 @@ function makeWalletTest(account: Address) {
             headers: { 'content-type': 'application/json' },
             body,
           })
-          return resp.text()
+          const text = await resp.text()
+          if (WALK_LEDGER) recordSend(body, text, testInfo.titlePath.join(' › '))
+          return text
         })
 
         await page.addInitScript((account: string) => {
@@ -139,11 +170,20 @@ export { expect }
 export async function connectWallet(page: import('@playwright/test').Page): Promise<void> {
   const menuButton = page.getByRole('button', { name: 'open menu' })
   if (await menuButton.isVisible().catch(() => false)) await menuButton.click()
-  await page.getByRole('button', { name: 'CONNECT WALLET' }).first().click()
-  // The modal lists the generic injected connector; click the first connector button.
-  await page.locator('ul li button').first().click()
   // Connected = the wallet UI swaps CONNECT WALLET for the disconnect (⏏) control.
-  await expect(page.getByRole('button', { name: 'disconnect wallet' }).first()).toBeVisible({
-    timeout: 15_000,
-  })
+  const connected = page.getByRole('button', { name: 'disconnect wallet' }).first()
+  const modal = page.getByRole('dialog', { name: 'Connect Wallet' })
+  // A second page load in one test finds wagmi mid-reconnect: the button reads CONNECT WALLET, a
+  // click opens the modal, and the reconnect settling re-renders the button and drops the modal with
+  // it. So this converges rather than clicking once — open the modal, pick the injected connector,
+  // and go round again until the wallet reads connected.
+  await expect(async () => {
+    if (await connected.isVisible()) return
+    if (!(await modal.isVisible())) {
+      await page.getByRole('button', { name: 'CONNECT WALLET' }).first().click({ timeout: 2_000 })
+    }
+    // The modal lists the generic injected connector; click the first connector button.
+    await modal.locator('ul li button').first().click({ timeout: 2_000 })
+    await expect(connected).toBeVisible({ timeout: 3_000 })
+  }).toPass({ timeout: 20_000 })
 }
