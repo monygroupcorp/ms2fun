@@ -115,6 +115,9 @@ function makeWalletTest(account: Address) {
     // react-hooks lint rule doesn't mistake it for React's `use` hook).
     page: async ({ page }, runTest, testInfo) => {
       if (needsImpersonation) await anvilTestClient.impersonateAccount({ address: account })
+      // A spec confirms a write from the chain, not from the page, so it can finish while the bridge
+      // is still recording that write; teardown waits for every record to land.
+      const ledgerWrites: Promise<void>[] = []
 
       try {
         // Node-side RPC bridge — no browser CORS because the fetch originates in Node.
@@ -125,7 +128,11 @@ function makeWalletTest(account: Address) {
             body,
           })
           const text = await resp.text()
-          if (WALK_LEDGER) await recordSend(body, text, testInfo.titlePath.join(' › '))
+          if (WALK_LEDGER) {
+            const write = recordSend(body, text, testInfo.titlePath.join(' › '))
+            ledgerWrites.push(write)
+            await write
+          }
           return text
         })
 
@@ -173,6 +180,7 @@ function makeWalletTest(account: Address) {
 
         await runTest(page)
       } finally {
+        await Promise.all(ledgerWrites)
         if (needsImpersonation) await anvilTestClient.stopImpersonatingAccount({ address: account })
       }
     },

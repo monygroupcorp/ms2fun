@@ -9,10 +9,14 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Address, Page } from 'viem'
-import { test, expect, connectWallet } from './fixtures/anvilWallet'
-import { launchErc1155 } from './fixtures/launch'
-import { client, deployed, sends } from './fixtures/walk'
-import { erc1155InstanceAbi, masterRegistryV1Abi } from '../src/generated/contracts'
+import { test, adminTest, expect, connectWallet } from './fixtures/anvilWallet'
+import { launchCollection, launchErc1155 } from './fixtures/launch'
+import { client, deployed, sends, testClient } from './fixtures/walk'
+import {
+  erc1155InstanceAbi,
+  erc721AuctionInstanceAbi,
+  masterRegistryV1Abi,
+} from '../src/generated/contracts'
 
 type SeedVault = { address: Address; type: string; targetId: number }
 const seedVaults = JSON.parse(
@@ -158,4 +162,122 @@ test('walk C-2, C-8, C-10 … C-14, B-7, B-8 · an ERC-1155 from launch to migra
   await page.reload()
   await connectWallet(page)
   await sends(button(page, 'claim free mint'))
+})
+
+/*
+ * The ERC-721 half runs as three accounts in turn, so it is a serial group sharing the instance:
+ * the creator (#0) launches and queues, ADMIN bids, and anyone settles once the clock has run out.
+ */
+test.describe
+  .serial('walk C-3, C-9, C-11, C-13, C-14, C-18, B-9 · an ERC-721 auction collection', () => {
+  let slug = ''
+  let instance: Address = '0x'
+
+  test('the creator launches with three auction lines and queues three pieces @fork', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000)
+    await page.goto('/launch')
+    await connectWallet(page)
+    // CULT's Uniswap V4 vault, so the act can later migrate to CULT's ZAMM vault.
+    slug = await launchCollection(page, {
+      name: `walk-721-${Date.now()}`,
+      type: 'ERC-721',
+      community: /^Milady Cult Coin/,
+      venue: /^Uniswap V4 /,
+      contract: async (p) => {
+        await p.getByRole('textbox', { name: 'Symbol', exact: true }).fill('WALK')
+        await p.getByRole('spinbutton', { name: 'Auction lines' }).fill('3')
+        await p.getByRole('spinbutton', { name: 'Base duration', exact: true }).fill('1')
+        await p.getByRole('spinbutton', { name: 'Anti-snipe buffer', exact: true }).fill('1')
+        await p.getByRole('combobox', { name: 'Anti-snipe buffer unit' }).selectOption('minutes')
+        await p.getByRole('spinbutton', { name: 'Min bid increment ETH' }).fill('0.001')
+      },
+    })
+    instance = await instanceOf(slug)
+
+    // C-9 · three pieces, one per line, each starting its own auction
+    for (const n of [1, 2, 3]) {
+      const admin = await openCreatorAdmin(page)
+      await admin.getByLabel('piece token URI').fill(`ipfs://walk-piece-${n}`)
+      await admin.getByLabel('piece minimum bid in ETH').fill('0.001')
+      await sends(button(admin, 'queue piece'))
+      await page.reload()
+      await connectWallet(page)
+    }
+  })
+
+  adminTest('a collector bids on two of the three @fork', async ({ page }) => {
+    await page.goto(`/1337/${slug}`)
+    await connectWallet(page)
+    // B-9 · 0.004 ETH on #1 and #2; #3 is left without a bid to be reclaimed. Each settled bid's
+    // 19% cut (0.00076 ETH) is under the vault's minimum, so settlement stashes both, and the two
+    // together clear it — which is what makes the stranded-tithe flush walkable.
+    for (const id of ['#1', '#2']) {
+      const lot = page
+        .getByRole('listitem')
+        .filter({ has: page.getByRole('heading', { name: id }) })
+      await lot.getByRole('textbox', { name: 'bid amount in ETH' }).fill('0.004')
+      await sends(button(lot, 'place bid'))
+    }
+  })
+
+  test('once the clock has run out, the auctions are closed and the creator sweeps @fork', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000)
+    // The warp is bracketed in a snapshot so it does not leak into specs that share this fork.
+    const snapshot = await testClient.snapshot()
+    try {
+      await testClient.increaseTime({ seconds: 2 * 3600 })
+      await testClient.mine({ blocks: 1 })
+      await page.clock.install({ time: Date.now() + 2 * 3600 * 1000 })
+      await page.goto(`/1337/${slug}`)
+      await connectWallet(page)
+
+      // B-9 · settle the two that sold, and reclaim the deposit on the one that did not
+      const lot = (id: string) =>
+        page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: id }) })
+      await sends(button(lot('#1'), 'settle auction'))
+      await sends(button(lot('#2'), 'settle auction'))
+      await sends(button(lot('#3'), 'reclaim deposit'))
+
+      // C-18 · both settlements' vault cuts were under the minimum and stashed; together they are
+      // over it, so the flush delivers them
+      const stashed = () =>
+        client.readContract({
+          address: instance,
+          abi: erc721AuctionInstanceAbi,
+          functionName: 'pendingVaultCut',
+        })
+      expect(await stashed()).toBeGreaterThanOrEqual(1_000_000_000_000_000n)
+      await page.reload()
+      await connectWallet(page)
+      let admin = await openCreatorAdmin(page)
+      await sends(button(admin, 'flush tithe'))
+      expect(await stashed()).toBe(0n)
+
+      // C-11 · sweep every fee stream; C-14 · enable delegation
+      await sends(button(admin, 'claim all fees'))
+      await page.reload()
+      await connectWallet(page)
+      admin = await openCreatorAdmin(page)
+      await sends(button(admin, 'enable delegation'))
+
+      // C-13 · migrate to CULT's ZAMM vault (same target, same family)
+      const zamm = seedVault('ZAMM', 2)
+      await admin.getByLabel('new vault address').fill(zamm)
+      await sends(button(admin, 'migrate vault'))
+      expect(
+        await client.readContract({
+          address: deployed.MasterRegistryV1,
+          abi: masterRegistryV1Abi,
+          functionName: 'getActiveVault',
+          args: [instance],
+        }),
+      ).toBe(zamm)
+    } finally {
+      await testClient.revert({ id: snapshot })
+    }
+  })
 })
