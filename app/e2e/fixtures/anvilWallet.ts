@@ -191,6 +191,11 @@ function makeWalletTest(account: Address) {
 export const test = makeWalletTest(TEST_ACCOUNT)
 /** Injected wallet = ADMIN, via anvil impersonation (owner-gated write paths). */
 export const adminTest = makeWalletTest(ADMIN)
+/** anvil default account #1 — funded and unlocked, owns nothing the seed made, and is on no allowlist. */
+export const COLLECTOR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as const
+/** Injected wallet = anvil #1, for walks that change a wallet's own state (its profile, its sets)
+ *  without touching an account other specs read. */
+export const collectorTest = makeWalletTest(COLLECTOR)
 
 export { expect }
 
