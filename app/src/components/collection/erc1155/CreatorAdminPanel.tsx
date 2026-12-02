@@ -6,7 +6,9 @@
  * Gated by `useOwnerGate(instance)` (the connected wallet must equal the on-chain `owner()`, which is
  * transferable — so this follows ownership, not the original registry creator). Actions:
  *   - withdraw(amount)              proceeds; default amount = full withdrawable (proceeds − withdrawn)
- *   - claimVaultFees()              sweep this instance's accrued alignment-vault yield
+ *   - claimVaultFees()              sweep this instance's accrued alignment-vault yield — disabled
+ *     with a stated reason while the vault reports no shares or nothing to pay, rather than offering
+ *     a transaction that reverts `NoShares`/`NoFeesToClaim`
  *   - claimAllFees()              ✦ sweep every fee bucket at once
  *   - updateEditionMetadata(id,uri) replace one edition's metadata URI
  *   - setStyle(uri)               ✦ collection-level style / theme URI
@@ -25,6 +27,7 @@
  */
 import { useState } from 'react'
 import { formatEther, isAddress } from 'viem'
+import { useReadContracts } from 'wagmi'
 import {
   erc1155InstanceAbi,
   masterRegistryV1Abi,
@@ -34,6 +37,7 @@ import {
   useReadErc1155InstancePendingVaultCut,
   useReadErc1155InstanceTotalProceeds,
   useReadErc1155InstanceTotalWithdrawn,
+  useReadErc1155InstanceVault,
 } from '../../../generated/contracts'
 import { useCollection } from '../../useCollection'
 import { useCollectionMetadata } from '../../useCollectionMetadata'
@@ -41,6 +45,7 @@ import { useCollectionAddresses, useCollectionChainId } from '../useCollectionCh
 import { collectionToDataUri } from '../../../lib/metadata'
 import { ArtPointerNotice } from '../ArtPointerNotice'
 import { formatPrice } from '../../../lib/format'
+import { benefactorPositionAbi } from '../../../lib/vaults/benefactorPositionAbi'
 import {
   buildAllowlistFromPaste,
   buildAllowlistFromUri,
@@ -59,6 +64,8 @@ import { useTxAction } from '../../ui/useTxAction'
 import { useOwnerGate } from '../../ui/useOwnerGate'
 import { useEditions, type EditionView } from '../useEditions'
 import styles from './Erc1155Actions.module.css'
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as const
 
 interface CreatorAdminPanelProps {
   instance: `0x${string}`
@@ -172,6 +179,29 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
 
 function ClaimFeesRow({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
+  const { data: vault } = useReadErc1155InstanceVault({ address: instance, chainId })
+
+  // The vault's own `claimFees()` reverts `NoShares()` when this instance holds no shares there yet,
+  // and `NoFeesToClaim()` when its crystallized position has nothing to pay — both checked here so
+  // the button is never offered for a claim that is guaranteed to revert. `calculateClaimableAmount`
+  // is a floor: it reads the vault's last-collected snapshot, while the real claim first collects
+  // fresh AMM fees and may pay more. A zero reading can therefore occasionally under-report a claim
+  // that would in fact succeed — an acceptable trade against sending a transaction certain to fail.
+  const at = { address: vault ?? ZERO_ADDRESS, abi: benefactorPositionAbi, chainId } as const
+  const { data } = useReadContracts({
+    allowFailure: true,
+    contracts: [
+      { ...at, functionName: 'getBenefactorShares', args: [instance] },
+      { ...at, functionName: 'calculateClaimableAmount', args: [instance] },
+    ],
+    query: { enabled: vault !== undefined },
+  })
+  const shares = data?.[0]?.status === 'success' ? (data[0].result as bigint) : undefined
+  const claimable = data?.[1]?.status === 'success' ? (data[1].result as bigint) : undefined
+  const noShares = shares === 0n
+  const noFees = claimable === 0n
+  const blocked = noShares || noFees
+
   const tx = useTxAction()
 
   function handleClaim(): void {
@@ -192,6 +222,14 @@ function ClaimFeesRow({ instance }: { instance: `0x${string}` }) {
         label="claim fees"
         successLabel="fees claimed — tx confirmed."
         className="btn btn-secondary"
+        disabled={blocked}
+        {...(blocked
+          ? {
+              disabledHint: noShares
+                ? 'this instance holds no shares in the vault yet'
+                : 'no fees to claim yet',
+            }
+          : {})}
         errorText="claim failed — try again"
         testId="erc1155-claim-fees"
       />
