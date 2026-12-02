@@ -30,7 +30,6 @@ test('board cart: two queued posts finalize in one postBatch @fork', async ({ pa
   // One tx settles the whole batch: the cart clears and both messages appear once the feed query
   // (invalidated on finalize success) refetches — give that refetch room, not the default 5s.
   await expect(cart).toBeHidden({ timeout: 20_000 })
-  await page.reload()
   await expect(page.locator('body')).toContainText(a, { timeout: 15_000 })
   await expect(page.locator('body')).toContainText(b, { timeout: 15_000 })
 })

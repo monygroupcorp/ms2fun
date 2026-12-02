@@ -75,7 +75,8 @@ export function useMessageFeed(filter: FeedFilter): {
       if (filter.instance !== undefined) args.instance = filter.instance
       if (filter.sender !== undefined) args.sender = filter.sender
 
-      const latest = await client.getBlockNumber()
+      // cacheTime 0 so a refetch right after a post scans to the block that holds it.
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward(
         (fromBlock, toBlock) =>
           client.getContractEvents({

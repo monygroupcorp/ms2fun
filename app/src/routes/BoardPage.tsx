@@ -129,7 +129,9 @@ export function useGlobalFeed(): {
     initialPageParam: null as bigint | null,
     queryFn: async ({ pageParam }): Promise<FeedPage> => {
       if (!client) return { messages: [], nextCursor: null }
-      const toBlock = pageParam ?? (await client.getBlockNumber())
+      // cacheTime 0: viem otherwise serves the head it read up to a polling interval ago, and the
+      // refetch a finalized post triggers would scan to a block before the post landed.
+      const toBlock = pageParam ?? (await client.getBlockNumber({ cacheTime: 0 }))
       const lo = toBlock - DEFAULT_LOG_WINDOW + 1n
       const fromBlock = lo > deployBlock ? lo : deployBlock
 
