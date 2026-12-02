@@ -37,6 +37,9 @@ function bucket(seed: Record<string, string> = {}) {
         text: async () => body,
       }
     },
+    async head(key: string) {
+      return objects.has(key) ? {} : null
+    },
     async put(key: string, _body: unknown, _opts?: unknown) {
       putKeys.push(key)
       objects.set(key, 'stored')
@@ -601,5 +604,92 @@ describe('every response is readable cross-origin', () => {
     const res = await worker.fetch(req(CID), env({ ART_DENYLIST: CID }), ctx())
     expect(res.status).toBe(410)
     expect(res.headers.get('access-control-allow-origin')).toBe('*')
+  })
+})
+
+describe('warming a new collection', () => {
+  /** A collection of `supply` pieces under `base`, each naming its image under OTHER. */
+  function collection(base: string, supply: number) {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async (url: string) => {
+      const piece = new RegExp(`/ipfs/${base}/(\\d+)$`).exec(url)
+      if (piece !== null) {
+        const n = Number(piece[1])
+        if (n > supply) return new Response('not found', { status: 404 })
+        return new Response(JSON.stringify({ image: `ipfs://${OTHER}/${n}.png` }), {
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      return art()
+    })
+  }
+  const warm = (base: string, method = 'POST') =>
+    new Request(`https://art.example/warm/${base}/`, { method })
+  const imageFetches = () =>
+    fetchMock.mock.calls.filter(([url]) => String(url).includes(`/ipfs/${OTHER}/`)).length
+
+  it('answers at once and caches every piece of the first grid at every shipped width', async () => {
+    const base = `${CID}/a`
+    collection(base, 3)
+    const b = bucket()
+    const c = ctx()
+    const res = await worker.fetch(warm(base), env({ ART_CACHE: b }), c)
+    expect(res.status).toBe(202)
+    await c.settle()
+
+    for (const n of [1, 2, 3]) {
+      expect(b.objects.has(`meta/${base}/${n}`)).toBe(true)
+      for (const w of [320, 640, 1024]) expect(b.objects.has(`${OTHER}/${n}.png@w${w}`)).toBe(true)
+    }
+    // Past the end of the supply nothing is stored, and each image was fetched once, not per width.
+    expect(b.objects.has(`meta/${base}/4`)).toBe(false)
+    expect(imageFetches()).toBe(3)
+  })
+
+  it('serves the warmed art as a hit, without asking any gateway', async () => {
+    const base = `${CID}/b`
+    collection(base, 1)
+    const b = bucket()
+    const c = ctx()
+    await worker.fetch(warm(base), env({ ART_CACHE: b }), c)
+    await c.settle()
+    fetchMock.mockClear()
+
+    const res = await worker.fetch(req(`${OTHER}/1.png`, 1024), env({ ART_CACHE: b }), ctx())
+    expect(res.headers.get('x-art-cache')).toBe('hit')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('does not fetch an image whose every rung is already cached', async () => {
+    const base = `${CID}/c`
+    collection(base, 1)
+    const b = bucket(
+      Object.fromEntries([320, 640, 1024].map((w) => [`${OTHER}/1.png@w${w}`, 'cached'])),
+    )
+    const c = ctx()
+    await worker.fetch(warm(base), env({ ART_CACHE: b }), c)
+    await c.settle()
+    expect(imageFetches()).toBe(0)
+  })
+
+  it('does not warm the same base twice in quick succession', async () => {
+    const base = `${CID}/d`
+    collection(base, 1)
+    const c = ctx()
+    await worker.fetch(warm(base), env(), c)
+    await c.settle()
+    fetchMock.mockClear()
+
+    const again = await worker.fetch(warm(base), env(), ctx())
+    expect(again.status).toBe(202)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses anything but a POST, a path that could climb out, and a denied CID', async () => {
+    expect((await worker.fetch(warm(`${CID}/e`, 'GET'), env(), ctx())).status).toBe(405)
+    expect((await worker.fetch(warm('not-a-cid'), env(), ctx())).status).toBe(400)
+    const denied = await worker.fetch(warm(`${CID}/f`), env({ ART_DENYLIST: CID }), ctx())
+    expect(denied.status).toBe(410)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

@@ -367,6 +367,27 @@ export function metaServiceUrl(path: string): string | null {
   return base === null ? null : `${base}/meta/${path}`
 }
 
+/**
+ * The service URL that warms a new collection's first grid, or null when no service is configured
+ * or the base is not one the service can warm.
+ *
+ * The base is the collection's per-token base, which the contract composes as `<base><tokenId>`; the
+ * service reads piece `n` at `<path>/<n>`, so only a base that ends in `/` maps onto that, and any
+ * other shape is left alone rather than warmed at the wrong paths. `ipfs://` and gateway-shaped
+ * bases (hosted uploads are published under the second) both reduce to the same IPFS path.
+ */
+export function warmServiceUrl(tokenBase: string): string | null {
+  const base = artServiceBase()
+  if (base === null) return null
+  const trimmed = tokenBase.trim()
+  if (!trimmed.endsWith('/')) return null
+  const native = /^ipfs:\/\/(?:ipfs\/)?([A-Za-z0-9]{46,}(?:\/[^?#\s]*)?)$/.exec(trimmed)
+  const shaped = parseGatewayShapedUri(trimmed)
+  const path = native?.[1] ?? (shaped === null ? null : `${shaped.cid}${shaped.path}`)
+  if (path === null) return null
+  return `${base}/warm/${path.replace(/\/+$/, '')}`
+}
+
 /** One URL to try, and the gateway whose health an attempt at it reports to (null = not a gateway). */
 export interface UriCandidate {
   url: string

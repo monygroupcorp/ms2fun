@@ -47,6 +47,7 @@ import { PostCreateEditionStep } from '../components/wizard/PostCreateEditionSte
 import { ImageSourceInput } from '../components/wizard/ImageSourceInput'
 import { ArtUploadPanel } from '../components/wizard/ArtUploadPanel'
 import { artHostBase, bindHostedArt, isHostedArtUri } from '../lib/art/hostClient'
+import { warmServiceUrl } from '../lib/metadata/uri'
 import { ModuleSlotPicker } from '../components/wizard/ModuleSlotPicker'
 import { CollectionMetaForm } from '../components/wizard/CollectionMetaForm'
 import { StylePreviewControl } from '../components/wizard/StylePreviewControl'
@@ -375,6 +376,17 @@ export function WizardPage() {
     if (!submit.isSuccess || !submit.instance || host === null) return
     if (!isHostedArtUri(tokenBaseForBind, host)) return
     void bindHostedArt(host, submit.instance).catch(() => undefined)
+  }, [submit.isSuccess, submit.instance, tokenBaseForBind])
+
+  // Ask the art service to cache the new collection's first grid at every width, so the page the
+  // redirect lands on is served from its cache rather than waiting on the gateways card by card.
+  // `keepalive` because the redirect follows at once; failure is quiet because nothing depends on
+  // it — an unwarmed grid is filled by its first visitor exactly as before.
+  useEffect(() => {
+    if (!submit.isSuccess || !submit.instance) return
+    const url = warmServiceUrl(tokenBaseForBind)
+    if (url === null) return
+    void fetch(url, { method: 'POST', keepalive: true }).catch(() => undefined)
   }, [submit.isSuccess, submit.instance, tokenBaseForBind])
 
   // Reaching Review means the user is trying to finish, so surface field-level errors on every step

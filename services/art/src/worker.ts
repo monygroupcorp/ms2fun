@@ -34,6 +34,7 @@
  *   GET /ipfs/<cid>/<file>            gateway-shaped: hosted bytes first, else cache and roster
  *   GET /car/<cid>                    the CAR a hosted root arrived in, to move it to IPFS
  *   GET /hosting/<instance>           whether a launched collection has graduated or moved to IPFS
+ *   POST /warm/<ipfs-path>            cache a new collection's first grid at every width
  *   /upload/...                       sign-in, upload, bind — see `hosted/routes.ts`
  *
  * BOTH, because one without the other does not achieve the thing. A card cannot render art until it
@@ -499,6 +500,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (request.method === 'OPTIONS') return preflight()
 
   const url = new URL(request.url)
+  if (url.pathname.startsWith('/warm/')) return handleWarm(request, url, env, ctx)
   if (url.pathname.startsWith('/upload/')) {
     return handleUpload(request, env, (cid) => denylistOf(env).has(cid), undefined, (images) =>
       ctx.waitUntil(warmHosted(env, images).catch(() => undefined)),
@@ -675,6 +677,156 @@ async function warmHosted(env: Env, images: RootIndex): Promise<void> {
       })
     }
   }
+}
+
+/** How many of a new collection's pieces are warmed when it is created: the first grid's worth. */
+const WARM_GRID = 24
+
+/** How many pieces are warmed at once. Each holds at most two gateways in flight. */
+const WARM_CONCURRENCY = 4
+
+/** How long a base, once warmed, is not warmed again by this isolate. */
+const WARM_REPEAT_MS = 10 * 60_000
+
+const warmedAt = new Map<string, number>()
+
+/**
+ * `POST /warm/<base>`: put a new collection's first grid into the cache at every rung, so the
+ * creator's first look at it — and the first stranger's — is served from the bucket rather than
+ * waiting on the roster card by card.
+ *
+ * `<base>` is the collection's per-token base with `ipfs://` and the trailing slash taken off, so
+ * piece `n`'s metadata is `<base>/<n>`, the same composition the contract uses. Pieces are read
+ * from 1 and warming stops at the first one that does not resolve, which for a small collection is
+ * the end of its supply.
+ *
+ * Answers 202 at once and does the work in `waitUntil`: the caller is a page that is about to
+ * navigate away, and nothing it could do with the result would change what it does next. That
+ * also means the work is bounded by `waitUntil`'s own limit, which is why the grid is small and
+ * warmed a few pieces at a time rather than one by one.
+ *
+ * NO MORE OPEN THAN `/art/` ALREADY IS. Anyone may ask for any CID there; this asks for at most one
+ * grid of them, applies the same denylist, the same caps and the same negative cache, and a base
+ * this isolate has just warmed is not warmed again.
+ */
+function handleWarm(request: Request, url: URL, env: Env, ctx: ExecutionContext): Response {
+  if (request.method !== 'POST') return new Response('method not allowed', { status: 405 })
+  const base = decodeURIComponent(url.pathname.slice('/warm/'.length)).replace(/\/+$/, '')
+  if (!isSafePath(base)) return new Response('bad request', { status: 400 })
+  if (denylistOf(env).has(cidOf(base))) return gone(env, ctx, base, widthsOf(env))
+
+  const now = Date.now()
+  if ((warmedAt.get(base) ?? 0) > now - WARM_REPEAT_MS) {
+    return new Response('already warmed', { status: 202 })
+  }
+  warmedAt.set(base, now)
+  if (warmedAt.size > 1_000) warmedAt.delete(warmedAt.keys().next().value!)
+
+  ctx.waitUntil(warmGrid(base, env, ctx).catch(() => undefined))
+  return new Response('warming', { status: 202 })
+}
+
+/** Warm pieces 1..WARM_GRID of a base, a few at a time, stopping at the first that does not exist. */
+async function warmGrid(base: string, env: Env, ctx: ExecutionContext): Promise<void> {
+  let next = 1
+  let ended = false
+  const worker = async () => {
+    while (!ended && next <= WARM_GRID) {
+      const piece = next++
+      if (!(await warmPiece(`${base}/${piece}`, env, ctx))) ended = true
+    }
+  }
+  await Promise.all(Array.from({ length: WARM_CONCURRENCY }, worker))
+}
+
+/**
+ * Warm one piece: its metadata, then its image at every rung not already cached. Returns false
+ * when the piece's metadata could not be read, which the grid takes as the end of the collection.
+ *
+ * The image is fetched ONCE and every rung is cut from those bytes, rather than asking the roster
+ * once per width.
+ */
+async function warmPiece(metaPath: string, env: Env, ctx: ExecutionContext): Promise<boolean> {
+  const document = await warmMeta(metaPath, env, ctx)
+  if (document === null) return false
+
+  let image: unknown
+  try {
+    image = (JSON.parse(document) as { image?: unknown }).image
+  } catch {
+    return true
+  }
+  const path = imagePathOf(image)
+  if (path === null || denylistOf(env).has(cidOf(path))) return true
+
+  const widths = widthsOf(env)
+  const cold: number[] = []
+  for (const width of widths) {
+    if ((await env.ART_CACHE.head(cacheKey(path, width))) === null) cold.push(width)
+  }
+  if (cold.length === 0) return true
+
+  const original = await warmOriginal(path, env, ctx)
+  if (original === null) return true
+  for (const width of cold) {
+    const rung = await rungOf(env, original.bytes, original.type, width)
+    await env.ART_CACHE.put(cacheKey(path, width), rung.bytes, {
+      httpMetadata: { contentType: rung.type },
+    })
+  }
+  return true
+}
+
+/** A piece's metadata document from hosted storage, the cache, or the roster — storing a miss. */
+async function warmMeta(path: string, env: Env, ctx: ExecutionContext): Promise<string | null> {
+  const hosted = await readHosted(env, cidOf(path), fileOf(path))
+  if (hosted !== null) return new TextDecoder().decode(hosted.bytes)
+  const hit = await env.ART_CACHE.get(metaKey(path))
+  if (hit !== null) return hit.text()
+  const missing = `meta:${path}`
+  if (isKnownMissing(missing)) return null
+  const body = await fetchMetaFromRoster(path, env, ctx)
+  if (body === null) {
+    rememberMissing(missing)
+    return null
+  }
+  await env.ART_CACHE.put(metaKey(path), body, {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+  })
+  return body
+}
+
+/** A piece's original image bytes from hosted storage or the roster, or null. */
+async function warmOriginal(
+  path: string,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<{ bytes: Uint8Array; type: string } | null> {
+  const hosted = await readHosted(env, cidOf(path), fileOf(path))
+  if (hosted !== null) return hosted.type.startsWith('image/') ? hosted : null
+  const missing = `art:${path}`
+  if (isKnownMissing(missing)) return null
+  const upstream = await fetchFromRoster(path, env, ctx)
+  if (upstream === null) {
+    rememberMissing(missing)
+    return null
+  }
+  const bytes = new Uint8Array(await upstream.arrayBuffer())
+  if (bytes.byteLength > MAX_CACHEABLE_BYTES) return null
+  return { bytes, type: upstream.headers.get('content-type') ?? 'application/octet-stream' }
+}
+
+/**
+ * The IPFS path a piece's `image` names, or null when it names none this service can address.
+ * Accepts `ipfs://` and gateway-shaped URLs, the two forms the wizard writes.
+ */
+function imagePathOf(image: unknown): string | null {
+  if (typeof image !== 'string') return null
+  const trimmed = image.trim()
+  const native = /^ipfs:\/\/(?:ipfs\/)?(.+)$/.exec(trimmed)
+  const shaped = /^https?:\/\/[^/?#\s]+\/ipfs\/([^?#\s]+)$/.exec(trimmed)
+  const path = (native?.[1] ?? shaped?.[1] ?? '').replace(/\/+$/, '')
+  return isSafePath(path) ? path : null
 }
 
 /**
