@@ -18,7 +18,7 @@ interface IAlignmentRegistryDup {
 ///         admin-only approval. A standalone escrow/queue that sits IN FRONT of AlignmentRegistryV1 —
 ///         it never registers a target itself. On approval the owner reads the request and calls
 ///         `AlignmentRegistryV1.registerAlignmentTarget` with the proposed data (two transactions; see
-///         docs/phases/alignment-target-requests.md). Anti-spam is a refundable ETH deposit
+///         docs/design/alignment-target-requests.md). Anti-spam is a refundable ETH deposit
 ///         (refunded on approve/expiry, forfeitable to the treasury on spam-reject), mirroring the
 ///         FeaturedQueueManager pay-to-enter idiom.
 /// @dev Non-upgradeable + Ownable (owner = Safe/Timelock). Deposits are escrowed here while Pending.

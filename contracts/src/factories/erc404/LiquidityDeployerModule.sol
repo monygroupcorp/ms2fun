@@ -40,7 +40,7 @@ import { IProtocolOwnedLiquidity } from "../../interfaces/IProtocolOwnedLiquidit
  *      test (`test/factories/LpLockInvariant.t.sol`).
  *      The perpetual post-graduation swap tithe to the alignment vault lives on `UniAlignmentV4Hook`
  *      wired to this venue's pool. Uni is the only venue that levies it; a ZAMM graduated pool is
- *      untaxed. See docs/phases/vault-flavors.md.
+ *      untaxed. See docs/design/vault-families.md.
  */
 contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, Ownable {
     using CurrencyLibrary for Currency;
