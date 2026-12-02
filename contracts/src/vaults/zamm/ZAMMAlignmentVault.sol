@@ -52,22 +52,14 @@ interface IZAMM {
         address to,
         uint256 deadline
     ) external returns (uint256 amount0, uint256 amount1);
-}
-
-/// @notice Minimal zRouter interface
-interface IzRouterV2 {
-    function swapVZ(
+    function swapExactIn(
+        PoolKey calldata poolKey,
+        uint256 amountIn,
+        uint256 amountOutMin,
+        bool zeroForOne,
         address to,
-        bool exactOut,
-        uint256 feeOrHook,
-        address tokenIn,
-        address tokenOut,
-        uint256 idIn,
-        uint256 idOut,
-        uint256 swapAmount,
-        uint256 amountLimit,
         uint256 deadline
-    ) external payable returns (uint256 amountIn, uint256 amountOut);
+    ) external payable returns (uint256 amountOut);
 }
 
 /// @title ZAMMAlignmentVault
@@ -548,18 +540,20 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         if (tokRemoved > 0) {
             // Floor the caller's slippage bound to an oracle-derived minimum.
             uint256 effMinEthOut = _floorEthOut(tokRemoved, minEthOut);
-            IERC20(alignmentToken).forceApprove(zRouter, tokRemoved);
-            (, swappedEth) = IzRouterV2(zRouter)
-                .swapVZ(
-                    address(this),
-                    false,
-                    _poolKey.feeOrHook,
-                    alignmentToken,
-                    address(0),
-                    0,
-                    0,
+            // Sold on ZAMM directly, into the pool this vault holds LP in, not through zRouter: zRouter's
+            // `swapVZ` has ZAMM pull the token from the ROUTER, which needs a standing router->ZAMM
+            // approval only zRouter's owner can grant (`ensureAllowance`). The canonical router holds
+            // none for CULT or MS2, so routing this leg through it reverted every harvest, and every
+            // convert after the pool's first trade. The vault already approves ZAMM for `addLiquidity`;
+            // the allowance here is exact and consumed in this call.
+            IERC20(alignmentToken).forceApprove(zamm, tokRemoved);
+            swappedEth = IZAMM(zamm)
+                .swapExactIn(
+                    _poolKey,
                     tokRemoved,
                     effMinEthOut,
+                    _poolKey.token0 == alignmentToken,
+                    address(this),
                     block.timestamp + 15 minutes
                 );
         }

@@ -599,13 +599,19 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
             priceValidator.quoteEthForTokensVia(ref.pool, ref.kind, ref.twapWindow, alignmentToken, tokenAmount);
         uint256 minEthOut = ethEstimate * (10000 - maxPriceDeviationBps) / 10000; // round down: lenient floor
 
+        // Sold into the vault's own pool tier, the pool its position sits in and so one with depth,
+        // not the factory-wide zRouterFee/zRouterTickSpacing tier: that tier is network-wide and need
+        // not hold any liquidity for this token (on mainnet the ETH/CULT and ETH/MS2 3000/60 pools hold
+        // none), and a swap there settles the input against nothing and reverts CurrencyNotSettled,
+        // bricking every convert after the first and every claim. zRouter builds a hookless key, which
+        // every vault pool key is.
         SafeTransferLib.safeApproveWithRetry(alignmentToken, zRouter, tokenAmount);
         (, ethReceived) = IzRouterV4(zRouter)
             .swapV4(
                 address(this),
                 false,
-                zRouterFee,
-                zRouterTickSpacing,
+                v4PoolKey.fee,
+                v4PoolKey.tickSpacing,
                 alignmentToken,
                 address(0),
                 tokenAmount,
