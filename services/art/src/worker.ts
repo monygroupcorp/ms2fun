@@ -280,20 +280,18 @@ function served(body: BodyInit, contentType: string, cacheStatus: CacheStatus): 
  */
 async function fetchFromRoster(
   path: string,
-  width: number,
   gateways: readonly IpfsGateway[],
 ): Promise<Response | null> {
   for (const gateway of gateways) {
     const url = gatewayUrl(gateway, path)
     if (url === null) continue
     try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
-        // Cloudflare resizes at the edge when the zone has Image Resizing enabled. Where it is not
-        // enabled the option is ignored and the original comes back, which is why the width is also
-        // part of the cache key rather than assumed to have been applied.
-        cf: { image: { width, fit: 'scale-down' } },
-      } as RequestInit)
+      // A plain fetch, with no `cf.image`. Cloudflare's resizer caps the subrequest it makes at
+      // about 6.5 s whatever this signal says (measured 2026-09-29: the same roster walk took 6.7 s
+      // with it and 28.9 s without), so with it GATEWAY_TIMEOUT_MS never governed and a gateway
+      // that accepts and never answers ended the walk instead of handing it to the next operator.
+      // The width is applied afterwards, to bytes already in hand — see `rungOf`.
+      const res = await fetch(url, { signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS) })
       if (res.ok && res.body !== null) return res
     } catch {
       // Timed out, refused, DNS — all the same thing here: try the next operator.
@@ -532,7 +530,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     return served(resized.bytes, resized.type, 'miss')
   }
 
-  const upstream = await fetchFromRoster(path, wanted, rosterOf(env))
+  const upstream = await fetchFromRoster(path, rosterOf(env))
   if (upstream === null) {
     // Every operator failed. 502 so the app cools this service the way it cools a gateway and
     // falls back to asking the roster itself — the fallback is the point, not a last resort.
@@ -544,6 +542,18 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
 
   if (Number.isInteger(length) && length > MAX_CACHEABLE_BYTES) {
     return served(upstream.body!, type, 'miss')
+  }
+
+  if (env.IMAGES !== undefined) {
+    const bytes = new Uint8Array(await upstream.arrayBuffer())
+    if (bytes.byteLength > MAX_CACHEABLE_BYTES) return served(bytes, type, 'miss')
+    const rung = await rungOf(env, bytes, type, wanted)
+    ctx.waitUntil(
+      env.ART_CACHE.put(key, rung.bytes, { httpMetadata: { contentType: rung.type } }).catch(
+        () => undefined,
+      ),
+    )
+    return served(rung.bytes, rung.type, 'miss')
   }
 
   // Tee: one copy to the visitor now, one to the bucket after the response is on its way, so a
@@ -581,6 +591,25 @@ async function resize(
   } catch {
     return null
   }
+}
+
+/**
+ * An original from the roster at one width rung, or the original itself when it cannot be resized.
+ *
+ * The format is read from the bytes and not from the gateway's label: a GIF called
+ * `application/octet-stream` must still be left alone, and something that is not a raster image at
+ * all (an SVG, a video) is passed through rather than handed to a transformer that would refuse it.
+ */
+async function rungOf(
+  env: Env,
+  bytes: Uint8Array,
+  type: string,
+  width: number,
+): Promise<{ bytes: ArrayBuffer | Uint8Array; type: string }> {
+  const sniffed = sniffImage(bytes.subarray(0, 16))
+  if (sniffed === null) return { bytes, type }
+  const resized = await resize(env, bytes, SNIFFED_TYPES[sniffed], width)
+  return resized ?? { bytes, type: SNIFFED_TYPES[sniffed] }
 }
 
 /** How many of a new upload's images are resized ahead of the first visitor: one grid's worth. */

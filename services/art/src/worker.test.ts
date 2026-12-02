@@ -57,7 +57,36 @@ function env(over: Omit<Partial<Env>, 'ART_CACHE'> & { ART_CACHE?: unknown } = {
     ...(over.ART_GATEWAY_LEAD === undefined
       ? {}
       : { ART_GATEWAY_LEAD: over.ART_GATEWAY_LEAD }),
+    ...(over.IMAGES === undefined ? {} : { IMAGES: over.IMAGES }),
   }
+}
+
+/** An Images binding stand-in that records the widths it was asked for and answers a fixed WebP. */
+function images() {
+  const widths: number[] = []
+  const binding = {
+    input: () => ({
+      transform: (t: { width: number }) => {
+        widths.push(t.width)
+        return {
+          output: async () => ({
+            response: () => new Response('resized', { headers: { 'content-type': 'image/webp' } }),
+          }),
+        }
+      },
+    }),
+  }
+  return { widths, binding: binding as unknown as NonNullable<Env['IMAGES']> }
+}
+
+const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+const GIF_HEAD = [...'GIF89a'].map((c) => c.charCodeAt(0))
+
+function raster(head: number[], type = 'application/octet-stream'): Response {
+  return new Response(new Uint8Array([...head, 0, 0, 0, 0, 0, 0, 0, 0]), {
+    status: 200,
+    headers: { 'content-type': type },
+  })
 }
 
 /** Collects `waitUntil` work so a test can await the writes a response did not wait for. */
@@ -127,6 +156,36 @@ describe('the request it answers', () => {
 
     expect(res.status).toBe(200)
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks the gateway without cf.image, so the worker timeout and not the resizer ceiling governs', async () => {
+    await worker.fetch(req(CID), env(), ctx())
+    expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty('cf')
+  })
+
+  it('resizes the original through the Images binding and stores the rung', async () => {
+    fetchMock.mockImplementation(async () => raster(PNG_HEAD))
+    const img = images()
+    const b = bucket()
+    const c = ctx()
+    const res = await worker.fetch(req(CID, 640), env({ ART_CACHE: b, IMAGES: img.binding }), c)
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/webp')
+    expect(await res.text()).toBe('resized')
+    expect(img.widths).toEqual([640])
+    await c.settle()
+    expect(b.putKeys).toEqual([`${CID}@w640`])
+  })
+
+  it('leaves a GIF whole however the gateway labelled it, since a resize keeps one frame', async () => {
+    fetchMock.mockImplementation(async () => raster(GIF_HEAD))
+    const img = images()
+    const res = await worker.fetch(req(CID), env({ IMAGES: img.binding }), ctx())
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/gif')
+    expect(img.widths).toEqual([])
   })
 
   it('answers 502 when every operator fails, so the app cools it and falls back', async () => {
