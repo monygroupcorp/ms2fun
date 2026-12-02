@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { forgetRoster } from './roster'
 import worker, { leadGateway, type Env } from './worker'
 
 const CID = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi'
@@ -119,6 +120,7 @@ function art(headers: Record<string, string> = {}): Response {
 }
 
 beforeEach(() => {
+  forgetRoster()
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockReset()
   fetchMock.mockImplementation(async () => art())
@@ -146,7 +148,7 @@ describe('the request it answers', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('asks gateways ONE AT A TIME, stopping at the first that answers', async () => {
+  it('asks the next gateway when one refuses, stopping at the first that answers', async () => {
     fetchMock.mockReset()
     fetchMock
       .mockImplementationOnce(async () => new Response('no', { status: 504 }))

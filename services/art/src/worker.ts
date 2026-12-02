@@ -48,7 +48,7 @@
  */
 
 import { sniffImage } from '../../../app/src/lib/art/hostingLimits'
-import { gatewayUrl, IPFS_GATEWAYS, type IpfsGateway } from '../../../app/src/lib/metadata/gateways'
+import { IPFS_GATEWAYS, type IpfsGateway } from '../../../app/src/lib/metadata/gateways'
 import type { RootIndex } from './hosted/car'
 import type { HostingEnv } from './hosted/config'
 import {
@@ -59,6 +59,7 @@ import {
   serveHostedFile,
 } from './hosted/routes'
 import { loadIndex, readHostedFile } from './hosted/store'
+import { isFaultStatus, loadStanding, saveStanding, walkRoster, type Attempt } from './roster'
 
 export { HostingLedger } from './hosted/ledgerObject'
 
@@ -104,9 +105,6 @@ export interface Env extends HostingEnv {
 
 /** Mirrors `ART_WIDTHS` in app/src/lib/metadata/uri.ts. Kept in sync by the test in this package. */
 const DEFAULT_WIDTHS = [320, 640, 1024] as const
-
-/** How long a gateway gets before it is counted as silent and the next one is tried. */
-const GATEWAY_TIMEOUT_MS = 12_000
 
 /**
  * The largest object worth caching. Art above this is proxied but not stored: a grid card never
@@ -272,72 +270,77 @@ function served(body: BodyInit, contentType: string, cacheStatus: CacheStatus): 
 }
 
 /**
- * Ask the roster for the bytes, one gateway at a time, in order.
- *
- * ONE AT A TIME AND NOT IN PARALLEL, for the same reason the app does it that way: public gateways
- * meter by client IP, and asking all of them for the same object spends the budget of every one of
- * them to receive a single answer.
+ * Walk the roster with this request's standing loaded, and write the standing back if the walk
+ * changed it. Every roster walk in this file goes through here, so each one both uses and adds to
+ * what the service knows about its operators.
  */
-async function fetchFromRoster(
+async function walk<T>(
   path: string,
-  gateways: readonly IpfsGateway[],
-): Promise<Response | null> {
-  for (const gateway of gateways) {
-    const url = gatewayUrl(gateway, path)
-    if (url === null) continue
-    try {
-      // A plain fetch, with no `cf.image`. Cloudflare's resizer caps the subrequest it makes at
-      // about 6.5 s whatever this signal says (measured 2026-09-29: the same roster walk took 6.7 s
-      // with it and 28.9 s without), so with it GATEWAY_TIMEOUT_MS never governed and a gateway
-      // that accepts and never answers ended the walk instead of handing it to the next operator.
-      // The width is applied afterwards, to bytes already in hand — see `rungOf`.
-      const res = await fetch(url, { signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS) })
-      if (res.ok && res.body !== null) return res
-    } catch {
-      // Timed out, refused, DNS — all the same thing here: try the next operator.
-    }
-  }
-  return null
+  env: Env,
+  ctx: ExecutionContext,
+  attempt: (url: string, signal: AbortSignal) => Promise<Attempt<T>>,
+): Promise<T | null> {
+  await loadStanding(env.ART_CACHE)
+  return walkRoster(path, rosterOf(env), attempt, () =>
+    ctx.waitUntil(saveStanding(env.ART_CACHE).catch(() => undefined)),
+  )
+}
+
+/** A non-answer from a gateway, classed as a fault or a miss, with its body released. */
+function refused<T>(res: Response): Attempt<T> {
+  void res.body?.cancel().catch(() => undefined)
+  return isFaultStatus(res.status) ? { kind: 'fault' } : { kind: 'miss' }
 }
 
 /**
- * Ask the roster for a metadata document, one gateway at a time, in the same order and for the same
- * reason as the art path.
+ * Ask the roster for the bytes, hedged: see `roster.ts` for the order, the hedge and what is
+ * remembered.
+ *
+ * A plain fetch, with no `cf.image`. Cloudflare's resizer caps the subrequest it makes at about
+ * 6.5 s whatever the signal says (measured 2026-09-29: the same roster walk took 6.7 s with it and
+ * 28.9 s without), so with it the gateway timeout never governed and a gateway that accepts and
+ * never answers ended the walk instead of handing it to the next operator. The width is applied
+ * afterwards, to bytes already in hand — see `rungOf`.
+ */
+function fetchFromRoster(path: string, env: Env, ctx: ExecutionContext): Promise<Response | null> {
+  return walk(path, env, ctx, async (url, signal) => {
+    const res = await fetch(url, { signal })
+    if (res.ok && res.body !== null) return { kind: 'answer', value: res }
+    return refused(res)
+  })
+}
+
+/**
+ * Ask the roster for a metadata document, walked the same way as the art path.
  *
  * Returns the body as text rather than a stream: it has to be read to be checked, it is small by
  * definition, and having it in hand is what lets the same bytes go to the visitor and the bucket
  * without a tee.
  */
-async function fetchMetaFromRoster(
+function fetchMetaFromRoster(
   path: string,
-  gateways: readonly IpfsGateway[],
+  env: Env,
+  ctx: ExecutionContext,
 ): Promise<string | null> {
-  for (const gateway of gateways) {
-    const url = gatewayUrl(gateway, path)
-    if (url === null) continue
+  return walk(path, env, ctx, async (url, signal): Promise<Attempt<string>> => {
+    const res = await fetch(url, { signal })
+    if (!res.ok) return refused(res)
+    const length = Number.parseInt(res.headers.get('content-length') ?? '', 10)
+    if (Number.isInteger(length) && length > MAX_META_BYTES) return refused(res)
+    const body = await res.text()
+    // Re-checked after reading, because a gateway need not send content-length at all and this is
+    // the only bound that always holds.
+    if (body.length > MAX_META_BYTES) return { kind: 'miss' }
+    if (!looksLikeJson(res.headers.get('content-type') ?? '', body)) return { kind: 'miss' }
+    // Parsed and not merely sniffed: an answer this cannot parse is one the app could not use, and
+    // storing it would serve the same unusable bytes from our origin until it was evicted.
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS) })
-      if (!res.ok) continue
-      const length = Number.parseInt(res.headers.get('content-length') ?? '', 10)
-      if (Number.isInteger(length) && length > MAX_META_BYTES) continue
-      const body = await res.text()
-      // Re-checked after reading, because a gateway need not send content-length at all and this is
-      // the only bound that always holds.
-      if (body.length > MAX_META_BYTES) continue
-      if (!looksLikeJson(res.headers.get('content-type') ?? '', body)) continue
-      // Parsed and not merely sniffed: an answer this cannot parse is one the app could not use, and
-      // storing it would serve the same unusable bytes from our origin until it was evicted.
-      try {
-        JSON.parse(body)
-      } catch {
-        continue
-      }
-      return body
+      JSON.parse(body)
     } catch {
-      // Timed out, refused, DNS, a body that would not read — try the next operator.
+      return { kind: 'miss' }
     }
-  }
-  return null
+    return { kind: 'answer', value: body }
+  })
 }
 
 /** 410 for a denied CID, with every key this deployment could be holding for it dropped. */
@@ -369,8 +372,9 @@ function gone(env: Env, ctx: ExecutionContext, path: string, widths: readonly nu
  *
  * No width, no resize, no variants — one document, one key. Everything else is the art path's
  * reasoning applied to a different content type: the denylist first so a denied work costs nothing,
- * one gateway at a time so one answer does not spend every operator's budget, and 502 when the
- * roster is silent so the app cools this service and falls back to asking the roster itself.
+ * at most two gateways in flight so one answer does not spend every operator's budget, and 502
+ * when the roster is silent so the app cools this service and falls back to asking the roster
+ * itself.
  */
 async function serveMeta(
   path: string,
@@ -390,7 +394,7 @@ async function serveMeta(
   const hit = await env.ART_CACHE.get(key)
   if (hit !== null) return servedJson(await hit.text(), 'hit')
 
-  const body = await fetchMetaFromRoster(path, rosterOf(env))
+  const body = await fetchMetaFromRoster(path, env, ctx)
   if (body === null) return new Response('no gateway answered', { status: 502 })
 
   ctx.waitUntil(
@@ -530,7 +534,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     return served(resized.bytes, resized.type, 'miss')
   }
 
-  const upstream = await fetchFromRoster(path, rosterOf(env))
+  const upstream = await fetchFromRoster(path, env, ctx)
   if (upstream === null) {
     // Every operator failed. 502 so the app cools this service the way it cools a gateway and
     // falls back to asking the roster itself — the fallback is the point, not a last resort.
@@ -673,7 +677,7 @@ async function serveIpfs(
     return served(hit.body, hit.httpMetadata?.contentType ?? 'application/octet-stream', 'hit')
   }
 
-  const answer = await fetchOriginalFromRoster(path, rosterOf(env))
+  const answer = await fetchOriginalFromRoster(path, env, ctx)
   if (answer === null) return new Response('no gateway answered', { status: 502 })
 
   if (answer.kind === 'json') {
@@ -701,38 +705,34 @@ const SNIFFED_TYPES = {
 
 /**
  * An original from the roster, classified by its bytes: a raster image, a JSON document, or
- * nothing. One gateway at a time, for the same reason as every other roster walk here.
+ * nothing. Walked the same way as every other roster walk here.
  */
-async function fetchOriginalFromRoster(
+type Original = { kind: 'image'; type: string; bytes: ArrayBuffer } | { kind: 'json'; text: string }
+
+function fetchOriginalFromRoster(
   path: string,
-  gateways: readonly IpfsGateway[],
-): Promise<
-  { kind: 'image'; type: string; bytes: ArrayBuffer } | { kind: 'json'; text: string } | null
-> {
-  for (const gateway of gateways) {
-    const url = gatewayUrl(gateway, path)
-    if (url === null) continue
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS) })
-      if (!res.ok) continue
-      const length = Number.parseInt(res.headers.get('content-length') ?? '', 10)
-      if (Number.isInteger(length) && length > MAX_CACHEABLE_BYTES) continue
-      const bytes = await res.arrayBuffer()
-      if (bytes.byteLength > MAX_CACHEABLE_BYTES) continue
-      const sniffed = sniffImage(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)))
-      if (sniffed !== null) return { kind: 'image', type: SNIFFED_TYPES[sniffed], bytes }
-      if (bytes.byteLength > MAX_META_BYTES) continue
-      const text = new TextDecoder().decode(bytes)
-      if (!looksLikeJson(res.headers.get('content-type') ?? '', text)) continue
-      try {
-        JSON.parse(text)
-      } catch {
-        continue
-      }
-      return { kind: 'json', text }
-    } catch {
-      // Timed out, refused, DNS, a body that would not read — try the next operator.
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Original | null> {
+  return walk(path, env, ctx, async (url, signal): Promise<Attempt<Original>> => {
+    const res = await fetch(url, { signal })
+    if (!res.ok) return refused(res)
+    const length = Number.parseInt(res.headers.get('content-length') ?? '', 10)
+    if (Number.isInteger(length) && length > MAX_CACHEABLE_BYTES) return refused(res)
+    const bytes = await res.arrayBuffer()
+    if (bytes.byteLength > MAX_CACHEABLE_BYTES) return { kind: 'miss' }
+    const sniffed = sniffImage(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)))
+    if (sniffed !== null) {
+      return { kind: 'answer', value: { kind: 'image', type: SNIFFED_TYPES[sniffed], bytes } }
     }
-  }
-  return null
+    if (bytes.byteLength > MAX_META_BYTES) return { kind: 'miss' }
+    const text = new TextDecoder().decode(bytes)
+    if (!looksLikeJson(res.headers.get('content-type') ?? '', text)) return { kind: 'miss' }
+    try {
+      JSON.parse(text)
+    } catch {
+      return { kind: 'miss' }
+    }
+    return { kind: 'answer', value: { kind: 'json', text } }
+  })
 }
