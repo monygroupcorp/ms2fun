@@ -198,6 +198,14 @@ test('target request: submit via the form, admin register+approve, target goes a
     functionName: 'nextRequestId',
   })) as bigint
   const escrowBefore = await publicClient.getBalance({ address: REQ })
+  // A spec that ran earlier on this fork (admin-panels approves a request from this same account)
+  // can leave an unclaimed credit behind; the refund assertions below measure from it.
+  const refundBefore = (await publicClient.readContract({
+    address: REQ,
+    abi: REQ_ABI,
+    functionName: 'refunds',
+    args: [TEST_ACCOUNT],
+  })) as bigint
 
   // ── Requester — submit through the real form ────────────────────────────────
   await page.goto('/request-target')
@@ -335,7 +343,7 @@ test('target request: submit via the form, admin register+approve, target goes a
       functionName: 'refunds',
       args: [TEST_ACCOUNT],
     }),
-  ).toBe(deposit)
+  ).toBe(refundBefore + deposit)
   expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore + deposit)
 
   // ── Requester claims the refund (withdrawRefund) ────────────────────────────
@@ -355,5 +363,6 @@ test('target request: submit via the form, admin register+approve, target goes a
       args: [TEST_ACCOUNT],
     }),
   ).toBe(0n)
-  expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore) // escrow drained on claim
+  // escrow drained on claim — withdrawRefund pays out the whole credit, the earlier one included
+  expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore - refundBefore)
 })
