@@ -96,6 +96,8 @@ contract MainnetConfigCompletenessTest is Test {
             twapSeconds: cfg.twapSeconds,
             zrouterFee: cfg.zrouterFee,
             zrouterTickSpacing: cfg.zrouterTickSpacing,
+            uniVaultFee: cfg.uniVaultFee,
+            uniVaultTickSpacing: cfg.uniVaultTickSpacing,
             zammFeeOrHook: cfg.zammFeeOrHook,
             hookFeeBips: cfg.hookFeeBips,
             lpFeeRate: cfg.lpFeeRate,
@@ -107,6 +109,20 @@ contract MainnetConfigCompletenessTest is Test {
             keccak256(abi.encode(cfg)),
             "the field list above no longer enumerates the mainnet config faithfully"
         );
+    }
+
+    // ── The Uni vaults sit on a tier that can fill ───────────────────────────
+
+    /// @dev A Uni vault reads its tier once at initialize: it LPs there by default and sells its
+    ///      collected token fees there. On mainnet the network tier (0.3% / 60) holds no CULT liquidity
+    ///      and has no MS2 pool, and a sale that cannot fill leaves the PoolManager unsettled, so every
+    ///      convert after a vault's first reverts `CurrencyNotSettled`. The graduation tier is a separate
+    ///      decision and stays where `lpFeeRate` was matched to it.
+    function test_theUniVaultsSitOnTheDeepTier() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        assertEq(uint256(cfg.uniVaultFee), 10000, "Uni vault fee tier");
+        assertEq(int256(cfg.uniVaultTickSpacing), int256(200), "Uni vault tick spacing");
+        assertEq(uint256(cfg.zrouterFee), 3000, "the graduation tier is unchanged");
     }
 
     // ── The endowment rail's two halves agree ────────────────────────────────
