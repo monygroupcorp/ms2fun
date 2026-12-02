@@ -172,4 +172,8 @@ treasury in `initialize` for parity with `ERC721AuctionInstance`.
 
 ## 6. Gate result
 
-Pending.
+Run on this branch (`c1f6dbee`, the proofs on top of `5af3b8f6`). The contracts gate exited 0:
+`forge fmt --check` and `forge build` were clean and the EIP-170 diet gate passed.
+`FOUNDRY_PROFILE=ci forge test` ran 245 suites: 2,626 passed, 0 failed, 31 skipped. That count includes
+the four proofs above. The v4 real-settlement suite ran 4 suites: 26 passed, 0 failed.
+`git diff 5af3b8f6 HEAD -- contracts/src contracts/script` is empty.
