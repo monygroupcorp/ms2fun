@@ -375,9 +375,10 @@ test('admin console: one write per handed-over registry, all through the real UI
   expect(req.deposit).toBe(0n)
 
   // ── 4 · ComponentRegistry — approve a component ─────────────────────────────────────────────
-  // Any deployed contract address qualifies as a "component" for this registry's purposes; the
-  // MasterRegistry itself is already deployed and stable, so reuse it as the subject address.
-  const componentAddr = MASTER_REGISTRY
+  // Any nonzero address qualifies as a "component" for this registry's purposes. Use a fresh one
+  // per run: approveComponent reverts AlreadyApproved on an address a previous run approved, so a
+  // fixed one would fail every run after the first on the same fork.
+  const componentAddr = `0x${BigInt(Date.now()).toString(16).padStart(40, 'c')}` as Address
   await page.getByTestId('admin-component-address').fill(componentAddr)
   await page.getByTestId('admin-component-tag').fill('e2e_component')
   await page.getByTestId('admin-component-name').fill('E2E Component')
@@ -397,7 +398,12 @@ test('admin console: one write per handed-over registry, all through the real UI
     abi: FQM_ABI,
     functionName: 'dailyRate',
   })) as bigint
-  await page.getByTestId('admin-daily-rate-input').fill('0.002')
+  // Alternate between two rates so a rerun on the same fork still writes a change.
+  const [rate, rateWei] =
+    before === 2_000_000_000_000_000n
+      ? ['0.003', 3_000_000_000_000_000n]
+      : ['0.002', 2_000_000_000_000_000n]
+  await page.getByTestId('admin-daily-rate-input').fill(rate)
   await page.getByTestId('admin-set-daily-rate').click()
   await expect(page.getByTestId('admin-set-daily-rate-success')).toBeVisible({ timeout: 20_000 })
 
@@ -406,6 +412,6 @@ test('admin console: one write per handed-over registry, all through the real UI
     abi: FQM_ABI,
     functionName: 'dailyRate',
   })) as bigint
-  expect(after).toBe(2_000_000_000_000_000n) // 0.002 ETH in wei
+  expect(after).toBe(rateWei)
   expect(after).not.toBe(before)
 })
