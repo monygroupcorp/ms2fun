@@ -1,6 +1,6 @@
 # ADR-0003 — Aave Alignment Vault (the endowment model)
 
-**Status:** Economics LOCKED 2026-06-23 (Mony). Architecture proposed; implementation = Phase 2 T4.
+**Status:** Economics accepted 2026-06-23; implemented.
 **Amended 2026-07-01** ([ADR-0008](0008-two-vault-families.md)): the "Supersedes … (RETIRE)" line
 below is **corrected** — the Uniswap-LP alignment vaults are **NOT** retired. This vault (the Aave
 endowment) is now the **Yield family**, one of two vault families; the LP vaults are the first-class
@@ -125,7 +125,7 @@ collection instance (the deployer passes `instance` as `benefactor`); the creato
   **migratable** if a reserve is deprecated. Supply-only; never enable as borrow collateral.
 - Guard inflation/round math at the outer layer even though deposits are trusted.
 
-## Foundry test plan (Phase 2 T4 exit)
+## Foundry test plan
 1. **Intake:** DN404 → 1/19(vault)/80(LP); mint → 1/80(vault)/19(creator). Both wire correctly.
 2. Yield auto-compounds; `harvest()` distributes **(MVP) 99 community / 1 platform** — creator purse
    deferred (target: 80/19/1); principal untouched.
@@ -135,10 +135,10 @@ collection instance (the deployer passes `instance` as `benefactor`); the creato
 6. Aave pause/freeze/cap revert paths fail cleanly; position migratable.
 
 ## Decision log
-- **2026-06-23 (T4 ship)** — MVP yield split reconciled to **99 community / 1 platform**; the creator
+- **2026-06-23 (shipped)** — MVP yield split reconciled to **99 community / 1 platform**; the creator
   19% yield purse is deferred (needs a per-benefactor accumulator) → fast-follow toward the 80/19/1
-  target. Principal splits shipped as specced. See the "MVP reconciliation" note above + the T4 handoff.
-- **2026-06-23** — LOCKED: the endowment model. Type-specific intake (DN404 19%→vault/80%→LP; mints
+  target. Principal splits shipped as specced. See the "MVP reconciliation" note above.
+- **2026-06-23** — Accepted: the endowment model. Type-specific intake (DN404 19%→vault/80%→LP; mints
   80%→vault/19%→creator); principal refundable (maturity 80 creator / 19 community / 1; early 80
   community / 19 creator / 1); yield auto-compounds and distributes 80 community / 19 creator / 1.
   Chosen because the north star is communities championing the platform: alignment is the product

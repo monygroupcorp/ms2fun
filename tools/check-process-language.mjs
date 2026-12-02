@@ -15,7 +15,8 @@
 // Four rules, each a family of phrasings this repository has actually carried:
 //
 //   1. Internal ticket ids: `noesis-<n>`, and `clause <n>` of a work item.
-//   2. The operator's handle used as a name.
+//   2. The operator's name or handle used as a name. The organisation's account name, which
+//      contains the name as part of a longer word, stays quiet.
 //   3. Ruling language: "ruled", "ruling", "rulings" — a decision attributed to an authority rather
 //      than explained. "Ruled out" is ordinary English and stays quiet.
 //   4. Internal work-tracking vocabulary: the names of the tooling, its files, and the phrasings
@@ -47,8 +48,8 @@ const RULES = [
     fix: 'say what the code does and why; the ticket is not readable from here',
   },
   {
-    name: "operator's handle",
-    re: /\brth\b/gi,
+    name: "operator's name or handle",
+    re: /\brth\b|\bmony\b(?!\.group)/gi,
     fix: 'name the role (the owner, the deployer Safe), not the person',
   },
   {
@@ -125,6 +126,8 @@ const SELF_TEST = [
   // rule 2
   ['the handle as an authority', '// rth: "the contracts listed on the page"', 1],
   ['the handle, possessive', "the pin is repointed on rth's cadence", 1],
+  ['the name as an authority', '**Status:** Accepted 2026-06-23 (Mony).', 1],
+  ['the name, possessive', "pending Mony's call on the gas tradeoff", 1],
   // rule 3
   ['ruled by a person', ' * `true` (RULED BY the owner 2026-08-21): accept https', 1],
   ['a ruling, cited', '// per the ruling of 2026-09-25', 1],
@@ -152,6 +155,7 @@ const SELF_TEST = [
   ['rule it out, as English', 'a fork test would rule it out', 0],
   ['the front door, as English', 'this front door to the registry', 0],
   ['a word containing the handle', 'the north fork and the earth', 0],
+  ['the organisation account', 'github.com/monygroupcorp/ms2fun', 0],
   ['a hyphenated name that is not a ticket', 'the noesis-app package', 0],
   ['clause as grammar', 'const clauses = tiers.map((t) => t.label)', 0],
   ['a goal as plain English', 'The design goal is a single state device', 0],
