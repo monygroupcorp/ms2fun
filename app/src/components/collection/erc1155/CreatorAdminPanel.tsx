@@ -6,7 +6,8 @@
  * Gated by `useOwnerGate(instance)` (the connected wallet must equal the on-chain `owner()`, which is
  * transferable — so this follows ownership, not the original registry creator). Actions:
  *   - withdraw(amount)              proceeds; default amount = full withdrawable (proceeds − withdrawn)
- *   - claimVaultFees()              sweep this instance's accrued alignment-vault yield
+ *   - claimVaultFees()              sweep this instance's accrued alignment-vault yield; greyed with the
+ *     reason while a simulated claim reverts (no vault shares yet, or nothing earned since)
  *   - claimAllFees()              ✦ sweep every fee bucket at once
  *   - updateEditionMetadata(id,uri) replace one edition's metadata URI
  *   - setStyle(uri)               ✦ collection-level style / theme URI
@@ -38,6 +39,7 @@ import {
 import { useCollection } from '../../useCollection'
 import { useCollectionMetadata } from '../../useCollectionMetadata'
 import { useCollectionAddresses, useCollectionChainId } from '../useCollectionChain'
+import { useClaimVaultFeesGate } from '../useClaimVaultFeesGate'
 import { collectionToDataUri } from '../../../lib/metadata'
 import { ArtPointerNotice } from '../ArtPointerNotice'
 import { formatPrice } from '../../../lib/format'
@@ -170,9 +172,10 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
 
 // ── Claim vault fees ─────────────────────────────────────────────────────────
 
-function ClaimFeesRow({ instance }: { instance: `0x${string}` }) {
+export function ClaimFeesRow({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
-  const tx = useTxAction()
+  const gate = useClaimVaultFeesGate(instance, erc1155InstanceAbi)
+  const tx = useTxAction({ onSuccess: gate.recheck })
 
   function handleClaim(): void {
     tx.send({
@@ -192,6 +195,8 @@ function ClaimFeesRow({ instance }: { instance: `0x${string}` }) {
         label="claim fees"
         successLabel="fees claimed — tx confirmed."
         className="btn btn-secondary"
+        disabled={gate.blockedReason !== undefined}
+        {...(gate.blockedReason !== undefined ? { disabledHint: gate.blockedReason } : {})}
         errorText="claim failed — try again"
         testId="erc1155-claim-fees"
       />

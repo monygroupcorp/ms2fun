@@ -26,6 +26,7 @@ import { parseAmount } from '../../ui/parseAmount'
 import { useOwnerGate } from '../../ui/useOwnerGate'
 import { useTxAction } from '../../ui/useTxAction'
 import { useCollectionChainId } from '../useCollectionChain'
+import { useClaimVaultFeesGate } from '../useClaimVaultFeesGate'
 import {
   useReadErc721AuctionInstanceAgentDelegationEnabled,
   useReadErc721AuctionInstancePendingVaultCut,
@@ -122,9 +123,10 @@ function QueuePieceRow({ instance }: { instance: `0x${string}` }) {
 
 // ── claimVaultFees ──────────────────────────────────────────────────────────────
 
-function ClaimVaultFeesRow({ instance }: { instance: `0x${string}` }) {
+export function ClaimVaultFeesRow({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
-  const tx = useTxAction()
+  const gate = useClaimVaultFeesGate(instance, erc721AuctionInstanceAbi)
+  const tx = useTxAction({ onSuccess: gate.recheck })
   return (
     <ActionRow label="claim vault fees" hint="sweep accrued alignment-vault yield to the creator">
       <TxButton
@@ -139,6 +141,8 @@ function ClaimVaultFeesRow({ instance }: { instance: `0x${string}` }) {
         }
         label="claim fees"
         className="btn btn-secondary"
+        disabled={gate.blockedReason !== undefined}
+        {...(gate.blockedReason !== undefined ? { disabledHint: gate.blockedReason } : {})}
         successLabel="fees claimed — tx confirmed."
         onReset={tx.reset}
         errorText="claim failed — try again"
