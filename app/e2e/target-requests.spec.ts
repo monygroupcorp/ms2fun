@@ -210,6 +210,12 @@ test('target request: submit via the form, admin register+approve, target goes a
   // ── Requester — submit through the real form ────────────────────────────────
   await page.goto('/request-target')
   await connectWallet(page)
+  // Let "my requests" finish its first load before submitting. A submit that confirms while that
+  // load is still in flight can't restart it (react-query reuses an in-flight first fetch rather
+  // than cancelling it), so the list would settle on a head read from before the request existed.
+  await expect(
+    page.locator('[data-testid="my-requests-empty"], [data-testid^="my-request-"]').first(),
+  ).toBeVisible({ timeout: 15_000 })
 
   await page.getByLabel('community token address').fill(TOKEN)
   await page.getByLabel('target title').fill(title)
