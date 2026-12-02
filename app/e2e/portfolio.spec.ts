@@ -238,17 +238,16 @@ test('portfolio: reroll (vapor-mid) + claim yield (neon-drift), both as seeded h
   const snapshot = await testClient.snapshot()
   try {
     // A year of Aave interest is plenty to crystallize into a nonzero creator leg. `harvest()` is
-    // permissionless, so any unlocked anvil account can send it — impersonate ADMIN rather than pull
-    // in a second funded key for a single call.
+    // permissionless; send it as ADMIN, which the wallet fixture already impersonates for this
+    // whole test. Don't impersonate or release it here: releasing it also takes the signer away
+    // from the page's injected wallet, and the claim click below fails with "No Signer available".
     await testClient.increaseTime({ seconds: 365 * 24 * 3600 })
     await testClient.mine({ blocks: 1 })
-    await testClient.impersonateAccount({ address: ADMIN })
     await adminWallet.sendTransaction({
       to: vault,
       data: '0x4641257d', // harvest()
     })
     await testClient.mine({ blocks: 1 })
-    await testClient.stopImpersonatingAccount({ address: ADMIN })
 
     const claimableAfterHarvest = (await client.readContract({
       address: vault,
