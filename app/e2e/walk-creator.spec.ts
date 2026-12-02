@@ -248,7 +248,12 @@ test.describe
       await sends(button(admin, 'flush tithe'))
       expect(await stashed()).toBe(0n)
 
-      // C-11 · sweep every fee stream; C-14 · enable delegation
+      // C-11 · sweep every fee stream. (As on the ERC-1155 side above, the single-vault claim
+      // — `erc721-claim-fees` / `erc721AuctionInstanceAbi.claimVaultFees` — is not walked here: it
+      // routes to the same `IAlignmentVault.claimFees()` this instance's delivered cut would need a
+      // keeper's `convertAndAddLiquidity` AND real swap-fee growth on the aligned pool since to pay
+      // out; this vault has had neither, so it reverts NoFeesToClaim.)
+      // C-14 · enable delegation
       await sends(button(admin, 'claim all fees'))
       await page.reload()
       await connectWallet(page)

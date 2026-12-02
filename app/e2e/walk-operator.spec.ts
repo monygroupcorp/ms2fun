@@ -17,23 +17,49 @@
  * `alignmentToken()` with real values; and the treasury's ERC-721 rescue is pointed at a stub whose
  * `transferFrom` succeeds. The registry and treasury calls made against them are the real ones.
  */
-import { encodeFunctionData, erc20Abi, parseEther, type Address, type Page } from 'viem'
+import {
+  createWalletClient,
+  encodeFunctionData,
+  erc20Abi,
+  http,
+  parseEther,
+  type Address,
+  type Page,
+} from 'viem'
 import {
   test as deployerTest,
   adminTest,
   expect,
   connectWallet,
   ADMIN,
+  ANVIL_RPC,
   TEST_ACCOUNT,
 } from './fixtures/anvilWallet'
 import { launchErc1155 } from './fixtures/launch'
-import { client, deployed, freshAddress, plantStub, sends, testClient } from './fixtures/walk'
+import {
+  client,
+  deployed,
+  forkChain,
+  freshAddress,
+  plantStub,
+  sends,
+  testClient,
+} from './fixtures/walk'
 import {
   alignmentRegistryV1Abi,
+  alignmentTargetRequestRegistryAbi,
   featuredQueueManagerAbi,
   globalMessageRegistryAbi,
   masterRegistryV1Abi,
 } from '../src/generated/contracts'
+
+// anvil #0 is unlocked — used only to submit a request this spec's own O-5 step then rejects, so
+// O-5 has something pending regardless of what order the other target-request specs ran in.
+const requester = createWalletClient({
+  account: TEST_ACCOUNT,
+  chain: forkChain,
+  transport: http(ANVIL_RPC),
+})
 
 const WETH = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2' as Address
 
@@ -149,7 +175,31 @@ adminTest('walk O-1 … O-13 · the registries, as their owner @fork', async ({ 
   await sends(button(page, 'set TTL'))
 
   // ── O-5 · reject a pending request (its deposit is refunded) ───────────────────────────────
-  // Whichever is listed first: the admin-panels and target-request specs leave pending ones.
+  // Submitted here, off-app as anvil #0 (the admin-panels and target-request specs each approve
+  // their own, so neither reliably leaves one pending for this step to find): a request this test
+  // owns end to end, rejected rather than approved so O-5 is actually exercised somewhere.
+  const rejectToken = freshAddress()
+  const rejectDeposit = await client.readContract({
+    address: deployed.AlignmentTargetRequestRegistry,
+    abi: alignmentTargetRequestRegistryAbi,
+    functionName: 'requestDeposit',
+  })
+  const rejectHash = await requester.writeContract({
+    address: deployed.AlignmentTargetRequestRegistry,
+    abi: alignmentTargetRequestRegistryAbi,
+    functionName: 'submitRequest',
+    args: [
+      rejectToken,
+      `Walk Reject Target ${run}`,
+      'submitted for the operator walk to reject',
+      'ipfs://walk-reject',
+      [{ token: rejectToken, symbol: 'WREJ', info: 'walk reject asset' }],
+    ],
+    value: rejectDeposit,
+  })
+  await client.waitForTransactionReceipt({ hash: rejectHash })
+  await page.reload()
+  await connectWallet(page)
   const requests = page.getByTestId('admin-target-requests')
   await expect(requests.getByRole('button', { name: 'reject + refund' }).first()).toBeVisible({
     timeout: 15_000,
