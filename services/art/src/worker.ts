@@ -59,7 +59,16 @@ import {
   serveHostedFile,
 } from './hosted/routes'
 import { loadIndex, readHostedFile } from './hosted/store'
-import { isFaultStatus, loadStanding, saveStanding, walkRoster, type Attempt } from './roster'
+import {
+  isFaultStatus,
+  isKnownMissing,
+  loadStanding,
+  NEGATIVE_TTL_MS,
+  rememberMissing,
+  saveStanding,
+  walkRoster,
+  type Attempt,
+} from './roster'
 
 export { HostingLedger } from './hosted/ledgerObject'
 
@@ -293,6 +302,28 @@ function refused<T>(res: Response): Attempt<T> {
 }
 
 /**
+ * The answer when no operator could serve a path: 502, so the app cools this service the way it
+ * cools a gateway and falls back to asking the roster itself — the fallback is the point, not a
+ * last resort.
+ *
+ * The path is remembered for `NEGATIVE_TTL_MS`, and a request for it inside that window gets the
+ * same 502 at once, marked `x-art-cache: negative`, instead of walking a roster that has just said
+ * no. A grid asks for each card at several widths and from several viewers at once; without this,
+ * one CID nobody holds would cost a full roster walk per ask. Brief on purpose: a fresh upload can
+ * take a minute to reach the gateways, and it must not be refused for longer than that.
+ */
+function noGatewayAnswered(key: string, remembered: boolean): Response {
+  if (!remembered) rememberMissing(key)
+  return new Response('no gateway answered', {
+    status: 502,
+    headers: {
+      'x-art-cache': remembered ? 'negative' : 'miss',
+      'retry-after': String(Math.ceil(NEGATIVE_TTL_MS / 1000)),
+    },
+  })
+}
+
+/**
  * Ask the roster for the bytes, hedged: see `roster.ts` for the order, the hedge and what is
  * remembered.
  *
@@ -394,8 +425,10 @@ async function serveMeta(
   const hit = await env.ART_CACHE.get(key)
   if (hit !== null) return servedJson(await hit.text(), 'hit')
 
+  const missing = `meta:${path}`
+  if (isKnownMissing(missing)) return noGatewayAnswered(missing, true)
   const body = await fetchMetaFromRoster(path, env, ctx)
-  if (body === null) return new Response('no gateway answered', { status: 502 })
+  if (body === null) return noGatewayAnswered(missing, false)
 
   ctx.waitUntil(
     env.ART_CACHE.put(key, body, {
@@ -534,12 +567,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     return served(resized.bytes, resized.type, 'miss')
   }
 
+  // Keyed by path and not by width: an object no gateway holds is missing at every rung.
+  const missing = `art:${path}`
+  if (isKnownMissing(missing)) return noGatewayAnswered(missing, true)
   const upstream = await fetchFromRoster(path, env, ctx)
-  if (upstream === null) {
-    // Every operator failed. 502 so the app cools this service the way it cools a gateway and
-    // falls back to asking the roster itself — the fallback is the point, not a last resort.
-    return new Response('no gateway answered', { status: 502 })
-  }
+  if (upstream === null) return noGatewayAnswered(missing, false)
 
   const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
   const length = Number.parseInt(upstream.headers.get('content-length') ?? '', 10)
@@ -677,8 +709,10 @@ async function serveIpfs(
     return served(hit.body, hit.httpMetadata?.contentType ?? 'application/octet-stream', 'hit')
   }
 
+  const missing = `ipfs:${path}`
+  if (isKnownMissing(missing)) return noGatewayAnswered(missing, true)
   const answer = await fetchOriginalFromRoster(path, env, ctx)
-  if (answer === null) return new Response('no gateway answered', { status: 502 })
+  if (answer === null) return noGatewayAnswered(missing, false)
 
   if (answer.kind === 'json') {
     ctx.waitUntil(

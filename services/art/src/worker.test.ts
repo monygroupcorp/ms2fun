@@ -199,6 +199,30 @@ describe('the request it answers', () => {
     expect(res.status).toBe(502)
   })
 
+  it('answers a CID no gateway could serve at once for a while, at every width', async () => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => new Response('no', { status: 404 }))
+    const first = await worker.fetch(req(CID, 320), env(), ctx())
+    expect(first.status).toBe(502)
+    const walked = fetchMock.mock.calls.length
+    expect(walked).toBeGreaterThan(0)
+
+    const again = await worker.fetch(req(CID, 640), env(), ctx())
+    expect(again.status).toBe(502)
+    expect(again.headers.get('x-art-cache')).toBe('negative')
+    expect(again.headers.get('access-control-allow-origin')).toBe('*')
+    expect(fetchMock.mock.calls.length).toBe(walked)
+  })
+
+  it('does not let a missing CID shadow a different one', async () => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementationOnce(async () => new Response('no', { status: 404 }))
+    fetchMock.mockImplementationOnce(async () => new Response('no', { status: 404 }))
+    fetchMock.mockImplementation(async () => art())
+    expect((await worker.fetch(req(CID), env(), ctx())).status).toBe(502)
+    expect((await worker.fetch(req(OTHER), env(), ctx())).status).toBe(200)
+  })
+
   it('refuses an unrecognised width instead of snapping it to a rung', async () => {
     const res = await worker.fetch(req(CID, 321), env(), ctx())
 
@@ -431,6 +455,20 @@ describe('the metadata route', () => {
     fetchMock.mockImplementation(async () => new Response('no', { status: 504 }))
 
     expect((await worker.fetch(metaReq(CID), env(), ctx())).status).toBe(502)
+  })
+
+  it('remembers a document no gateway could serve, apart from the art under the same path', async () => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => new Response('no', { status: 404 }))
+    await worker.fetch(metaReq(CID), env(), ctx())
+    const walked = fetchMock.mock.calls.length
+
+    const again = await worker.fetch(metaReq(CID), env(), ctx())
+    expect(again.headers.get('x-art-cache')).toBe('negative')
+    expect(fetchMock.mock.calls.length).toBe(walked)
+
+    fetchMock.mockImplementation(async () => art())
+    expect((await worker.fetch(req(CID), env(), ctx())).status).toBe(200)
   })
 
   it('honours the denylist, and does not spend a request on a denied CID', async () => {
