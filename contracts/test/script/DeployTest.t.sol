@@ -12,6 +12,7 @@ import { LaunchManager } from "../../src/factories/erc404/LaunchManager.sol";
 import { QueryAggregator } from "../../src/query/QueryAggregator.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { UniAlignmentVault } from "../../src/vaults/uni/UniAlignmentVault.sol";
+import { LiquidityDeployerModule } from "../../src/factories/erc404/LiquidityDeployerModule.sol";
 
 contract DeployCoreTest is Test {
     address constant STETH = 0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84;
@@ -154,5 +155,47 @@ contract DeployCoreTest is Test {
 
     function test_treasuryConfig() public view {
         assertTrue(address(s.treasury()) != address(0));
+    }
+
+    // ── Uni vault tier ─────────────────────────────────────────────
+
+    /// @dev Unset, the Uni vault tier is the network tier, which is what every config before the split
+    ///      deployed.
+    function test_uniVaultTierDefaultsToTheNetworkTier() public view {
+        assertEq(uint256(s.uniVaultFactory().zRouterFee()), 3000, "factory fee");
+        assertEq(int256(s.uniVaultFactory().zRouterTickSpacing()), int256(60), "factory tick spacing");
+        (,, uint24 fee, int24 tickSpacing,) = UniAlignmentVault(payable(s.uniVaults(0))).v4PoolKey();
+        assertEq(uint256(fee), 3000, "pool key fee");
+        assertEq(int256(tickSpacing), int256(60), "pool key tick spacing");
+    }
+
+    /// @dev Set, the Uni vault tier reaches the factory (so every vault's fixed swap pool) and each
+    ///      vault's pool key, and the graduation tier stays on the network tier.
+    function test_uniVaultTierIsSeparateFromTheGraduationTier() public {
+        DeployCore.NetworkConfig memory cfg = _testConfig();
+        cfg.uniVaultFee = 10000;
+        cfg.uniVaultTickSpacing = 200;
+        cfg.saltMasterRegistry = bytes32(uint256(11));
+        cfg.saltTreasury = bytes32(uint256(12));
+        cfg.saltQueueManager = bytes32(uint256(13));
+        cfg.saltGlobalMsgReg = bytes32(uint256(14));
+        cfg.saltAlignmentReg = bytes32(uint256(15));
+        cfg.saltComponentReg = bytes32(uint256(16));
+        cfg.saltNonce = 1;
+        DeployCore d = new DeployCore();
+        d.deploy(address(d), cfg);
+
+        assertEq(uint256(d.uniVaultFactory().zRouterFee()), 10000, "factory fee");
+        assertEq(int256(d.uniVaultFactory().zRouterTickSpacing()), int256(200), "factory tick spacing");
+        UniAlignmentVault vault = UniAlignmentVault(payable(d.uniVaults(0)));
+        assertEq(uint256(vault.zRouterFee()), 10000, "vault swap fee");
+        assertEq(int256(vault.zRouterTickSpacing()), int256(200), "vault swap tick spacing");
+        (,, uint24 fee, int24 tickSpacing,) = vault.v4PoolKey();
+        assertEq(uint256(fee), 10000, "pool key fee");
+        assertEq(int256(tickSpacing), int256(200), "pool key tick spacing");
+
+        LiquidityDeployerModule grad = LiquidityDeployerModule(payable(d.moduleUniV4Deployer()));
+        assertEq(uint256(grad.poolFee()), 3000, "graduation fee");
+        assertEq(int256(grad.tickSpacing()), int256(60), "graduation tick spacing");
     }
 }

@@ -119,6 +119,12 @@ contract DeployMainnet is DeployCore {
         cfg.twapSeconds = 1800;
         cfg.zrouterFee = 3000;
         cfg.zrouterTickSpacing = 60;
+        // The Uni vaults' tier is 1% / 200, the deepest native-ETH V4 tier for CULT, MS2, SPX6900 and MOG.
+        // CULT's ETH 0.3% / 60 pool holds no liquidity and MS2's is not initialised, and a vault on a tier
+        // with no liquidity cannot sell its collected token fees, so it reverts every convert after its
+        // first. ZAMM holds no in-range V4 liquidity on either tier.
+        cfg.uniVaultFee = 10000;
+        cfg.uniVaultTickSpacing = 200;
         cfg.zammFeeOrHook = 30; // 0.3%; matches vault feeOrHook() and the Uni launch tier
         cfg.hookFeeBips = 100; // 1% of the ETH leg of every swap, to the pool's alignment vault — live at launch, see header
         cfg.lpFeeRate = 3000; // 0.3%

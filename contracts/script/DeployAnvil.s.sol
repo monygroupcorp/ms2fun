@@ -124,6 +124,11 @@ contract DeployAnvil is DeployCore {
         cfg.twapSeconds = 1800;
         cfg.zrouterFee = 3000;
         cfg.zrouterTickSpacing = 60;
+        // The Uni vaults' tier is the 1% / 200 pool, the native-ETH V4 pool with depth for both alignment
+        // tokens. Their ETH 0.3% / 60 pools hold no liquidity (MS2's is not even initialised), so a vault on
+        // that tier cannot sell its collected token fees and reverts every convert after its first.
+        cfg.uniVaultFee = 10000;
+        cfg.uniVaultTickSpacing = 200;
         cfg.zammFeeOrHook = 100; // ZAMM standard 1% pool fee selector
         cfg.alignmentTargets = targets;
         cfg.jsonOutputPath = "./deployments/anvil.json";
