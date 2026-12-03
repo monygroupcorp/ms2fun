@@ -133,8 +133,9 @@ contracts/lib
 # Rendered posting queue — regenerate with tools/posts/render.mjs
 tools/posts/out/
 
-# Campaign material is internal and does not belong in a public repository: unposted copy, what has
-# and has not gone out, and the brand assets pipeline. Kept on disk, never committed.
+# Campaign material is internal and does not belong in a public repository: films, unposted copy,
+# what has and has not gone out, and the brand assets pipeline. It lives in its own private repository.
+# tools/check-no-local-paths.mjs fails CI if any of it is tracked here, so `git add -f` is caught too.
 content/
 tools/posts/
 tools/brand/
