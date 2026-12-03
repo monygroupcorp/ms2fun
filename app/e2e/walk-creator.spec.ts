@@ -9,7 +9,7 @@
 import type { Address, Page } from 'viem'
 import { test, adminTest, expect, connectWallet, ADMIN, COLLECTOR } from './fixtures/anvilWallet'
 import { goToStep, launchCollection, launchErc1155 } from './fixtures/launch'
-import { client, deployed, seedVault, sends, testClient } from './fixtures/walk'
+import { client, deployed, earnVaultFees, seedVault, sends, testClient } from './fixtures/walk'
 import {
   erc1155InstanceAbi,
   erc721AuctionInstanceAbi,
@@ -128,9 +128,24 @@ test('walk C-2, C-8, C-10 … C-14, B-7, B-8 · an ERC-1155 from launch to migra
   expect(await stashed()).toBe(0n)
   await withdraw('0.0147')
 
-  // C-11 · sweep every fee bucket. (The single-vault claim is not walked here: it reverts
-  // NoFeesToClaim until a keeper has converted the delivered cut and the position has earned swap
-  // fees, which a fresh position on a quiet fork has not.)
+  // C-11 · claim this instance's vault fees, then sweep every fee bucket. The claim pays only once
+  // a keeper has converted the delivered cut into vault shares and the position has earned swap fees
+  // since; both happen off the page, as on the live network. Earning them moves the chain a day on
+  // (a Uni-V4 vault collects once a day), so the claim sits inside a snapshot: the specs after this
+  // one build deadlines from the page's clock and must find the chain where it was.
+  const feesSnapshot = await testClient.snapshot()
+  try {
+    await earnVaultFees(seedVault('UNIv4', 2))
+    await page.reload()
+    await connectWallet(page)
+    await openCreatorAdmin(page)
+    await sends(button(admin, 'claim fees'))
+  } finally {
+    await testClient.revert({ id: feesSnapshot })
+  }
+  await page.reload()
+  await connectWallet(page)
+  await openCreatorAdmin(page)
   await sends(button(admin, 'claim all fees'))
 
   // C-14 · let a delegated agent act for the instance
@@ -248,12 +263,17 @@ test.describe
       await sends(button(admin, 'flush tithe'))
       expect(await stashed()).toBe(0n)
 
-      // C-11 · sweep every fee stream. (As on the ERC-1155 side above, the single-vault claim
-      // — `erc721-claim-fees` / `erc721AuctionInstanceAbi.claimVaultFees` — is not walked here: it
-      // routes to the same `IAlignmentVault.claimFees()` this instance's delivered cut would need a
-      // keeper's `convertAndAddLiquidity` AND real swap-fee growth on the aligned pool since to pay
-      // out; this vault has had neither, so it reverts NoFeesToClaim.)
+      // C-11 · claim this instance's vault fees once the delivered cut has been converted and has
+      // earned (off the page, as on the ERC-1155 side above), then sweep every fee stream.
       // C-14 · enable delegation
+      await earnVaultFees(seedVault('UNIv4', 2))
+      await page.reload()
+      await connectWallet(page)
+      admin = await openCreatorAdmin(page)
+      await sends(button(admin, 'claim fees'))
+      await page.reload()
+      await connectWallet(page)
+      admin = await openCreatorAdmin(page)
       await sends(button(admin, 'claim all fees'))
       await page.reload()
       await connectWallet(page)
