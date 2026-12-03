@@ -337,7 +337,7 @@ contract DeployCore is Script {
         // nothing, so there is no owner to gate it and no fee to raise.
         curationRegistry = new CurationRegistry();
 
-        // Alignment-target request intake (docs/phases/alignment-target-requests.md): standalone,
+        // Alignment-target request intake (docs/design/alignment-target-requests.md): standalone,
         // Ownable, escrows a refundable deposit while Pending. Owner is the deployer, handed to ADMIN
         // via the 2-step handover in deploy.ts. The parameters are owner-tunable.
         targetRequestRegistry = new AlignmentTargetRequestRegistry(

@@ -39,7 +39,7 @@ for every vault family, mint and graduation alike:
 So every row carries one headline number, and it is defensible precisely because it never varies:
 19% of every mint, bought and LP'd into the parent's token, with no family-picked alternative.
 
-*(Superseded 2026-11-11 — see §5: an earlier ruling had a yield-family vault take 80% as permanent
+*(Superseded 2026-11-11 — see §5: an earlier design had a yield-family vault take 80% as permanent
 principal instead of the 19% buy. That branch has since been removed from `contracts/src`
 entirely; `RevenueSplitLib.split()` now returns 1/19/80 unconditionally.)*
 
@@ -95,7 +95,7 @@ wiki, then adjudicated. Machine-readable: `tools/provenance.json`.
 - **Radbro Webring and SchizoPosters — DERIVATIVE.** The wiki's "parallel umbrella" framing does not
   exempt them. R3DBRO follows.
 
-**Ruling, rth, 2026-11-11:**
+**Adjudicated 2026-11-11:**
 
 - **Milady333 — FIRST-PARTY.** An official Remilia collection, struck from the derivative census.
 

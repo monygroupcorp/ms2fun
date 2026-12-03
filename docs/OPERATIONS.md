@@ -1,111 +1,83 @@
-# ms2fun — Operations
+# Operations — how changes land
 
-**How we work.** The process constitution. `docs/WAR_PATH.md` is *what* we build and in
-what order; this is *how* we execute it. Canonical, living.
-
----
-
-## Operating model: spec-driven, agent-driven
-
-The ideal: **complete the overhaul through agent-driven development, with the human out of
-the way as much as possible.** That only works if the spec is good enough that agents can
-execute against it without guessing. So the discipline is front-loaded into the docs.
-
-**The docs are the spec. Agents implement the spec. The human gates design and acceptance.**
-
-| Role | Owns |
-|---|---|
-| **Human (Mony)** | Vision, scope, taste, **design decisions**, and **acceptance** at phase gates. |
-| **Claude (lead)** | Decomposition, implementation, verification, keeping the docs true. Drives agents. |
-| **Subagents** | Parallel, well-scoped task units (implementation, search, review, verification). |
-
-The human is in the loop at exactly two kinds of moment: **locking design decisions** (before
-a phase runs) and **accepting the exit criterion** (after). Everything between is meant to run
-without intervention.
+How a change moves from a branch to `main`, what it must pass on the way, and where its
+documentation goes. `ARCHITECTURE.md` covers how the frontend is built; `../contracts/README.md`
+covers the contracts.
 
 ---
 
-## The phase lifecycle
+## Design before implementation
 
-Every phase is a loop with hard edges:
-
-1. **Draft** — the phase doc exists with Goal, Scope, Design Decisions, Task Units, Exit Criteria.
-2. **Lock (human gate)** — open design decisions are resolved and written into the Decision Log.
-   No implementation starts while a load-bearing decision is open.
-3. **Decompose** — Task Units are sized to be agent-runnable and as independent as possible.
-4. **Execute** — agents implement task units (parallel + isolated where they touch shared files;
-   see Worktrees). Each unit lands behind the Definition of Done.
-5. **Verify** — exit criteria are checked with a *runnable proof*, not an assertion (the anvil
-   fork, `/verify`, `/run`). Adversarial review before merge (`/code-review`, `solidity-auditor`).
-6. **Accept (human gate)** — human signs off the exit criterion. Phase doc's status flips to Done.
-7. **Next** — only then does the next phase start.
+A change that adds a feature or moves a boundary starts from a written design: a note in
+`docs/design/` for a feature, an ADR in `docs/decisions/` for an architectural choice. The design
+states the goal, the decisions with their reasons, and how the result is verified. Implementation
+starts once no load-bearing decision is left open, and the note is updated as decisions land.
 
 ---
 
-## Definition of Done (the no-remnant gates)
+## Definition of Done
 
-Nothing merges unless ALL hold. These are the armor against repeating the last app's death:
+Nothing merges unless all of these hold:
 
-- ✅ **TypeScript strict, zero errors.** No `any`, no `@ts-ignore` without a written reason.
-- ✅ **Lint + format clean** (ESLint + Prettier).
-- ✅ **CI green.**
-- ✅ **No stubs.** No TODO behind a rendered control, no `throw "not implemented"` on a live path.
-  If it ships, it works. If it's not ready, it's not in the UI.
-- ✅ **Contracts: tests pass.** New/changed Solidity has Foundry tests; suite green.
-- ✅ **A runnable proof** exists on the anvil fork for the slice.
-- ✅ **Docs updated** — the phase doc's Decision Log and the affected canonical docs reflect reality.
+- **TypeScript strict, zero errors.** No `any`, no `@ts-ignore` without a written reason.
+- **Lint and format clean** (ESLint + Prettier for `app/`, `forge fmt` for `contracts/`).
+- **CI green** — every workflow under `.github/workflows/` that the change touches.
+- **No stubs.** No TODO behind a rendered control, no `throw "not implemented"` on a live path.
+  If it ships, it works; if it is not ready, it is not in the UI.
+- **Contracts: tests pass.** New or changed Solidity has Foundry tests, and the suite is green.
+- **A runnable proof.** The slice runs on the anvil mainnet fork, or a test exercises it end to
+  end. An assertion that it works is not a proof.
+- **Docs updated.** The design note, ADR or runbook the change affects describes what the code
+  now does.
 
-A slice that can't meet the gates is not "almost done" — it's not done. Cut scope instead of
-lowering the bar.
-
----
-
-## Branch & PR strategy
-
-**Trunk-based, small, frequent.** Long-lived branches *are* the remnant problem at the VCS layer.
-
-- `main` is the trunk and stays releasable.
-- **`chore/repo-reset` merges to `main` first** (the cleanup is safe and additive-by-deletion).
-- Per slice: a short-lived branch → PR → merge to `main` behind the Definition of Done. Prefer
-  merging within a day or two over accumulating a giant branch.
-- A **phase branch** (`phase-N/...`) is optional — used only when a phase must stay unintegrated
-  until its exit criterion; default is to merge slices straight to `main`.
-- **Conventional commits.** **No `Co-Authored-By` lines** (project rule).
-- Agents doing parallel work that mutates shared files run in **git worktrees** (isolation) to
-  avoid stepping on each other, then their branches merge through the same gates.
-
-*(Recommendation to confirm: merge `chore/repo-reset` → main now, then open `phase-0/foundation`.)*
+A change that cannot meet these is not done. Cut scope rather than lower the bar.
 
 ---
 
-## Agent-driven specifics
+## Branches and pull requests
 
-- **Decompose to independence.** Task units that don't share files run in parallel; those that
-  do are serialized or worktree-isolated.
-- **Verify adversarially.** Findings (bugs, contract risks) get an independent skeptic pass
-  before they're trusted. Use `/code-review` for diffs and `solidity-auditor` for contracts.
-- **Prove, don't assert.** Every meaningful slice ends with the app or a test actually running
-  on the fork. The `/run` and `/verify` skills exist for this.
-- **The human reviews at gates, not keystrokes.** Once a phase doc is locked, batch the work to
-  agents and surface a single acceptance review, not a stream of approvals.
+**Trunk-based, small, frequent.** `main` is the trunk and stays releasable.
+
+- One short-lived branch per change → pull request → merge to `main` once the Definition of Done
+  holds. Merge within a day or two rather than accumulating a large branch.
+- **Conventional Commits** for commit subjects and pull request titles (`fix:`, `feat:`, `docs:`,
+  `chore:`, …, optionally scoped). Release tooling reads them.
+- Pull requests that touch contracts get an adversarial review of the diff before merge: the
+  reviewer looks for the way it breaks, not for confirmation that it works.
+
+---
+
+## Publication guards
+
+Everything tracked in this repository is public. `publication-guard-ci.yml` refuses:
+
+- local machine paths (`tools/check-no-local-paths.mjs`);
+- internal process language — ticket ids, personal handles, work-tracking vocabulary — so that a
+  comment states its reason rather than pointing at a record a reader cannot open
+  (`tools/check-process-language.mjs`);
+- names the project holds back from publication (`tools/forbidden-mentions.mjs`).
+
+Each guard has a `--self-test` that CI runs first, so a guard that stops catching what it claims
+fails on its own.
 
 ---
 
 ## Doc system
 
-| Doc | Role | Tracked? |
-|---|---|---|
-| `docs/WAR_PATH.md` | Master plan, phases, victory condition | canonical |
-| `docs/OPERATIONS.md` | This — how we work | canonical |
-| `docs/ARCHITECTURE.md` | Technical constitution (stack, boundaries, rules) — Phase 0 deliverable | canonical |
-| `docs/decisions/NNNN-*.md` | ADRs — one locked architectural choice each | canonical |
-| `docs/phases/` | Reference specs the source or a published doc cites | allowlist |
-| `docs/plans/`, `docs/scratch/`, planning + progress logs | Spikes, working notes, per-phase logs | local, untracked |
+| Doc | Role |
+|---|---|
+| `docs/ARCHITECTURE.md` | Frontend architecture: stack, layout, import rules, gates |
+| `docs/OPERATIONS.md` | This document — how changes land |
+| `docs/decisions/NNNN-*.md` | ADRs — one architectural choice each, with its reasons |
+| `docs/design/` | Design notes for individual features, cited by the code that implements them |
+| `docs/*-DEPLOY-RUNBOOK.md` | Step-by-step deployment procedures, per network |
+| `docs/RISK_REGISTER.md` | Known risks, their mitigations and status |
+| `docs/contract-facts.md` | On-chain facts the frontend relies on |
+| `docs/ALIGNMENT-CATALOG.md` | Generated from `data/alignment/` — never hand-edited |
 
-**Docs are local by default.** `docs/*` is ignored; a doc is published by naming it back in
-`.gitignore`. Publish what helps someone read *the system as it stands* — planning and progress
-logs stay local. A published doc must never cite a path a reader cannot open.
+**Docs are local by default.** `docs/*` is ignored, and a doc is published by naming it back in
+`.gitignore`. A published doc describes the system as it stands, and never cites a path a reader
+cannot open.
 
-**Living-doc rule:** a doc is updated *as decisions land* — every locked choice goes to an ADR,
-every unknown sits in Open Questions until resolved. A doc that disagrees with the code is a bug
-in the doc.
+**A doc that disagrees with the code is a bug in the doc.** Update it in the same change that
+makes it wrong.

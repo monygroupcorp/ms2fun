@@ -1,5 +1,5 @@
 /**
- * @fork — write-path walk of the vault-flavors venue picker (vault-flavors.md, exit #3).
+ * @fork — write-path walk of the vault-family venue picker (docs/design/vault-families.md).
  *
  * Drives the REAL stepped launch wizard with an injected, auto-signing anvil wallet to prove the
  * alignment step renders the two-level picker:
