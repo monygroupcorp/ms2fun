@@ -104,7 +104,9 @@ contract TierBurnSafetyTest is Test {
     BurnSafetyLiquidityDeployer liquidityDeployer;
 
     address owner = address(0x5);
-    address user1 = address(0x10);
+    // Not address(0x10): from Prague on, 0x0b-0x11 are the BLS12-381 precompiles, and a buy
+    // refunds its overpayment to the buyer, which a precompile rejects by consuming all gas.
+    address user1 = makeAddr("user1");
     address user2 = address(0x20);
     address user3 = address(0x30);
     address sink = address(0x40); // skipNFT holder: the recipient that makes a burn happen
