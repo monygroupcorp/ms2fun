@@ -2,7 +2,7 @@
 # The real-v4 gate: the one place the set of real-PoolManager proofs is written down.
 #
 # These proofs drive v4-core's real `PoolManager`, whose pragma is exactly 0.8.26, so they
-# cannot compile under the default profile's 0.8.28 deploy pin. Every one of them is in
+# cannot compile under the default profile's 0.8.38 deploy pin. Every one of them is in
 # `foundry.toml`'s `skip=` list and runs under `foundry.v4.toml` or it does not run at all —
 # there is no other job, no other profile, and no fallback. A file left out of the set below
 # is therefore a proof that nothing ever executes again.

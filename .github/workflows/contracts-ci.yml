@@ -188,7 +188,7 @@ jobs:
       # on this step. Invariant depth deliberately stays at the default; see the `deep` profile
       # note in foundry.toml for the measured cost of raising it.
       # Everything else is inherited from `default`, so `skip=[…RealSettlement…]` still keeps the
-      # exact-0.8.26 v4 test out of this pinned-0.8.28 compile, and the test/fork/** suites still
+      # exact-0.8.26 v4 test out of this pinned-0.8.38 compile, and the test/fork/** suites still
       # self-skip at runtime (vm.skip(true) when no fork URL), so no RPC secret is needed.
       # The filter pair is this shard's row of scripts/test-shards.json; an absent field passes
       # no flag.

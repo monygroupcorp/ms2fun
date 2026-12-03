@@ -2,11 +2,11 @@
 #
 # WHY A SEPARATE FILE (not an in-toml `[profile.v4]`): Foundry merges `[profile.default]`
 # into every named profile in the SAME config, so a `[profile.v4]` in `foundry.toml` would
-# inherit the deploy profile's `solc = "0.8.28"` pin. The RealSettlement test imports
-# v4-core's real `PoolManager`, whose pragma is EXACTLY `0.8.26`; under the inherited 0.8.28
+# inherit the deploy profile's `solc = "0.8.38"` pin. The RealSettlement test imports
+# v4-core's real `PoolManager`, whose pragma is EXACTLY `0.8.26`; under the inherited 0.8.38
 # pin it hard-errors on version validation (and `skip=` only drops a file from the compile
 # set — it does not exempt an imported dependency from the solc-version check). Keeping the
-# main `foundry.toml` default deterministically pinned to 0.8.28 (deploy-determinism) is the
+# main `foundry.toml` default deterministically pinned to 0.8.38 (deploy-determinism) is the
 # whole point of that pin, so we cannot reopen auto-detect there.
 #
 # This standalone config's own `[profile.default]` sets `auto_detect_solc = true`, so forge
@@ -26,7 +26,7 @@
 # `Contract name "<Name>" must be unique.` Sharing `out` therefore made the bindings-drift gate
 # depend on what had been compiled before it: green from a clean tree, red for anyone who ran the
 # contracts gate first, since that gate ends with this config. A separate artifact directory keeps
-# the 0.8.28 set that the bindings are generated from single-version and order-independent.
+# the 0.8.38 set that the bindings are generated from single-version and order-independent.
 #
 # WHY UNDER `forge-cache/` rather than a top-level `out-v4/`: the directory has to be ignored on the
 # branch the gate is RUN on, not only on the branch that introduced it. `out-v4/` and `cache-v4/`
@@ -47,7 +47,7 @@ auto_detect_solc = true
 optimizer = true
 optimizer_runs = 100
 via_ir = true
-evm_version = "cancun"
+evm_version = "prague"
 test = "test"
 script = "script"
 broadcast = "broadcast"
