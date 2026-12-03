@@ -24,6 +24,20 @@ const mockGetContractEvents = vi.hoisted(() => vi.fn())
 const mockWaitForReceipt = vi.hoisted(() => vi.fn(() => ({ data: undefined })))
 /** The immutable ceiling under test; per-test so the 0% branch gets its own mount. */
 const declaredMaxBps = vi.hoisted(() => ({ value: 2500 }))
+/** The bonding view under test; per-test so the preopen/unconfigured branch gets its own mount. */
+const bondingView: { value: BondingView } = vi.hoisted(() => ({
+  value: {
+    bondingActive: false,
+    bondingOpenTime: 1_000_000n - 100n,
+    bondingMaturityTime: 1_000_000n - 50n,
+    graduated: true,
+    totalBondingSupply: 1000n,
+    maxSupply: 1000n,
+    liquidityReserve: 0n,
+    freeMintAllocation: 0n,
+    unit: 10n ** 24n,
+  },
+}))
 
 vi.mock('wagmi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('wagmi')>()),
@@ -50,17 +64,7 @@ vi.mock('../useCollectionChain', () => ({
 
 vi.mock('./useBondingData', () => ({
   useBondingData: () => ({
-    view: {
-      bondingActive: false,
-      bondingOpenTime: NOW - 100n,
-      bondingMaturityTime: NOW - 50n,
-      graduated: true,
-      totalBondingSupply: 1000n,
-      maxSupply: 1000n,
-      liquidityReserve: 0n,
-      freeMintAllocation: 0n,
-      unit: 10n ** 24n,
-    } satisfies BondingView,
+    view: bondingView.value,
     curveParams: undefined,
     unit: 1n,
     feeBps: 0,
@@ -78,7 +82,7 @@ vi.mock('./useGraduatedVenue', () => ({
 }))
 vi.mock('./SwapPanel', () => ({ SwapPanel: () => null }))
 vi.mock('./FreeMintPanel', () => ({ FreeMintPanel: () => null }))
-vi.mock('./StakingPanel', () => ({ StakingPanel: () => null }))
+vi.mock('./StakingPanel', () => ({ StakingPanel: () => <div data-testid="staking-panel" /> }))
 vi.mock('./GraduatedSwapPanel', () => ({ GraduatedSwapPanel: () => null }))
 
 // viem has no one-call `encodeEventLog`: indexed args go through `encodeEventTopics`, the wei amounts
@@ -142,6 +146,17 @@ beforeEach(() => {
   mockGetContractEvents.mockReset()
   mockWaitForReceipt.mockClear()
   declaredMaxBps.value = 2500
+  bondingView.value = {
+    bondingActive: false,
+    bondingOpenTime: NOW - 100n,
+    bondingMaturityTime: NOW - 50n,
+    graduated: true,
+    totalBondingSupply: 1000n,
+    maxSupply: 1000n,
+    liquidityReserve: 0n,
+    freeMintAllocation: 0n,
+    unit: 10n ** 24n,
+  }
 })
 
 afterEach(cleanup)
@@ -205,6 +220,17 @@ test('the immutable declared ceiling stays on the page after graduation', async 
   expect(screen.getByTestId('erc404-carve-disclosure')).toHaveTextContent(/may take up to 25%/i)
 })
 
+// Staking has no graduation gate on chain: a holder can still unstake and claim, and the rewards
+// are the fees swept in after graduation. The panel has to be on the graduated surface too, or a
+// stake made during bonding has no way back through the app.
+test('the staking panel stays on the page after graduation', async () => {
+  historyWithCarve()
+  mount()
+  await settledReceipt()
+  expect(screen.getByTestId('erc404-phase-graduated')).toBeInTheDocument()
+  expect(screen.getByTestId('staking-panel')).toBeInTheDocument()
+})
+
 /**
  * The pre-buy note at a 0% ceiling. A waived carve bounds the CARVE leg only: the parity clamp's
  * residue rides the same 80/19/1 rail and reaches the creator with the declared maximum at 0, which
@@ -212,6 +238,22 @@ test('the immutable declared ceiling stays on the page after graduation', async 
  * the creator takes nothing, and may not promise the LP share pools in full — before graduation
  * neither is knowable, and after it the receipt is what says.
  */
+test('an unset bonding open time says so plainly, not as the unix epoch with a countdown at "now"', () => {
+  bondingView.value = {
+    ...bondingView.value,
+    bondingActive: false,
+    graduated: false,
+    bondingOpenTime: 0n,
+    bondingMaturityTime: 0n,
+  }
+  mount()
+
+  const banner = screen.getByTestId('erc404-phase-preopen')
+  expect(banner).toHaveTextContent(/not been scheduled/i)
+  expect(banner).not.toHaveTextContent('1969')
+  expect(banner).not.toHaveTextContent('now')
+})
+
 test('a 0% ceiling promises no settlement it cannot see: no "takes nothing", no "full LP share"', () => {
   declaredMaxBps.value = 0
   mockGetContractEvents.mockResolvedValue([])

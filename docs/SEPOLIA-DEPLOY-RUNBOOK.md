@@ -1,7 +1,9 @@
 # Sepolia testnet deployment — runbook
 
-The order of operations for putting the protocol on the Sepolia public testnet, and the parameters
-it will be put there with. One document, written to be followed top to bottom on the day.
+The order of operations for deploying the protocol to the Sepolia public testnet, and the parameters
+it is deployed with. Follow it top to bottom: §1–§3 are prerequisites, §4 is the fork rehearsal, §5
+is the live deployment, §6 is verification, §7 publishes the app, and §8 lists the steps that cannot
+be undone.
 
 It is a **sequencing** document. Each step it names has its own reference already in this repo, and
 this runbook links to it rather than restating it:
@@ -14,7 +16,7 @@ this runbook links to it rather than restating it:
 
 ---
 
-## 0. The decision this runbook implements
+## 0. Scope: a full fresh deployment
 
 **A full fresh deployment.** The protocol is deployed again from `script/DeploySepolia.s.sol`, onto
 fresh addresses, and the network's pointer moves to it.
@@ -25,7 +27,7 @@ fresh addresses, and the network's pointer moves to it.
 `contracts/deployments/superseded/2026-03-26/`. Read on chain on 2026-09-15 it still carries the old
 launch-preset ladder — `unitPerNFT` 1 000 000 000 / 1 000 000 / 1 000, under which NICHE admits a
 collection of 79 pieces. Retuning it in place is possible — that is what
-`script/ApplyLaunchPresets.s.sol` exists for — and it is **not what is happening here**.
+`script/ApplyLaunchPresets.s.sol` exists for — and it is **not done here**.
 
 > **Do not run `ApplyLaunchPresets` as part of this deployment.** A fresh deploy is born with the
 > ladder `script/LaunchPresets.sol` ships, written by `DeployCore` at deploy time. The apply script
@@ -204,12 +206,10 @@ time — Sepolia ETH is faucet-rationed.
 | deployer balance at mint       | **0 ETH**    |
 | **shortfall**                  | **3.78 ETH** |
 
-**The deployer starts empty, and that is deliberate.** It was minted for this deploy and has nonce 0
-on both chains, so there is no carried-over balance to draw down — the whole amount is funded in, and
-the earlier figures against the previous address no longer apply.
+**The deployer starts empty, by design.** It was minted for this deploy and has nonce 0 on both
+chains, so there is no carried-over balance to draw down; the whole amount is funded in.
 
-Both figures are measurements taken before this runbook was written, not estimates derived here, and
-both go stale. Re-read the balance on the day:
+Both figures are measurements, not estimates, and both go stale. Re-read the balance on the day:
 
 ```
 cast balance "$DEPLOYER" --rpc-url <sepolia-rpc> --ether        # $DEPLOYER as derived in §1.5
@@ -304,8 +304,8 @@ Everything here is read-only. None of it sends a transaction.
 
 ## 4. Rehearse the whole thing on a Sepolia fork
 
-**This step is mandatory and it happens before any broadcast.** Not a smoke test — the full
-pipeline, fully seeded, walked in a browser.
+**This step is mandatory and precedes any broadcast.** It is the full pipeline, fully seeded and
+walked in a browser, not a smoke test.
 
 The rehearsal runs the same two tools in the same order the live broadcast will, neither of them
 written for the fork: `DeploySepolia`, and both phases of the showcase seed.
@@ -452,15 +452,13 @@ answer against the tree actually being deployed, on the day.
 
 ### 5.5 Hand ownership to the Timelock
 
-**This step is the rehearsal.** Everything above it this network has done before; this it has not.
-`MigrateOwnership.s.sol` has existed and been tested since noesis-093 and **no deploy path has ever
-called it**, so without this section the first two-phase ownership handover this protocol performs
-would be the one on mainnet, with real money behind it and no dry run. That is the whole reason
-Sepolia is run as a dress rehearsal rather than a smoke test.
+**This step rehearses the mainnet handover.** `MigrateOwnership.s.sol` is tested, but **no deploy
+path calls it**, so unless it runs here the protocol's first two-phase ownership handover is the one
+on mainnet, with real funds behind it and no dry run. This is the reason Sepolia is run as a dress
+rehearsal rather than a smoke test.
 
-**Both steps below are REQUIRED and neither is same-day.** They are written out because
-`SAFE_ADDRESS` appears in exactly one line of one script and in no document — there was nowhere to
-tick it before this section existed.
+**Both steps below are required, and neither is same-day.** `SAFE_ADDRESS` is read in one line of
+one script and is documented nowhere else.
 
 **5.5.1 — a Safe.** The Timelock's admin, proposer and canceller is a Safe, and `DeployTimelock`
 will not run without one. Create it on Sepolia (`app.safe.global`, Sepolia network) and keep the
@@ -468,9 +466,9 @@ address. This is NOT `cfg.safe` in `DeployCore` — that field is read by nothin
 a real Safe into it installs no governance at all.
 
 **On mainnet, skip 5.5.1.** The mainnet Safe already exists:
-`0xBCE7DF8d399F145745C660DecB9ef50CA723d262`, 1-of-1, sole owner rth's wallet
-(`0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6`), created 2026-11-10 and ruled on the `the-safe`
-decision record. That is the `SAFE_ADDRESS` for 5.5.2 on mainnet — go straight there.
+`0xBCE7DF8d399F145745C660DecB9ef50CA723d262`, 1-of-1, sole owner the project owner's wallet
+(`0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6`), created 2026-11-10 and wired into
+`DeployMainnet._mainnetConfig()`. That is the `SAFE_ADDRESS` for 5.5.2 on mainnet; proceed to 5.5.2.
 
 **5.5.2 — the Timelock.** `SAFE_ADDRESS` is the Safe from 5.5.1 (on mainnet, the address above);
 the signer is the same keystore §5.1 broadcast with, and it is passed the same way — see §1.5.
@@ -484,14 +482,14 @@ forge script script/DeployTimelock.s.sol --rpc-url <sepolia-rpc> \
 export TIMELOCK_ADDRESS=<the address it printed>
 ```
 
-`TIMELOCK_MIN_DELAY` is the one place this runbook deliberately differs from what mainnet will do,
-and the reason is that the delay buys nothing here: it is the window in which a proposal that should
+`TIMELOCK_MIN_DELAY` is the one place this runbook deliberately differs from mainnet, because the
+delay buys nothing here: it is the window in which a proposal that should
 not land can be seen and cancelled, and nothing on Sepolia is worth cancelling. Left unset it is the
 24h mainnet value, so a mainnet deploy that forgets the variable gets the safe number rather than
 whatever the last testnet run used. **On mainnet, do not set it.**
 
 Mind the clock either way. Phase 1 below is executed BY the Timelock, so it is proposed through the
-Safe and waits out the delay — 24h on mainnet, whatever you set here on Sepolia. And
+Safe and waits out the delay: 24h on mainnet, `TIMELOCK_MIN_DELAY` on Sepolia. And
 `requestOwnershipHandover()` is valid for **48h**, so once the requests land, phase 2 must run inside
 that window or they expire and phase 1 is done again.
 
@@ -521,7 +519,7 @@ because on a network that does not have them, unset is correct:
 | `ZAMM_VAULT_FACTORY` | `factories.ZAMM`; a record written before 2026-11-13 lacks it, and on Sepolia it is also `zammVaultFactory` in `deployments/sepolia-venues.json` | **set** — `DeployCore` builds the ZAMM vault factory wherever `cfg.zamm` is set, deployer-owned. Left unset, phase 2 skips it and its read-back still passes, so the factory stays with the deployer; the mainnet fork rehearsal found exactly that. |
 | `UNI_TITHE_HOOK_FACTORY` | `contracts.UniTitheHookFactory` | **set** — Sepolia configures the Uni rail, so `DeployCore` built the tithe hook factory. |
 
-`UNI_TITHE_HOOK_FACTORY` is worth the extra line. The factory writes an owner into every graduation
+`UNI_TITHE_HOOK_FACTORY` needs particular care. The factory writes an owner into every graduation
 hook it deploys, and that address holds `setLpFeeRate` and `rescueQueuedFees` on that hook for the
 hook's whole life — a hook's owner is fixed at its own construction and the factory cannot reach back
 to it. Phase 2 moves the factory AND re-points the stamp (`setHookOwner`), so a run that cannot name
@@ -531,13 +529,13 @@ liquidity-deployer module — which is to say wherever the Uni rail exists — a
 `UNI_TITHE_HOOK_FACTORY` fails the migration instead of quietly completing without it.
 
 Phase 2 ends by reading the handover back and reverting if any part of it did not land, so a partial
-migration fails in simulation rather than leaving the protocol half-moved. Tick §6.6 anyway: that
+migration fails in simulation rather than leaving the protocol half-moved. Run §6.6 regardless: that
 assertion ran against the simulated state, and §6.6 runs against the chain.
 
 ### 5.6 Turn the perpetual alignment tithe on
 
-**This step is the other rehearsal**, and it is here for the same reason §5.5 is: the call has never
-been made on any network, and without this section the first time it is made would be on mainnet.
+**This step rehearses the second governed mainnet call**, for the same reason as §5.5: unless the
+call is made here, its first execution on any network is on mainnet.
 
 **What it turns on.** A graduated Uniswap-V4 pool can carry an alignment hook that takes
 `hookFeeBips` — 1% here, §1.1 — of the ETH side of every swap and forwards it to that collection's
@@ -552,7 +550,7 @@ call is a parameter change, and by this point the owner is the Timelock — so o
 proposed through the Safe and executed by governance, which is exactly the shape mainnet will have to
 use. Enabling it as a deploy-time EOA write would rehearse a call mainnet cannot make.
 
-**ORDER MATTERS, IN BOTH DIRECTIONS.**
+**Order matters in both directions.**
 
 - **After §5.2.** The showcase seed graduates one row and then reads that pool's liquidity back off a
   key it rebuilds from the module's parameters; it `require`s the hook is off, because a hooked pool
@@ -582,8 +580,8 @@ Propose that call through the Safe, wait out `TIMELOCK_MIN_DELAY`, execute it, t
 forge script script/EnableAlignmentTithe.s.sol --sig "verify()" --rpc-url <sepolia-rpc>
 ```
 
-**Two things to know before you throw it, because neither is reversible for a pool that has already
-graduated.**
+**Two consequences to know before enabling it, because neither is reversible for a pool that has
+already graduated.**
 
 1. **The rate is immutable per hook.** It is baked into the hook's init code at graduation, so
    changing `hookFeeBips` later changes only pools that graduate after the change.
@@ -666,6 +664,12 @@ The §5.3 commit changes committed config, so the full suite runs against it. It
 the site is built from it. `contracts-ci.yml` carries the EIP-170 gate; `app-ci.yml` carries the
 bindings drift gate and the walk validator.
 
+### 6.5 The walk, live
+
+The same numbered walk from §4, followed against the public testnet, in a browser, with a wallet.
+This is the acceptance test for the deployment as a whole, and it passes before anyone outside is
+pointed at the deployment.
+
 ### 6.6 Ownership actually moved
 
 The one check on this page whose absence is invisible: a deployment that never ran §5.5 and one that
@@ -691,15 +695,9 @@ includes `UNI_TITHE_HOOK_FACTORY`. Leaving it out does not pass the check; it re
 
 A non-zero exit names the contract that failed, so a partial migration says which step to re-run.
 
-### 6.5 The walk, live
-
-The same numbered walk from §4, followed against the public testnet, in a browser, with a wallet.
-This is the acceptance test for the deployment as a whole, and it is the last step before anyone
-outside is pointed at it.
-
 ### 6.7 The tithe actually moves
 
-§5.6 turned a switch on; this is where somebody watches money cross. Nothing above it does: the
+§5.6 turned a switch on; this step observes ETH actually reaching a vault. Nothing above it does: the
 switch reads on whether or not a single wei has ever reached a vault, and a hook minted at a zero
 rate, or bound to a pool nobody trades, looks identical from every read in §6.
 
@@ -707,7 +705,7 @@ rate, or bound to a pool nobody trades, looks identical from every read in §6.
 on no other venue this protocol graduates to. A collection that graduates to **ZAMM**, or to any
 alternative venue, gets the one-time cut at graduation and **nothing** on the trading that follows —
 those pools carry no hook, and that is a decision rather than a gap
-(`docs/phases/vault-flavors.md`, "Per-venue economics"; `ZAMMLiquidityDeployerModule`'s own NatSpec
+(`docs/design/vault-families.md`, "Per-venue economics"; `ZAMMLiquidityDeployerModule`'s own NatSpec
 says it again at the code). Extending the tithe to the alternative venues was considered and
 rejected: seeding depth away from Uniswap is itself the greater alignment service, so taxing it would
 discourage the more valuable action. **Do not check this section against a non-Uniswap graduation,
@@ -746,11 +744,12 @@ the tithe is broken when it is working:
   vault in its own transaction. A 0.01 ETH test swap works, tithes, and credits the vault nothing
   visible. Once `queuedFees` clears 0.001 ETH, anyone may call `flushQueuedFees()` on the hook to
   push it through.
-- **Route.** The pool is a *dynamic-fee* pool whose key names the hook, and `zRouter.swapV4` — what
-  the app's trading panel uses — builds its key with `hooks: address(0)` and the module's static fee.
-  It cannot reach this pool. Swap against the V4 PoolManager directly, with
+- **Route.** The pool is a *dynamic-fee* pool whose key names the hook, and `zRouter.swapV4` builds
+  its key with `hooks: address(0)` and the module's static fee, so it cannot reach this pool (the
+  app's panel routes hooked pools through `AlignmentHookSwapRouter`; see §5.6). For this check, swap
+  against the V4 PoolManager directly, with
   `fee = 0x800000` (the dynamic-fee flag), `tickSpacing = 60` and `hooks = <hook>`.
-- Buy direction, or an exact-input sell, is what you want. An **exact-output ETH-out sell is untaxed
+- **Direction.** Use a buy or an exact-input sell. An **exact-output ETH-out sell is untaxed
   by design** — it is not a frontend path — so it is the one shape that legitimately moves nothing.
 
 **4. Read it back.** `totalPendingETH` and `benefactorTotalETH(<instance>)` each rise by 1% of the ETH
@@ -813,8 +812,8 @@ every card falls back to the public gateway roster and spends one metered third-
 is the condition the art service exists to end. A pin cannot be edited, so the repair is another
 build, another pin and another `contenthash` transaction.
 
-Two values pass a careless eye and fail silently, which is why the preflight refuses them rather
-than trusting the operator to notice:
+Several values look plausible and fail silently, so the preflight refuses them rather than relying
+on the deployer to notice:
 
 | value | what the app does | preflight |
 | --- | --- | --- |
@@ -876,9 +875,9 @@ up in §6.5. Publish the bundle only after the module it reads from is the one i
 
 ### 7.2 Pin — **Pinata**
 
-The pin host is **Pinata**, and rth holds the account. This supersedes the self-pinning note in
-`app/scripts/ipfs-dist/RUNBOOK.md` §2: standing up and operating our own node is not a prerequisite
-for this deployment.
+The pin host is **Pinata**, and the project owner holds the account, as in
+`app/scripts/ipfs-dist/RUNBOOK.md` §2. Operating a self-hosted IPFS node is not a prerequisite for
+this deployment.
 
 No credential, endpoint or account identifier belonging to the pinning account appears anywhere in
 this repository, and none should. The packer reaches no network; it produces `app/dist/ipfs.car`
@@ -898,7 +897,7 @@ record points at it.
 
 ### 7.3 Point the name
 
-This is rth's wallet transaction, from the address that holds the name. Set the `contenthash` record
+This is the name owner's transaction, from the address that holds the name. Set the `contenthash` record
 to the CID, then load `https://noesis.gwei.domains/`, confirm the footer shows the expected commit,
 and walk one deep link (`#/collections`).
 
@@ -906,7 +905,7 @@ and walk one deep link (`#/collections`).
 
 ## 8. What cannot be taken back
 
-Stated plainly, because everything else in this runbook is retryable and these are not.
+Everything else in this runbook is retryable; these are not.
 
 - **The salt set.** It has one broadcast in it. A deploy that fails partway consumes the salts it
   reached; the remainder of that protocol cannot be stood up on the intended addresses, and the next
@@ -933,7 +932,7 @@ Stated plainly, because everything else in this runbook is retryable and these a
   exactly one mistake. `DeployCore.sol` assigns `cfg.safe`, or a `MockSafe` when it is unset, into a
   public `safe` variable that nothing in `src/` or `script/` ever reads; the only consumer in the
   repo is a test asserting the variable is non-zero. `DeploySepolia` leaves it unset and
-  `DeployMainnet` carries `// TODO: real Safe address`, so an operator who wires a real Safe there
-  will have installed nothing and have no error to tell them. Governance is `TIMELOCK_ADDRESS` plus
-  the §5.5 handover, and the Safe belongs in `SAFE_ADDRESS` at 5.5.2. The disposition of the dead
-  field is open (noesis/testnet-deploy clause 49) and does not block this deploy.
+  `DeployMainnet` sets it to the governance Safe's address, but wiring a real Safe there installs
+  nothing and raises no error. Governance is `TIMELOCK_ADDRESS` plus the §5.5 handover, and the Safe
+  belongs in `SAFE_ADDRESS` at 5.5.2. Whether the unused field is removed is open and does not block
+  this deploy.

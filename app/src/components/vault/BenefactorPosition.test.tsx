@@ -48,6 +48,8 @@ function position(
     shares?: Result
     delegate?: Result
     claimable?: Result
+    pendingUni?: Result
+    pendingZamm?: Result
   } = {},
 ) {
   mockReads.mockReturnValue({
@@ -56,6 +58,8 @@ function position(
       opts.shares ?? ok(500n),
       opts.delegate ?? ok(ZERO),
       opts.claimable ?? ok(2n * 10n ** 15n),
+      opts.pendingUni ?? failed,
+      opts.pendingZamm ?? failed,
     ],
     refetch: vi.fn(),
   })
@@ -105,6 +109,38 @@ test('a wallet with no stake is told so, rather than shown a zero position as a 
   position({ contribution: ok(0n), shares: ok(0n), claimable: ok(0n) })
   render(<BenefactorPosition vault={VAULT} isEndowment={false} />)
   expect(screen.getByTestId('vault-position-empty')).toBeInTheDocument()
+})
+
+// ZAMMAlignmentVault only credits `benefactorContribution` (getBenefactorContribution's backing)
+// when a conversion settles the dragnet; a wallet that sent ETH since the last conversion sits in
+// `pendingContribution` instead, which getBenefactorContribution never reflects. The panel must
+// read that separate, pre-conversion mapping too, or a benefactor who just contributed is told they
+// never did.
+test('a wallet with an uncoverted ZAMM pending contribution is NOT told it has no stake', () => {
+  mockAccount.mockReturnValue({ address: WALLET })
+  position({
+    contribution: ok(0n),
+    shares: ok(0n),
+    claimable: ok(0n),
+    pendingZamm: ok(10n ** 18n),
+  })
+  render(<BenefactorPosition vault={VAULT} isEndowment={false} />)
+  expect(screen.queryByTestId('vault-position-empty')).not.toBeInTheDocument()
+  expect(screen.getByTestId('vault-position-contribution')).toHaveTextContent('1 ETH')
+})
+
+// Same bug, UniAlignmentVault's name for the equivalent pre-conversion mapping.
+test('a wallet with an unconverted Uni pending contribution is NOT told it has no stake', () => {
+  mockAccount.mockReturnValue({ address: WALLET })
+  position({
+    contribution: ok(0n),
+    shares: ok(0n),
+    claimable: ok(0n),
+    pendingUni: ok(10n ** 18n),
+  })
+  render(<BenefactorPosition vault={VAULT} isEndowment={false} />)
+  expect(screen.queryByTestId('vault-position-empty')).not.toBeInTheDocument()
+  expect(screen.getByTestId('vault-position-contribution')).toHaveTextContent('1 ETH')
 })
 
 test('no delegate set reads as this wallet, not as a blank', () => {

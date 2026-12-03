@@ -1,12 +1,12 @@
-# ms2fun — Architecture (the Constitution)
+# Architecture — the frontend
 
-**Status:** Phase 0 deliverable — pending human accept.
-**Read this first.** Every agent (human or AI) touching `app/` reads this before writing code.
-It is prescriptive: where things go, what may import what, and the invariants that must always
-hold. If a task seems to require violating this doc, stop and escalate — do not improvise.
+**Read this before changing `app/`.** It is prescriptive: where things go, what may import what,
+and the invariants that must always hold. A change that needs to break one of these rules changes
+this document first, in the same pull request.
 
-Companions: `WAR_PATH.md` (plan), `OPERATIONS.md` (process), `phases/phase-0-*.md` (this phase),
-`decisions/0001-web3-stack.md`, `decisions/0002-router.md`.
+Companions: `OPERATIONS.md` (how changes land), `decisions/` (the ADRs, notably
+`0001-web3-stack.md` and `0002-router.md`), `design/` (feature design notes), and
+`../contracts/README.md` for the contract side.
 
 ---
 
@@ -25,15 +25,16 @@ Companions: `WAR_PATH.md` (plan), `OPERATIONS.md` (process), `phases/phase-0-*.m
 ## 2. Repository layout (monorepo)
 
 ```
-/app          NEW frontend — the only place new app code is written
+/app          the frontend (React + Vite + TypeScript)
 /contracts    Foundry project (Solidity, tests, deploy scripts, ABIs in out/)
-/legacy       OLD microact frontend — quarantined, never imported, deleted at parity
-/scripts      local-chain / anvil-fork dev loop (reused as-is)
-/docs         canonical docs (this file, WAR_PATH, OPERATIONS, phases/, decisions/)
+/services     optional off-chain services (the art cache Worker)
+/data         alignment census records and walk fixtures
+/tools        repository checks and data tooling (see tools/README.md)
+/docs         architecture, operations, decisions (ADRs), design notes, runbooks
 ```
 
-`app/` and `contracts/` are one domain (monorepo) but distinct trees. `legacy/` is dead weight
-kept only until the new app reaches fossil-parity.
+`app/` and `contracts/` are one domain (monorepo) but distinct trees. The previous frontend was
+removed once this one reached parity; the G6 gate keeps any import of it from returning.
 
 ## 3. `app/` internal layout
 
@@ -102,8 +103,7 @@ suite is not in the enforced set above.
   to RPC, no hand-rolled adapters (that was micro-web3 — gone).
 - TanStack Query (via wagmi) is the only read cache. wagmi derives query keys from
   `{address, abi, functionName, args, chainId}` — we don't hand-author keys.
-- **Tx-state convention (to apply to write flows — first real use is Phase-3 mint/create; the
-  EXEC404 fossil graduated to read-only + Uniswap link-out, so it no longer exercises it):**
+- **Tx-state convention (every write flow):**
   `useWriteContract` drives submit; `useWaitForTransactionReceipt({ hash })` drives confirmation.
   Surface the real transitions only — `confirm in wallet → confirming → success/error` — **no
   optimistic UI**. Quote a write before sending and apply an explicit slippage guard. On confirmed
@@ -134,8 +134,8 @@ suite is not in the enforced set above.
   hand-curated as-const ABI in `lib/exec404.ts` (not factory bindings) and is read at its mainnet
   address — same on mainnet and fork. Dev reads/writes target the fork via `EXEC404_CHAIN_ID`.
 - Bindings are the contract↔frontend seam. The richer typed **domain layer** (profiles,
-  collections, the 3 metadata scopes, modules, messages) is designed in Phase 2 and lives in
-  `lib/` on top of the generated hooks. *(That domain layer is also NOEMA's API surface.)*
+  collections, the 3 metadata scopes, modules, messages) lives in `lib/` on top of the generated
+  hooks.
 
 ## 10. Styling
 
@@ -151,9 +151,9 @@ Follow `docs/NAMING_CONVENTIONS.md` (`*Page`/`*Route`, `*View`, `*Panel`, `*Card
 
 ---
 
-## 12. Anti-patterns (the no-remnant clause)
+## 12. Anti-patterns
 
-Banned outright — these are how the last app died:
+Banned outright — each one is a way a frontend decays into half-finished states:
 - ❌ A stub behind a rendered control / `throw "not implemented"` on a live path.
 - ❌ `any`, `@ts-ignore` without a written reason, non-null `!` to silence a real error.
 - ❌ Manual DOM manipulation, `setTimeout` mount hacks, `shouldUpdate`-style re-render dodges.
@@ -165,9 +165,9 @@ If it isn't ready, it isn't in the UI. Cut scope; never lower the bar.
 
 ---
 
-## 13. The task-agent contract
+## 13. Making a change
 
-Before a task: read this doc + the relevant `phases/` spec. During: obey the import rules and
-invariants; if a decision is unspecified, **stop and escalate** rather than guess. After: the
-task's acceptance command passes and the Definition of Done gates are green. Your output is code
-that survives the gates — not a description of code.
+Before: read this document and any design note in `docs/design/` that covers the feature. During:
+keep the import rules and invariants; where the design leaves a choice open, settle it in the pull
+request rather than in the code alone. After: the change's tests pass and every gate in
+`OPERATIONS.md`'s Definition of Done is green.

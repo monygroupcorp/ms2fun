@@ -33,6 +33,13 @@
 // the only place in the source that enumerates what that panel can send; reading it turns a write that
 // no scan could otherwise see into a named one. Widen such a prop to `string` and the value carries no
 // literal, so it reports as unresolved rather than quietly leaving the surface.
+//
+// Such a prop type carries no `abi:` of its own — the type only names which functions the row can be
+// asked to send, and the abi comes from how the row's OWN body actually sends it (`tx.send({ abi: X,
+// functionName, ... })`, `functionName` forwarded by shorthand). So its owner abi is found within that
+// row's own enclosing function, never by proximity in the file: the nearest `abi:` above is who
+// happens to be printed earlier, not who is doing the sending, and a sibling component inserted or
+// moved between the two would change the answer for no reason the source gives.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -132,6 +139,88 @@ export function valueAfter(src, i) {
   return src.slice(start, i);
 }
 
+/**
+ * Index of the bracket matching the opener at `open` (one of `(` `[` `{`), tracking only that one
+ * bracket type — valid because parens, brackets and braces each nest independently in JS/TS — and
+ * skipping string/template literals so a bracket inside one is never mistaken for a real one. -1 if
+ * the file runs out before it closes.
+ */
+function matchBracket(text, open) {
+  const CLOSE = { '(': ')', '[': ']', '{': '}' };
+  const close = CLOSE[text[open]];
+  let depth = 1;
+  let i = open + 1;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "'" || c === '"' || c === '`') {
+      const quote = c;
+      i += 1;
+      while (i < text.length && text[i] !== quote) i += text[i] === '\\' ? 2 : 1;
+      i += 1;
+      continue;
+    }
+    if (c === text[open]) depth += 1;
+    else if (c === close) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+/**
+ * The body range of every `function NAME(...) { ... }` in `text`, as `{ start, end }` — `start` at
+ * the `function` keyword, `end` at the closing brace. This is what ties a setter named by a typed
+ * prop to the abi its OWNER actually sends with: the type lives in the component's own parameter
+ * list, which this range covers along with the body, so a scope search finds the `tx.send({ abi:
+ * X, functionName, ... })` inside the same component regardless of where in the file it sits.
+ *
+ * Between the parameter list and the body there can be a return-type annotation, and when that type
+ * is itself an object or array (`): { a: number } {`) its brackets are not the body's — so a `{` is
+ * only taken as the body once nothing but whitespace follows the brace it would otherwise have
+ * matched. A declaration this cannot resolve (no body found at all) is left out rather than guessed.
+ */
+function functionBodies(text) {
+  const bodies = [];
+  for (const m of text.matchAll(/\bfunction\s+\w+\s*\(/g)) {
+    const parenClose = matchBracket(text, m.index + m[0].length - 1);
+    if (parenClose === -1) continue;
+    let i = parenClose + 1;
+    let brace = null;
+    let steps = 0;
+    while (i < text.length && steps++ < 4000) {
+      const c = text[i];
+      if (c === "'" || c === '"' || c === '`') {
+        const quote = c;
+        i += 1;
+        while (i < text.length && text[i] !== quote) i += text[i] === '\\' ? 2 : 1;
+        i += 1;
+        continue;
+      }
+      if (c === '{') {
+        const end = matchBracket(text, i);
+        if (end === -1) { brace = null; break; }
+        brace = [i, end];
+        i = end + 1;
+        let j = i;
+        while (j < text.length && /\s/.test(text[j])) j += 1;
+        if (text[j] === '{') continue; // that brace was a return-type literal, not the body
+        break;
+      }
+      if (c === '(' || c === '[') {
+        const end = matchBracket(text, i);
+        if (end === -1) { brace = null; break; }
+        i = end + 1;
+        continue;
+      }
+      if (c === ')' || c === ']' || c === '}') { brace = null; break; }
+      i += 1;
+    }
+    if (brace) bodies.push({ start: m.index, end: brace[1] });
+  }
+  return bodies;
+}
 
 /**
  * Function entries of every `export const <name>Abi = [...]` in `text`, as
@@ -276,9 +365,13 @@ export function scanCallSites(root) {
       const hook = hooks.get(m[0]);
       if (hook) sites.push({ file: rel, line: lineOf(code, m.index), ...hook });
     }
-    // A literal pairing: the nearest `abi:` at or before the `functionName:` names the contract.
-    // That is the order every call site in this app writes them in, and a `functionName:` that
-    // finds no `abi:` before it is reported instead of assumed.
+    // A literal pairing: the abi that names the contract is the nearest `abi:` WITHIN THE SAME
+    // enclosing function as the `functionName:` — the component's own body, searched regardless of
+    // whether that `abi:` sits before or after the match there, and regardless of where in the file
+    // the function itself sits. Only a `functionName:` with no enclosing function at all (a
+    // module-level config object) falls back to the nearest `abi:` at or before it in the whole
+    // file, which is the order every such config in this app writes them in.
+    const scopes = functionBodies(code);
     const abiAt = [
       ...code.matchAll(/\babi:\s*(\w+)/g),
       ...[...code.matchAll(/\.\.\.(\w+)/g)].filter((m) => configs.has(m[1])),
@@ -290,7 +383,23 @@ export function scanCallSites(root) {
       const names = [...value.matchAll(/'([^']+)'/g)].map((q) => q[1]);
       const line = lineOf(code, m.index);
       let owner;
-      for (const a of abiAt) { if (a.index < m.index) owner = a; else break; }
+      // Innermost enclosing function first — a nested helper's own abi (if it has one) is a better
+      // answer than its outer component's, the way `send`'s own `functionName` param in a shared
+      // dispatcher resolves to the abi THAT function sends with.
+      const enclosing = scopes
+        .filter((s) => s.start <= m.index && m.index <= s.end)
+        .sort((a, b) => (a.end - a.start) - (b.end - b.start));
+      for (const scope of enclosing) {
+        const inScope = abiAt.filter((a) => a.index >= scope.start && a.index <= scope.end);
+        if (inScope.length) {
+          owner = inScope.reduce((best, a) =>
+            Math.abs(a.index - m.index) < Math.abs(best.index - m.index) ? a : best);
+          break;
+        }
+      }
+      if (!owner) {
+        for (const a of abiAt) { if (a.index < m.index) owner = a; else break; }
+      }
       // A value carrying no literal at all is the dynamic case: name it by its own source text so the
       // blind-spot line a reader has to write says which expression it is acknowledging.
       if (!names.length) { unresolved.push({ file: rel, line, fn: value.trim().replace(/\s+/g, ' ') }); continue; }

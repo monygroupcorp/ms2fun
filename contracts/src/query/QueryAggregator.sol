@@ -717,30 +717,13 @@ contract QueryAggregator is SafeOwnableUUPS {
             // 1. High bidder — the bid is escrowed until settlement. Outbid bidders are refunded on the
             //    bid path, so only the CURRENT high bidder has ETH held here; there is no refund to claim.
             if (hasBids && a.highBidder == user) {
-                temp[n++] = AuctionPosition({
-                    instance: instance,
-                    name: "",
-                    tokenId: uint256(tokenId),
-                    amount: a.highBid,
-                    isCreatorDeposit: false,
-                    endTime: uint256(a.endTime),
-                    settleable: ended,
-                    reclaimable: false
-                });
+                temp[n++] = _auctionPosition(instance, tokenId, a.highBid, false, a.endTime, ended, false);
             }
 
             // 2. Creator deposit — `minBid` is the queue deposit, refunded at settlement or reclaim.
             if (creator == user && a.minBid > 0) {
-                temp[n++] = AuctionPosition({
-                    instance: instance,
-                    name: "",
-                    tokenId: uint256(tokenId),
-                    amount: a.minBid,
-                    isCreatorDeposit: true,
-                    endTime: uint256(a.endTime),
-                    settleable: ended && hasBids,
-                    reclaimable: ended && !hasBids
-                });
+                temp[n++] =
+                    _auctionPosition(instance, tokenId, a.minBid, true, a.endTime, ended && hasBids, ended && !hasBids);
             }
         }
 
@@ -748,6 +731,29 @@ contract QueryAggregator is SafeOwnableUUPS {
         for (uint256 j = 0; j < n; j++) {
             positions[j] = temp[j];
         }
+    }
+
+    /// @dev Builds one `erc721AuctionPositions` entry out of line, so the loop body does not carry the
+    ///      struct's eight fields live on the stack alongside the loop's own locals.
+    function _auctionPosition(
+        address instance,
+        uint256 tokenId,
+        uint256 amount,
+        bool isCreatorDeposit,
+        uint256 endTime,
+        bool settleable,
+        bool reclaimable
+    ) private pure returns (AuctionPosition memory) {
+        return AuctionPosition({
+            instance: instance,
+            name: "",
+            tokenId: tokenId,
+            amount: amount,
+            isCreatorDeposit: isCreatorDeposit,
+            endTime: endTime,
+            settleable: settleable,
+            reclaimable: reclaimable
+        });
     }
 
     // ============ Guarded External Readers ============

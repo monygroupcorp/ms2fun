@@ -8,7 +8,9 @@
  * piece's minimum bid. When the target line is idle the queued piece auto-starts as the live auction.
  * The rest are the standard per-instance creator setters: claim vault fees, migrate the alignment
  * vault, sweep all fees, and toggle agent delegation. All go through the Phase-0 useTxAction +
- * TxButton idiom inside AdminSection / ActionRow.
+ * TxButton idiom inside AdminSection / ActionRow. Claim vault fees is disabled with a stated reason
+ * while the vault reports this instance has no shares or nothing to pay, rather than offering a
+ * transaction that reverts `NoShares`/`NoFeesToClaim`.
  *
  * One row is deliberately NOT a creator setter: **flush stranded tithe**. When a settlement's vault
  * cut cannot be delivered (a de-curated or reverting vault) the instance stashes it in
@@ -17,6 +19,7 @@
  * to it on this family, which left the only way to move stranded money a hand-written call.
  */
 import { useState } from 'react'
+import { useReadContracts } from 'wagmi'
 import { erc721AuctionInstanceAbi } from '../../../generated/contracts'
 import { AdminSection, ActionRow } from '../../ui/AdminSection'
 import { Disclosure } from '../../ui/Disclosure'
@@ -29,9 +32,13 @@ import { useCollectionChainId } from '../useCollectionChain'
 import {
   useReadErc721AuctionInstanceAgentDelegationEnabled,
   useReadErc721AuctionInstancePendingVaultCut,
+  useReadErc721AuctionInstanceVault,
 } from '../../../generated/contracts'
 import { formatPrice } from '../../../lib/format'
+import { benefactorPositionAbi } from '../../../lib/vaults/benefactorPositionAbi'
 import formStyles from './Erc721AdminPanel.module.css'
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as const
 
 export function Erc721AdminPanel({ instance }: { instance: `0x${string}` }) {
   const { isOwner } = useOwnerGate(instance)
@@ -124,6 +131,29 @@ function QueuePieceRow({ instance }: { instance: `0x${string}` }) {
 
 function ClaimVaultFeesRow({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
+  const { data: vault } = useReadErc721AuctionInstanceVault({ address: instance, chainId })
+
+  // The vault's own `claimFees()` reverts `NoShares()` when this instance holds no shares there yet,
+  // and `NoFeesToClaim()` when its crystallized position has nothing to pay — both checked here so
+  // the button is never offered for a claim that is guaranteed to revert. `calculateClaimableAmount`
+  // is a floor: it reads the vault's last-collected snapshot, while the real claim first collects
+  // fresh AMM fees and may pay more. A zero reading can therefore occasionally under-report a claim
+  // that would in fact succeed — an acceptable trade against sending a transaction certain to fail.
+  const at = { address: vault ?? ZERO_ADDRESS, abi: benefactorPositionAbi, chainId } as const
+  const { data } = useReadContracts({
+    allowFailure: true,
+    contracts: [
+      { ...at, functionName: 'getBenefactorShares', args: [instance] },
+      { ...at, functionName: 'calculateClaimableAmount', args: [instance] },
+    ],
+    query: { enabled: vault !== undefined },
+  })
+  const shares = data?.[0]?.status === 'success' ? (data[0].result as bigint) : undefined
+  const claimable = data?.[1]?.status === 'success' ? (data[1].result as bigint) : undefined
+  const noShares = shares === 0n
+  const noFees = claimable === 0n
+  const blocked = noShares || noFees
+
   const tx = useTxAction()
   return (
     <ActionRow label="claim vault fees" hint="sweep accrued alignment-vault yield to the creator">
@@ -141,6 +171,14 @@ function ClaimVaultFeesRow({ instance }: { instance: `0x${string}` }) {
         className="btn btn-secondary"
         successLabel="fees claimed — tx confirmed."
         onReset={tx.reset}
+        disabled={blocked}
+        {...(blocked
+          ? {
+              disabledHint: noShares
+                ? 'this instance holds no shares in the vault yet'
+                : 'no fees to claim yet',
+            }
+          : {})}
         errorText="claim failed — try again"
         testId="erc721-claim-fees"
       />

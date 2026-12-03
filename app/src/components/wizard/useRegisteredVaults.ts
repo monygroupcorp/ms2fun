@@ -6,7 +6,7 @@
  * scanner (ADR-0010 Tier 1B), not a genesis scan.
  *
  * Each event-derived vault is then enriched via one multicall reading its on-chain taxonomy —
- * `vaultType()` (→ family/venue via `deriveVaultFlavor`) + `isLiquidityReady()` (O2 gating) +
+ * `vaultType()` (→ family/venue via `deriveVaultFlavor`) + `isLiquidityReady()` (readiness gating) +
  * `description()` — so the alignment step can group by family → venue and gate unready LP venues.
  */
 import { useQuery } from '@tanstack/react-query'
@@ -55,7 +55,7 @@ export interface RegisteredVault {
   family: VaultFamily
   /** Machine venue id — see `deriveVaultFlavor`. */
   venue: string
-  /** `isLiquidityReady()` — an LP vault is only safe to select once true (O2). Aave is always ready. */
+  /** `isLiquidityReady()` — an LP vault is only safe to select once true. Aave is always ready. */
   ready: boolean
   description: string
 }
@@ -73,7 +73,7 @@ export function useRegisteredVaults(): {
     staleTime: 60_000,
     queryFn: async (): Promise<RegisteredVault[]> => {
       if (!client) return []
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward(
         (fromBlock, toBlock) =>
           client.getContractEvents({
@@ -115,7 +115,7 @@ export function useRegisteredVaults(): {
         if (!typeR || typeR.status !== 'success' || typeof typeR.result !== 'string') return
         const vaultType = typeR.result
         const { family, venue } = deriveVaultFlavor(vaultType)
-        // Unreadable readiness ⇒ treat as not ready (fail closed for O2 gating).
+        // Unreadable readiness ⇒ treat as not ready (fail closed).
         const ready = readyR?.status === 'success' ? Boolean(readyR.result) : false
         const description =
           descR?.status === 'success' && typeof descR.result === 'string' ? descR.result : ''

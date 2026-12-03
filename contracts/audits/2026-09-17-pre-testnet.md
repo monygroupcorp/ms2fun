@@ -490,8 +490,8 @@ growing without bound.
 
 Held at Medium because the hook ships **off**: `alignmentHookFactory` defaults to `address(0)` and
 enabling it is a deliberate governed call (`LiquidityDeployerModule.sol:531`). But it is not dead
-code — `docs/phases/vault-flavors.md:203` lists Uni V4 as the default flavor with "Yes — perpetual.
-Every swap taxes `hookFeeBips` of the ETH leg → alignment vault, forever." The trap needs a governed
+code — `docs/design/vault-families.md` ("Per-venue economics") lists Uni V4 as the default flavor
+with "Yes — perpetual. Every swap taxes `hookFeeBips` of the ETH leg → alignment vault, forever." The trap needs a governed
 enable plus a governed migrate, and the owner intends neither consequence; the ETH is real user swap
 tax with no exit.
 

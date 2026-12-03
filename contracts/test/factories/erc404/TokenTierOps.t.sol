@@ -1156,7 +1156,7 @@ contract TokenTierOpsTest is Test {
     ///         `from == to` carry branch unreachable and leaves the ordinary tail reconciliation to run.
     ///         `_useDirectTransfersIfPossible()` takes no arguments and cannot observe `from`/`to`, so
     ///         exempting a self-send would require a different intervention point. Written up for
-    ///         holder-facing surfaces in `docs/phases/tier-denomination-visibility.md`. Changing the
+    ///         holder-facing surfaces in `docs/design/tier-denomination-visibility.md`. Changing the
     ///         behaviour means revisiting that decision first — do not "fix" it against this test.
     function test_selfTransferDissolvesABandNftAndCreditsTheEscrowBack() public {
         _seal();

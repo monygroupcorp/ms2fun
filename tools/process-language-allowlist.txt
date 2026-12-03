@@ -2,18 +2,3 @@
 # The list only shrinks: the check fails on an entry whose file is clean, so a cleanup removes
 # its entries in the same change. Do not add to it; fix the file instead.
 
-.github/workflows/alignment-census-ci.yml
-.github/workflows/contracts-ci.yml
-.gitignore
-data/alignment/index.json
-data/alignment/narrative.md
-docs/ALIGNMENT-CATALOG.md
-docs/MAINNET-DEPLOY-RUNBOOK.md
-docs/SEPOLIA-DEPLOY-RUNBOOK.md
-docs/phases/tier-denomination-visibility.md
-docs/phases/vault-flavors.md
-services/art/scripts/spend.ts
-services/art/wrangler.toml
-tools/contract-surface.json
-tools/provenance.json
-tools/resolve-slugs-scrape.mjs

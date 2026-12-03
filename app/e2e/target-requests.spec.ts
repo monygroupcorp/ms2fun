@@ -174,12 +174,6 @@ const adminWallet = createWalletClient({
   chain: forkChain,
   transport: http(ANVIL_RPC),
 })
-// anvil account #0 is unlocked → anvil signs its txs (the requester claiming the refund).
-const userWallet = createWalletClient({
-  account: TEST_ACCOUNT,
-  chain: forkChain,
-  transport: http(ANVIL_RPC),
-})
 
 test('target request: submit via the form, admin register+approve, target goes active + refunded @fork', async ({
   page,
@@ -198,9 +192,9 @@ test('target request: submit via the form, admin register+approve, target goes a
     functionName: 'nextRequestId',
   })) as bigint
   const escrowBefore = await publicClient.getBalance({ address: REQ })
-  // A spec that ran earlier on this fork (admin-panels approves a request from this same account)
-  // can leave an unclaimed credit behind; the refund assertions below measure from it.
-  const refundBefore = (await publicClient.readContract({
+  // A refund already owed to this wallet (an earlier run's approved request) is claimed along with
+  // this one, so every refund figure below is read relative to it.
+  const owedBefore = (await publicClient.readContract({
     address: REQ,
     abi: REQ_ABI,
     functionName: 'refunds',
@@ -260,7 +254,8 @@ test('target request: submit via the form, admin register+approve, target goes a
   expect(req.status).toBe(1) // Pending
   // escrow grew by exactly one deposit
   expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore + deposit)
-  // the requester sees it as pending in "my requests", from the refetch the submit triggers
+  // the requester sees it as pending in "my requests", from the refetch the submit triggers. No
+  // reload: it would restore the persisted, still-fresh list from before the submit.
   await expect(page.getByTestId(`my-request-${id}`)).toContainText('Pending', { timeout: 15_000 })
 
   // ── Admin — register the target (prefilled) + approve, as the ADMIN owner ────
@@ -340,26 +335,25 @@ test('target request: submit via the form, admin register+approve, target goes a
       functionName: 'refunds',
       args: [TEST_ACCOUNT],
     }),
-  ).toBe(refundBefore + deposit)
+  ).toBe(owedBefore + deposit)
   expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore + deposit)
 
-  // ── Requester claims the refund (withdrawRefund) ────────────────────────────
-  const wHash = await userWallet.writeContract({
-    address: REQ,
-    abi: REQ_ABI,
-    functionName: 'withdrawRefund',
-    chain: forkChain,
-    account: TEST_ACCOUNT,
-  })
-  await publicClient.waitForTransactionReceipt({ hash: wHash })
-  expect(
-    await publicClient.readContract({
-      address: REQ,
-      abi: REQ_ABI,
-      functionName: 'refunds',
-      args: [TEST_ACCOUNT],
-    }),
-  ).toBe(0n)
-  // escrow drained on claim — withdrawRefund pays out the whole credit, the earlier one included
-  expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore - refundBefore)
+  // ── Requester claims the refund (withdrawRefund) through the page's own button ───────────────
+  await page.reload()
+  await connectWallet(page)
+  await page.getByRole('button', { name: 'claim refund' }).click()
+  await expect
+    .poll(
+      async () =>
+        publicClient.readContract({
+          address: REQ,
+          abi: REQ_ABI,
+          functionName: 'refunds',
+          args: [TEST_ACCOUNT],
+        }) as Promise<bigint>,
+      { timeout: 20_000 },
+    )
+    .toBe(0n)
+  // escrow drained by everything that was owed, this request's deposit included
+  expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore - owedBefore)
 })

@@ -31,6 +31,7 @@ import {
   ANVIL_RPC,
   TEST_ACCOUNT,
 } from './fixtures/anvilWallet'
+import { alignmentRegistryV1Abi } from '../src/generated/contracts'
 
 const forkChain = {
   id: 1337,
@@ -125,25 +126,6 @@ const MASTER_ABI = [
 ] as const
 
 const REGISTRY_ABI = [
-  {
-    type: 'function',
-    name: 'getAlignmentTarget',
-    stateMutability: 'view',
-    inputs: [{ type: 'uint256' }],
-    outputs: [
-      {
-        type: 'tuple',
-        components: [
-          { name: 'id', type: 'uint256' },
-          { name: 'title', type: 'string' },
-          { name: 'description', type: 'string' },
-          { name: 'metadataURI', type: 'string' },
-          { name: 'approvedAt', type: 'uint256' },
-          { name: 'active', type: 'bool' },
-        ],
-      },
-    ],
-  },
   {
     type: 'event',
     name: 'AlignmentTargetRegistered',
@@ -304,7 +286,7 @@ test('admin console: one write per handed-over registry, all through the real UI
 
   const regLogs = await client.getLogs({
     address: ALIGNMENT_REGISTRY,
-    event: REGISTRY_ABI[1],
+    event: REGISTRY_ABI[0],
     fromBlock: DEPLOY_BLOCK,
     toBlock: 'latest',
   })
@@ -313,7 +295,7 @@ test('admin console: one write per handed-over registry, all through the real UI
   const targetId = registered[registered.length - 1]!.args.targetId!
   const target = (await client.readContract({
     address: ALIGNMENT_REGISTRY,
-    abi: REGISTRY_ABI,
+    abi: alignmentRegistryV1Abi,
     functionName: 'getAlignmentTarget',
     args: [targetId],
   })) as { title: string; active: boolean }
@@ -333,38 +315,25 @@ test('admin console: one write per handed-over registry, all through the real UI
   await expect(requestsSection.getByTestId(`request-${reqId}-register-success`)).toBeVisible({
     timeout: 20_000,
   })
-
-  // register target just produced a new target id (distinct from step 2's) — approveRequest binds
-  // to it explicitly, so the admin names it in the row's own target-id input before "approve" enables.
-  const requestRegLogs = await client.getLogs({
-    address: ALIGNMENT_REGISTRY,
-    event: REGISTRY_ABI[1],
-    fromBlock: DEPLOY_BLOCK,
-    toBlock: 'latest',
-  })
-  const requestTarget = requestRegLogs.filter((l) => l.args.title === 'E2E Admin-Console Target')
-  expect(requestTarget.length).toBeGreaterThan(0)
-  const requestTargetId = requestTarget[requestTarget.length - 1]!.args.targetId!
-
+  // Approve names the target id register produced (two txs, D7): the operator reads it off the
+  // registration and types it in, so the spec takes it from the event.
+  const requestTargetId = (
+    await client.getLogs({
+      address: ALIGNMENT_REGISTRY,
+      event: REGISTRY_ABI[0],
+      fromBlock: DEPLOY_BLOCK,
+      toBlock: 'latest',
+    })
+  )
+    .filter((l) => l.args.title === 'E2E Admin-Console Target')
+    .at(-1)!.args.targetId!
   await requestsSection.getByTestId(`request-${reqId}-target-id`).fill(requestTargetId.toString())
   await requestsSection.getByTestId(`request-${reqId}-approve`).click()
-  // Approving delists the request, so the pending-id refetch can unmount this row (and its own
-  // "approve-success" testid) before the UI observes it — poll the on-chain status instead.
-  await expect
-    .poll(
-      async () =>
-        (
-          (await client.readContract({
-            address: REQUEST_REGISTRY,
-            abi: REQ_ABI,
-            functionName: 'getRequest',
-            args: [reqId],
-          })) as { status: number }
-        ).status,
-      { timeout: 20_000 },
-    )
-    .toBe(2) // Approved
-
+  // Approving delists the request, so its row (and the success label with it) unmounts as soon as the
+  // pending read refetches — the row leaving is the UI's confirmation, the chain is the proof.
+  await expect(requestsSection.getByTestId(`request-${reqId}-readout`)).toHaveCount(0, {
+    timeout: 20_000,
+  })
   const req = (await client.readContract({
     address: REQUEST_REGISTRY,
     abi: REQ_ABI,
@@ -375,10 +344,9 @@ test('admin console: one write per handed-over registry, all through the real UI
   expect(req.deposit).toBe(0n)
 
   // ── 4 · ComponentRegistry — approve a component ─────────────────────────────────────────────
-  // Any nonzero address qualifies as a "component" for this registry's purposes. Use a fresh one
-  // per run: approveComponent reverts AlreadyApproved on an address a previous run approved, so a
-  // fixed one would fail every run after the first on the same fork.
-  const componentAddr = `0x${BigInt(Date.now()).toString(16).padStart(40, 'c')}` as Address
+  // The registry takes any nonzero address and refuses one it has already approved, so each run
+  // approves a fresh one and a rerun against the same fork still has something to approve.
+  const componentAddr = freshToken()
   await page.getByTestId('admin-component-address').fill(componentAddr)
   await page.getByTestId('admin-component-tag').fill('e2e_component')
   await page.getByTestId('admin-component-name').fill('E2E Component')
@@ -398,7 +366,7 @@ test('admin console: one write per handed-over registry, all through the real UI
     abi: FQM_ABI,
     functionName: 'dailyRate',
   })) as bigint
-  // Alternate between two rates so a rerun on the same fork still writes a change.
+  // Alternate between two rates so a rerun against the same fork still changes the value.
   const [rate, rateWei] =
     before === 2_000_000_000_000_000n
       ? ['0.003', 3_000_000_000_000_000n]

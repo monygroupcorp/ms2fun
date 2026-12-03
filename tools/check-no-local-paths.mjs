@@ -27,7 +27,9 @@
 //
 //   1. Nothing is tracked under projects/. That directory is where local build and run tooling
 //      keeps its own state. Such state belongs beside the tool, not beside the product, and it is
-//      not something this repository publishes.
+//      not something this repository publishes. The same holds for campaign material (content/,
+//      tools/posts/, tools/brand/): films, post copy and brand renders are kept in a separate,
+//      private repository. This repository is the app.
 //
 //   2. No tracked text file contains an absolute path rooted in a user's home directory
 //      (/home/<user>, /Users/<user>, /root). Such a path names both a private filesystem layout
@@ -49,11 +51,18 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Paths under these prefixes are local tooling state and are never tracked here. Matched as a
-// prefix of the repo-relative path, so it is the TOP-LEVEL projects/ and not a directory of that
+// Paths under these prefixes are never tracked here, each with the reason a finding gives. Matched as
+// a prefix of the repo-relative path, so it is the TOP-LEVEL projects/ and not a directory of that
 // name at any depth — public/metadata/projects/ is collection metadata the app serves, and it is
 // tracked on purpose. The .gitignore rule is anchored `/projects/` to say the same thing there.
-const UNTRACKED_PREFIXES = ['projects/'];
+const LOCAL_STATE = 'local tooling state, which this repository does not publish';
+const CAMPAIGN = 'campaign material, which lives in its own private repository';
+const UNTRACKED_PREFIXES = [
+  ['projects/', LOCAL_STATE],
+  ['content/', CAMPAIGN],
+  ['tools/posts/', CAMPAIGN],
+  ['tools/brand/', CAMPAIGN],
+];
 
 // An absolute path rooted in a user's home. Three things narrow it, and each earns its keep.
 //
@@ -78,8 +87,8 @@ const SELF = 'tools/check-no-local-paths.mjs';
 
 // Rule 1 for one path. Null when the path is fine.
 export function findUntrackedPrefix(file) {
-  const prefix = UNTRACKED_PREFIXES.find((p) => file.startsWith(p));
-  return prefix ? `tracked under ${prefix} — local tooling state, which this repository does not publish` : null;
+  const hit = UNTRACKED_PREFIXES.find(([p]) => file.startsWith(p));
+  return hit ? `tracked under ${hit[0]} — ${hit[1]}` : null;
 }
 
 // Rule 2 for one file's text, as { line, why }. Separated from the filesystem so the rule can be
@@ -153,6 +162,11 @@ const SELF_TEST_PATHS = [
   ['a source file that merely starts with the letters', 'projectsummary.md', false],
   ['a projects/ directory below the top level, which is product content', 'public/metadata/projects/common-rare.json', false],
   ['ordinary source', 'app/src/lib/merkle.ts', false],
+  ['a film render under content/', 'content/launch-content-pack/cuts/census.mp4', true],
+  ['a post queue', 'tools/posts/render.mjs', true],
+  ['a brand asset, as the closed campaign pull request carried it', 'tools/brand/assets/noesis-mainliner.mp4', true],
+  ['a content/ directory below the top level, which is product code', 'app/src/content/copy.ts', false],
+  ['a tool that merely starts with the letters', 'tools/postsync.mjs', false],
 ];
 
 // Exits 0 when every rule still means what its comment says it means.

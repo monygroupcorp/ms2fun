@@ -33,7 +33,7 @@ export function useBidHistory(
     retry: false,
     queryFn: async (): Promise<BidRecord[]> => {
       if (!client || tokenId === undefined || floor === undefined) return []
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward(
         (fromBlock, toBlock) =>
           client.getContractEvents({

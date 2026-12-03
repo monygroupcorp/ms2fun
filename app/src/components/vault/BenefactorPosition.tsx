@@ -16,6 +16,15 @@
  * address: contribution (what they put in), shares (their weight in the split), delegate (who may
  * claim on their behalf) and claimable.
  *
+ * `getBenefactorContribution` alone understates a wallet that contributed since the last
+ * conversion: on ZAMMAlignmentVault it answers `benefactorContribution`, which is only credited
+ * when a conversion settles the dragnet, while a fresh contribution sits in the separate
+ * `pendingContribution` mapping until then. UniAlignmentVault names its own equivalent
+ * `pendingETH`. Both are probed with `allowFailure` — each is a real function on the OTHER
+ * family's contract too, so the read fails cleanly on whichever family a given vault is not.
+ * Without this, a wallet that just sent ETH to a ZAMM vault reads as never having contributed at
+ * all until someone calls `convertAndAddLiquidity`.
+ *
  * `calculateClaimableAmount` is a FLOOR and is labelled as one. It reports only what has already
  * been crystallized into the fee accumulator, whereas `claimFees` runs `_collectAndAccumulateVault-
  * Fees()` first and therefore pays that figure PLUS whatever the position has earned since. Printing
@@ -98,6 +107,8 @@ export function BenefactorPosition({ vault, isEndowment }: BenefactorPositionPro
       { ...at, functionName: 'getBenefactorShares', args },
       { ...at, functionName: 'getBenefactorDelegate', args },
       { ...at, functionName: 'calculateClaimableAmount', args },
+      { ...at, functionName: 'pendingETH', args },
+      { ...at, functionName: 'pendingContribution', args },
     ],
     query: { enabled },
   })
@@ -117,13 +128,18 @@ export function BenefactorPosition({ vault, isEndowment }: BenefactorPositionPro
   const shares = read<bigint>(1)
   const delegate = read<`0x${string}`>(2)
   const claimable = read<bigint>(3)
+  // Only one of these ever succeeds for a given vault — the other is a foreign function on that
+  // family's contract and fails the read. `pending` is whichever one answered.
+  const pendingUni = read<bigint>(4)
+  const pendingZamm = read<bigint>(5)
+  const pending = pendingUni ?? pendingZamm ?? 0n
 
   if (isEndowment) return null
   if (!connected) return null
   // Every read failed: not one of the liquidity families, so there is no position to state.
   if (contribution === undefined && shares === undefined && claimable === undefined) return null
 
-  const hasPosition = (contribution ?? 0n) > 0n || (shares ?? 0n) > 0n
+  const hasPosition = (contribution ?? 0n) > 0n || (shares ?? 0n) > 0n || pending > 0n
   // `claimFees` reverts `NoShares` for an address with no shares, and that is the ONLY condition the
   // app can be sure about: a zero `calculateClaimableAmount` does not mean zero payout, because the
   // claim sweeps the position's fresh pool fees before it computes. Greying the button on the read
@@ -150,9 +166,17 @@ export function BenefactorPosition({ vault, isEndowment }: BenefactorPositionPro
         <div className={styles.row}>
           <dt className={styles.label}>you contributed</dt>
           <dd className={styles.value} data-testid="vault-position-contribution">
-            {eth(contribution)} ETH
+            {eth((contribution ?? 0n) + pending)} ETH
           </dd>
         </div>
+        {pending > 0n && (
+          <div className={styles.row}>
+            <dt className={styles.label}>of which, pending conversion</dt>
+            <dd className={styles.value} data-testid="vault-position-pending">
+              {eth(pending)} ETH — not yet shares or claimable
+            </dd>
+          </div>
+        )}
         <div className={styles.row}>
           <dt className={styles.label}>your shares</dt>
           <dd className={styles.value} data-testid="vault-position-shares">

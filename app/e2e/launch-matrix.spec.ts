@@ -110,6 +110,17 @@ function isGatingField(label: string, type: TypeKey): boolean {
   return type === 'erc404' && /allocation|gating scope/i.test(label)
 }
 
+/** ERC-404's resolver/overlay/tier module slots and its "Creator carve — declared max" field are
+ *  hidden behind the wizard's Advanced settings switch (only ERC-404 offers one). A case that drives
+ *  any of them needs that switch flipped on before Contract-step fields and Modules-step cards even
+ *  exist in the DOM. */
+function needsAdvanced(c: LaunchCase): boolean {
+  if (Object.keys(c.fields ?? {}).some((l) => /creator carve/i.test(l))) return true
+  return (['Metadata resolver', 'Artist overlay', 'Token Tiers'] as const).some(
+    (k) => c.modules?.[k],
+  )
+}
+
 /** Fill a labelled text/number input on the current step. */
 async function setField(page: Page, label: string, value: string): Promise<void> {
   const input = page.getByLabel(label, { exact: false }).first()
@@ -150,6 +161,7 @@ async function launch(page: Page, c: LaunchCase): Promise<string> {
     .getByRole('button', { name: new RegExp(`^${typeLabel}`) })
     .first()
     .click()
+  if (needsAdvanced(c)) await page.getByRole('switch', { name: /Advanced settings/i }).check()
   // `styleUri` and the free-mint group are rendered on later steps (Collection page / Gating), so
   // only the Contract-step slice of `fields` is applied here — the rest are applied on their step.
   for (const [label, value] of Object.entries(c.fields ?? {})) {
@@ -220,7 +232,13 @@ async function launch(page: Page, c: LaunchCase): Promise<string> {
     .getByRole('button', { name: new RegExp(c.align.community, 'i') })
     .first()
     .click()
+  // Scoped to the Level-2 vault section, not the whole page: a Level-1 community card's own
+  // description can coincidentally contain a venue word (e.g. the Aave-endowment artist targets'
+  // copy says "...supplies it to Aave..."), and an unscoped page-wide match picks whichever comes
+  // first in DOM — which is that Level-1 card, silently switching the chosen community instead of
+  // picking a venue.
   await page
+    .locator('[data-testid="alignment-venue-section"]')
     .getByRole('button', { name: new RegExp(c.align.venue, 'i') })
     .first()
     .click()
@@ -241,6 +259,13 @@ async function launch(page: Page, c: LaunchCase): Promise<string> {
   await expect(deploy).toBeEnabled({ timeout: 20_000 })
   await deploy.click()
 
+  // ERC-1155 holds the redirect for a post-create "add first edition" step (offered against the
+  // instance that was just deployed) — the wizard stays on `/launch` until that step is answered or
+  // skipped. Every other type redirects straight through.
+  if (c.type === 'erc1155') {
+    await page.getByRole('button', { name: 'Skip for now' }).click()
+  }
+
   const slug = name.toLowerCase()
   await expect(page).toHaveURL(new RegExp(`/1337/${slug}$`), { timeout: 90_000 })
   return slug
@@ -257,15 +282,15 @@ async function goToStep(page: Page, label: string): Promise<void> {
 /**
  * ERC-404 supply is NOT free of the launch preset: the instance mints `nftCount * unitPerNFT * 1e18`
  * coin units at create, and DN404 reverts `TotalSupplyOverflow()` once that passes `type(uint96).max`
- * (~7.92e28). With the deployed presets (unitPerNFT 1e9 / 1e6 / 1e3) the ceilings are:
- *   NICHE ≈ 79 NFTs · STANDARD ≈ 79,228 · HYPE ≈ 79,228,162.
+ * (~7.92e28). With the deployed presets (unitPerNFT 1e6 / 1e5 / 1e3) the ceilings are:
+ *   NICHE ≈ 79,228 NFTs · STANDARD ≈ 792,281 · HYPE ≈ 79,228,162.
  * Each case below stays inside its preset's ceiling. (See the preset-ceiling tests at the end of the
  * matrix for the over/at-ceiling boundary itself.)
  */
 const ERC404_BASE = {
   Symbol: 'LM',
   'NFT supply': '50',
-  'Token base URI': 'ipfs://lm/',
+  'Piece art': 'ipfs://lm/',
 }
 
 const CASES: LaunchCase[] = [
@@ -448,7 +473,8 @@ test('@fork launch a tiered ERC-404 deploys with a non-empty on-chain ladder', a
  * The preset supply ceiling, from both sides.
  *
  * `nftCount * unitPerNFT * 1e18` must stay under `type(uint96).max` or DN404 reverts
- * `TotalSupplyOverflow()` (0xe5cfe957) inside create — NICHE (unitPerNFT 1e9) admits at most 79 NFTs.
+ * `TotalSupplyOverflow()` (0xe5cfe957) inside create — NICHE (unitPerNFT 1e6, the presets having
+ * since been re-spaced a decade apart, see `lib/wizard/supplyCeiling.ts`) admits at most 79,228 NFTs.
  * The wizard used to accept any supply, price a gas estimate for it, and fail as "transaction failed
  * — try again"; it now reads the ceiling from the selected preset and blocks with a named line.
  *
@@ -463,7 +489,7 @@ test('@fork launch preset ceiling refuses an over-ceiling supply before any tx',
   const blockers = await launchBlockers(page, {
     id: 'lm404-niche-over-ceiling',
     type: 'erc404',
-    fields: { ...ERC404_BASE, 'NFT supply': '1000' },
+    fields: { ...ERC404_BASE, 'NFT supply': '79229' },
     modules: { 'Liquidity deployer': 'Uniswap V4' },
     align: { community: 'MS2|Milady', venue: 'Uniswap V4' },
   })
@@ -473,18 +499,18 @@ test('@fork launch preset ceiling refuses an over-ceiling supply before any tx',
     'wizard should refuse an over-ceiling supply instead of reverting on-chain',
   ).not.toBeNull()
   expect(blockers).toMatch(/NICHE/)
-  expect(blockers).toMatch(/79/)
-  expect(blockers).toMatch(/1,000/)
+  expect(blockers).toMatch(/79,228/)
+  expect(blockers).toMatch(/79,229/)
 })
 
-test('@fork launch preset ceiling admits a supply exactly AT the ceiling (79 @ NICHE)', async ({
+test('@fork launch preset ceiling admits a supply exactly AT the ceiling (79,228 @ NICHE)', async ({
   page,
 }) => {
   test.setTimeout(180_000)
   const slug = await launch(page, {
     id: 'lm404-niche-at-ceiling',
     type: 'erc404',
-    fields: { ...ERC404_BASE, 'NFT supply': '79' },
+    fields: { ...ERC404_BASE, 'NFT supply': '79228' },
     modules: { 'Liquidity deployer': 'Uniswap V4' },
     align: { community: 'MS2|Milady', venue: 'Uniswap V4' },
   })

@@ -152,7 +152,7 @@ export function secondaryEarnSentence(standard: LaunchStandard): string | null {
  *              creator must hear that rather than be left hoping.
  *  - `unknown` nothing was asked, or the answer did not come back. The ZAMM deployer is the plain
  *              case: it declares neither getter (the tithe is Uni-V4-only by decision, see
- *              `ZAMMLiquidityDeployerModule`'s header and `docs/phases/vault-flavors.md`), so the
+ *              `ZAMMLiquidityDeployerModule`'s header and `docs/design/vault-families.md`), so the
  *              call hits no function and reverts. An unreachable node reverts too, and the two are
  *              indistinguishable from here — which is exactly why this branch says nothing at all
  *              instead of guessing `untaxed`. Telling a Uniswap creator their pool is untaxed

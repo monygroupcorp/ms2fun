@@ -13,7 +13,7 @@
  * with no rewrite rule anywhere, which is why it is asserted rather than argued.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { navigate as hashNavigate } from 'wouter/use-hash-location'
 import { App } from '../../App'
 import { ShareLink } from './ShareLink'
@@ -34,6 +34,10 @@ function setUrl(url: string) {
 function stubClipboard(writeText: (text: string) => Promise<void>) {
   vi.stubGlobal('navigator', { ...globalThis.navigator, clipboard: { writeText } })
 }
+
+// `/learn` is a lazy route. Its chunk is loaded here, under the hook's own budget, so the first
+// `findByText` below waits on a render and not on a cold import that can outlast its 1 s on a loaded box.
+beforeAll(() => import('../../routes/LearnPage'))
 
 afterEach(() => {
   cleanup()

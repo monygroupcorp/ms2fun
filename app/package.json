@@ -31,6 +31,7 @@
     "chain:stop:sepolia": "bash scripts/dev-chain/stop-sepolia.sh",
     "chain:rehearse:mainnet": "tsx scripts/dev-chain/fork-rehearsal-mainnet.ts",
     "tithe:report": "tsx scripts/tithe-report.ts",
+    "walk:ledger": "tsx scripts/walk-ledger.ts",
     "ipfs:latency": "tsx scripts/ipfs-gateway-latency.ts",
     "publish:preflight": "tsx scripts/assert-publishable.ts",
     "rpc:check": "tsx scripts/check-rpcs.ts",
@@ -71,7 +72,6 @@
     "jsdom": "^29.1.1",
     "prettier": "^3.8.4",
     "stylelint": "^17.14.0",
-    "stylelint-config-standard": "^40.0.0",
     "stylelint-declaration-strict-value": "^1.11.1",
     "tsx": "^4.20.0",
     "typescript": "^6.0.3",
@@ -83,7 +83,7 @@
   "pnpm": {
     "overrides": {
       "esbuild": "^0.28.0",
-      "ws": "^8.21.0",
+      "ws": "^8.23.0",
       "zod": "^4.6.6"
     },
     "onlyBuiltDependencies": [
