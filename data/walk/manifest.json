@@ -918,6 +918,10 @@
     {
       "site": "app/src/lib/useEthUsd.ts:76",
       "why": "the abi is viem's own multicall3Abi, not a project artifact, so the scan has nothing to pair it against. It is a read and not a write — getCurrentBlockTimestamp is how the ETH/USD round's age is measured against the chain's own clock in the same batch that fetches the round — so there is no tester action behind it. A failed or stale read renders the ETH figure alone, which is the degraded state a walker sees rather than a step they perform."
+    },
+    {
+      "site": "app/src/components/collection/useClaimVaultFeesGate.ts:48",
+      "why": "the abi is the caller's \u2014 the ERC-1155 or the ERC-721 auction instance's \u2014 so the scan cannot pair it. It is a simulateContract read that greys the button when the claim would revert, not a write; the claimVaultFees writes it gates are the creator panels' own TxButtons, which the scan resolves."
     }
   ]
 }
