@@ -148,13 +148,26 @@ export function BondingSurface({ instance }: BondingSurfaceProps) {
   const phase = derivePhase(view, nowSec)
 
   if (phase === 'preopen') {
+    // `bondingOpenTime === 0n` is the unconfigured case (the creator has not scheduled an open
+    // time yet, same reading FreeMintPanel already gives it below) — formatting it as a date would
+    // render the unix epoch ("12/31/1969 …") with a countdown pinned at "now", which states a
+    // schedule that does not exist. Say plainly that none is set yet instead.
+    const isUnconfigured = view.bondingOpenTime === 0n
     const remaining = Number(view.bondingOpenTime - nowSec)
     return (
       <div className={styles.surface} data-testid="erc404-phase-preopen">
         <div className={styles.banner}>
-          <span className={styles.bannerLabel}>bonding opens at</span>
-          <span className={styles.bannerValue}>{formatOpenTime(view.bondingOpenTime)}</span>
-          <span className={styles.countdown}>in {formatCountdown(remaining)}</span>
+          {isUnconfigured ? (
+            <span className={styles.bannerValue} data-testid="erc404-preopen-unconfigured">
+              bonding has not been scheduled yet
+            </span>
+          ) : (
+            <>
+              <span className={styles.bannerLabel}>bonding opens at</span>
+              <span className={styles.bannerValue}>{formatOpenTime(view.bondingOpenTime)}</span>
+              <span className={styles.countdown}>in {formatCountdown(remaining)}</span>
+            </>
+          )}
         </div>
         {/*
           Mounted here so a visitor can see a free allocation exists and when it opens. It is NOT

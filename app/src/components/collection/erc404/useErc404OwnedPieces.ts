@@ -99,6 +99,14 @@ export function useErc404OwnedPieces(
     // ordinary piece as protected (or the reverse) for one frame.
     enabled: !!client && !!mirror && !!owner && idLimit !== undefined && floor !== undefined,
     staleTime: 15_000,
+    // The read cache persists to localStorage (ADR-0010) so a reload paints instantly from the
+    // last scan — but `dataUpdatedAt` persists with it, so a reload arriving inside `staleTime`
+    // of a just-bought piece restores a cache that is still "fresh" by the clock and skips the
+    // refetch that would have picked the new piece up, leaving it missing until enough wall time
+    // passes for the next reload to see it as stale. `refetchOnMount: 'always'` keeps the instant
+    // paint from the restored cache but always kicks a background re-scan on mount too, so a
+    // single load after a buy converges on the real on-chain ids instead of several.
+    refetchOnMount: 'always',
     // A failed walk is not retried here: react-query restarts the whole walk from its newest
     // window, and under a provider's rate limit that adds load where it is already refused.
     retry: false,
