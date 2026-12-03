@@ -14,6 +14,7 @@ GET /ipfs/<cid>/<file>            gateway-shaped: hosted bytes first, else cache
 GET /car/<cid>                    a hosted upload's CAR: whole for the images root, metadata only
                                   for the metadata root
 GET /hosting/<instance>           whether a launched collection has graduated or moved to IPFS
+POST /warm/<ipfs-path>            cache a new collection's first grid at every width (202, async)
     /upload/...                   sign-in, upload, bind (hosted uploads only)
 ```
 
@@ -352,9 +353,36 @@ this does not list is refused with 400 — deliberately, rather than being snapp
 because snapping would let any caller mint a new stored object per width it invents. That is an
 unbounded bill wearing the clothes of a convenience.
 
-Resizing happens at the edge when the zone has Image Resizing enabled. Where it is not, the original
-is returned and cached under the requested width's key, so the service is correct either way and
-merely less efficient.
+Resizing happens through the Images binding (`[images]` in `wrangler.toml`), applied to the original
+after it has arrived. Without the binding the original is cached under the requested width's key, so
+the service is correct either way and merely less efficient.
+
+It is deliberately NOT done with `cf.image` on the gateway fetch. Cloudflare's resizer caps the
+subrequest it makes at about 6.5 s whatever the worker's own timeout says, so a gateway that accepts a
+connection and never answers ended the whole walk instead of handing it to the next operator.
+
+## A gateway that accepts and never answers
+
+Every roster walk is hedged: when the gateway being asked has been silent for 2.5 s, the next one is
+asked as well and the first answer wins. At most two are ever in flight, because public gateways
+meter by client IP and asking all of them spends every budget to get one answer.
+
+Each operator's recent faults (a timeout, a refused connection, a 5xx or 429, or being outrun by the
+hedge) are remembered: in the isolate, and under `health/gateways` in the cache bucket, so a fresh
+isolate starts from what the last one learned. A faulting operator cools for 30 s, doubling per fault
+to 10 minutes, and is asked last rather than not at all.
+
+A path no operator could serve is answered at once with the same `502` for 60 s afterwards, marked
+`x-art-cache: negative`, rather than walking the roster again for every card and width that asks.
+
+## Warming a new collection
+
+`POST /warm/<base>` caches pieces 1 to 24 of a collection at every rung, so its first grid is served
+from the bucket. `<base>` is the per-token base without `ipfs://` and the trailing slash; piece `n`'s
+metadata is `<base>/<n>`, and warming stops at the first piece that does not resolve. Each image is
+fetched once and every rung cut from it. The app sends this when a create transaction confirms. It
+answers `202` at once and does the work in `waitUntil`; it is no more open than `/art/`, which already
+fetches any CID asked of it, and a base is not warmed twice within ten minutes by one isolate.
 
 ## Takedown
 

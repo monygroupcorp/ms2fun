@@ -34,6 +34,7 @@
  *   GET /ipfs/<cid>/<file>            gateway-shaped: hosted bytes first, else cache and roster
  *   GET /car/<cid>                    the CAR a hosted root arrived in, to move it to IPFS
  *   GET /hosting/<instance>           whether a launched collection has graduated or moved to IPFS
+ *   POST /warm/<ipfs-path>            cache a new collection's first grid at every width
  *   /upload/...                       sign-in, upload, bind — see `hosted/routes.ts`
  *
  * BOTH, because one without the other does not achieve the thing. A card cannot render art until it
@@ -48,7 +49,7 @@
  */
 
 import { sniffImage } from '../../../app/src/lib/art/hostingLimits'
-import { gatewayUrl, IPFS_GATEWAYS, type IpfsGateway } from '../../../app/src/lib/metadata/gateways'
+import { IPFS_GATEWAYS, type IpfsGateway } from '../../../app/src/lib/metadata/gateways'
 import type { RootIndex } from './hosted/car'
 import type { HostingEnv } from './hosted/config'
 import {
@@ -59,6 +60,16 @@ import {
   serveHostedFile,
 } from './hosted/routes'
 import { loadIndex, readHostedFile } from './hosted/store'
+import {
+  isFaultStatus,
+  isKnownMissing,
+  loadStanding,
+  NEGATIVE_TTL_MS,
+  rememberMissing,
+  saveStanding,
+  walkRoster,
+  type Attempt,
+} from './roster'
 
 export { HostingLedger } from './hosted/ledgerObject'
 
@@ -104,9 +115,6 @@ export interface Env extends HostingEnv {
 
 /** Mirrors `ART_WIDTHS` in app/src/lib/metadata/uri.ts. Kept in sync by the test in this package. */
 const DEFAULT_WIDTHS = [320, 640, 1024] as const
-
-/** How long a gateway gets before it is counted as silent and the next one is tried. */
-const GATEWAY_TIMEOUT_MS = 12_000
 
 /**
  * The largest object worth caching. Art above this is proxied but not stored: a grid card never
@@ -272,74 +280,99 @@ function served(body: BodyInit, contentType: string, cacheStatus: CacheStatus): 
 }
 
 /**
- * Ask the roster for the bytes, one gateway at a time, in order.
- *
- * ONE AT A TIME AND NOT IN PARALLEL, for the same reason the app does it that way: public gateways
- * meter by client IP, and asking all of them for the same object spends the budget of every one of
- * them to receive a single answer.
+ * Walk the roster with this request's standing loaded, and write the standing back if the walk
+ * changed it. Every roster walk in this file goes through here, so each one both uses and adds to
+ * what the service knows about its operators.
  */
-async function fetchFromRoster(
+async function walk<T>(
   path: string,
-  width: number,
-  gateways: readonly IpfsGateway[],
-): Promise<Response | null> {
-  for (const gateway of gateways) {
-    const url = gatewayUrl(gateway, path)
-    if (url === null) continue
-    try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
-        // Cloudflare resizes at the edge when the zone has Image Resizing enabled. Where it is not
-        // enabled the option is ignored and the original comes back, which is why the width is also
-        // part of the cache key rather than assumed to have been applied.
-        cf: { image: { width, fit: 'scale-down' } },
-      } as RequestInit)
-      if (res.ok && res.body !== null) return res
-    } catch {
-      // Timed out, refused, DNS — all the same thing here: try the next operator.
-    }
-  }
-  return null
+  env: Env,
+  ctx: ExecutionContext,
+  attempt: (url: string, signal: AbortSignal) => Promise<Attempt<T>>,
+): Promise<T | null> {
+  await loadStanding(env.ART_CACHE)
+  return walkRoster(path, rosterOf(env), attempt, () =>
+    ctx.waitUntil(saveStanding(env.ART_CACHE).catch(() => undefined)),
+  )
+}
+
+/** A non-answer from a gateway, classed as a fault or a miss, with its body released. */
+function refused<T>(res: Response): Attempt<T> {
+  void res.body?.cancel().catch(() => undefined)
+  return isFaultStatus(res.status) ? { kind: 'fault' } : { kind: 'miss' }
 }
 
 /**
- * Ask the roster for a metadata document, one gateway at a time, in the same order and for the same
- * reason as the art path.
+ * The answer when no operator could serve a path: 502, so the app cools this service the way it
+ * cools a gateway and falls back to asking the roster itself — the fallback is the point, not a
+ * last resort.
+ *
+ * The path is remembered for `NEGATIVE_TTL_MS`, and a request for it inside that window gets the
+ * same 502 at once, marked `x-art-cache: negative`, instead of walking a roster that has just said
+ * no. A grid asks for each card at several widths and from several viewers at once; without this,
+ * one CID nobody holds would cost a full roster walk per ask. Brief on purpose: a fresh upload can
+ * take a minute to reach the gateways, and it must not be refused for longer than that.
+ */
+function noGatewayAnswered(key: string, remembered: boolean): Response {
+  if (!remembered) rememberMissing(key)
+  return new Response('no gateway answered', {
+    status: 502,
+    headers: {
+      'x-art-cache': remembered ? 'negative' : 'miss',
+      'retry-after': String(Math.ceil(NEGATIVE_TTL_MS / 1000)),
+    },
+  })
+}
+
+/**
+ * Ask the roster for the bytes, hedged: see `roster.ts` for the order, the hedge and what is
+ * remembered.
+ *
+ * A plain fetch, with no `cf.image`. Cloudflare's resizer caps the subrequest it makes at about
+ * 6.5 s whatever the signal says (measured 2026-09-29: the same roster walk took 6.7 s with it and
+ * 28.9 s without), so with it the gateway timeout never governed and a gateway that accepts and
+ * never answers ended the walk instead of handing it to the next operator. The width is applied
+ * afterwards, to bytes already in hand — see `rungOf`.
+ */
+function fetchFromRoster(path: string, env: Env, ctx: ExecutionContext): Promise<Response | null> {
+  return walk(path, env, ctx, async (url, signal) => {
+    const res = await fetch(url, { signal })
+    if (res.ok && res.body !== null) return { kind: 'answer', value: res }
+    return refused(res)
+  })
+}
+
+/**
+ * Ask the roster for a metadata document, walked the same way as the art path.
  *
  * Returns the body as text rather than a stream: it has to be read to be checked, it is small by
  * definition, and having it in hand is what lets the same bytes go to the visitor and the bucket
  * without a tee.
  */
-async function fetchMetaFromRoster(
+function fetchMetaFromRoster(
   path: string,
-  gateways: readonly IpfsGateway[],
+  env: Env,
+  ctx: ExecutionContext,
 ): Promise<string | null> {
-  for (const gateway of gateways) {
-    const url = gatewayUrl(gateway, path)
-    if (url === null) continue
+  return walk(path, env, ctx, async (url, signal): Promise<Attempt<string>> => {
+    const res = await fetch(url, { signal })
+    if (!res.ok) return refused(res)
+    const length = Number.parseInt(res.headers.get('content-length') ?? '', 10)
+    if (Number.isInteger(length) && length > MAX_META_BYTES) return refused(res)
+    const body = await res.text()
+    // Re-checked after reading, because a gateway need not send content-length at all and this is
+    // the only bound that always holds.
+    if (body.length > MAX_META_BYTES) return { kind: 'miss' }
+    if (!looksLikeJson(res.headers.get('content-type') ?? '', body)) return { kind: 'miss' }
+    // Parsed and not merely sniffed: an answer this cannot parse is one the app could not use, and
+    // storing it would serve the same unusable bytes from our origin until it was evicted.
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS) })
-      if (!res.ok) continue
-      const length = Number.parseInt(res.headers.get('content-length') ?? '', 10)
-      if (Number.isInteger(length) && length > MAX_META_BYTES) continue
-      const body = await res.text()
-      // Re-checked after reading, because a gateway need not send content-length at all and this is
-      // the only bound that always holds.
-      if (body.length > MAX_META_BYTES) continue
-      if (!looksLikeJson(res.headers.get('content-type') ?? '', body)) continue
-      // Parsed and not merely sniffed: an answer this cannot parse is one the app could not use, and
-      // storing it would serve the same unusable bytes from our origin until it was evicted.
-      try {
-        JSON.parse(body)
-      } catch {
-        continue
-      }
-      return body
+      JSON.parse(body)
     } catch {
-      // Timed out, refused, DNS, a body that would not read — try the next operator.
+      return { kind: 'miss' }
     }
-  }
-  return null
+    return { kind: 'answer', value: body }
+  })
 }
 
 /** 410 for a denied CID, with every key this deployment could be holding for it dropped. */
@@ -371,8 +404,9 @@ function gone(env: Env, ctx: ExecutionContext, path: string, widths: readonly nu
  *
  * No width, no resize, no variants — one document, one key. Everything else is the art path's
  * reasoning applied to a different content type: the denylist first so a denied work costs nothing,
- * one gateway at a time so one answer does not spend every operator's budget, and 502 when the
- * roster is silent so the app cools this service and falls back to asking the roster itself.
+ * at most two gateways in flight so one answer does not spend every operator's budget, and 502
+ * when the roster is silent so the app cools this service and falls back to asking the roster
+ * itself.
  */
 async function serveMeta(
   path: string,
@@ -392,8 +426,10 @@ async function serveMeta(
   const hit = await env.ART_CACHE.get(key)
   if (hit !== null) return servedJson(await hit.text(), 'hit')
 
-  const body = await fetchMetaFromRoster(path, rosterOf(env))
-  if (body === null) return new Response('no gateway answered', { status: 502 })
+  const missing = `meta:${path}`
+  if (isKnownMissing(missing)) return noGatewayAnswered(missing, true)
+  const body = await fetchMetaFromRoster(path, env, ctx)
+  if (body === null) return noGatewayAnswered(missing, false)
 
   ctx.waitUntil(
     env.ART_CACHE.put(key, body, {
@@ -464,6 +500,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (request.method === 'OPTIONS') return preflight()
 
   const url = new URL(request.url)
+  if (url.pathname.startsWith('/warm/')) return handleWarm(request, url, env, ctx)
   if (url.pathname.startsWith('/upload/')) {
     return handleUpload(request, env, (cid) => denylistOf(env).has(cid), undefined, (images) =>
       ctx.waitUntil(warmHosted(env, images).catch(() => undefined)),
@@ -532,18 +569,29 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     return served(resized.bytes, resized.type, 'miss')
   }
 
-  const upstream = await fetchFromRoster(path, wanted, rosterOf(env))
-  if (upstream === null) {
-    // Every operator failed. 502 so the app cools this service the way it cools a gateway and
-    // falls back to asking the roster itself — the fallback is the point, not a last resort.
-    return new Response('no gateway answered', { status: 502 })
-  }
+  // Keyed by path and not by width: an object no gateway holds is missing at every rung.
+  const missing = `art:${path}`
+  if (isKnownMissing(missing)) return noGatewayAnswered(missing, true)
+  const upstream = await fetchFromRoster(path, env, ctx)
+  if (upstream === null) return noGatewayAnswered(missing, false)
 
   const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
   const length = Number.parseInt(upstream.headers.get('content-length') ?? '', 10)
 
   if (Number.isInteger(length) && length > MAX_CACHEABLE_BYTES) {
     return served(upstream.body!, type, 'miss')
+  }
+
+  if (env.IMAGES !== undefined) {
+    const bytes = new Uint8Array(await upstream.arrayBuffer())
+    if (bytes.byteLength > MAX_CACHEABLE_BYTES) return served(bytes, type, 'miss')
+    const rung = await rungOf(env, bytes, type, wanted)
+    ctx.waitUntil(
+      env.ART_CACHE.put(key, rung.bytes, { httpMetadata: { contentType: rung.type } }).catch(
+        () => undefined,
+      ),
+    )
+    return served(rung.bytes, rung.type, 'miss')
   }
 
   // Tee: one copy to the visitor now, one to the bucket after the response is on its way, so a
@@ -583,6 +631,25 @@ async function resize(
   }
 }
 
+/**
+ * An original from the roster at one width rung, or the original itself when it cannot be resized.
+ *
+ * The format is read from the bytes and not from the gateway's label: a GIF called
+ * `application/octet-stream` must still be left alone, and something that is not a raster image at
+ * all (an SVG, a video) is passed through rather than handed to a transformer that would refuse it.
+ */
+async function rungOf(
+  env: Env,
+  bytes: Uint8Array,
+  type: string,
+  width: number,
+): Promise<{ bytes: ArrayBuffer | Uint8Array; type: string }> {
+  const sniffed = sniffImage(bytes.subarray(0, 16))
+  if (sniffed === null) return { bytes, type }
+  const resized = await resize(env, bytes, SNIFFED_TYPES[sniffed], width)
+  return resized ?? { bytes, type: SNIFFED_TYPES[sniffed] }
+}
+
 /** How many of a new upload's images are resized ahead of the first visitor: one grid's worth. */
 const WARM_PIECES = 24
 
@@ -610,6 +677,156 @@ async function warmHosted(env: Env, images: RootIndex): Promise<void> {
       })
     }
   }
+}
+
+/** How many of a new collection's pieces are warmed when it is created: the first grid's worth. */
+const WARM_GRID = 24
+
+/** How many pieces are warmed at once. Each holds at most two gateways in flight. */
+const WARM_CONCURRENCY = 4
+
+/** How long a base, once warmed, is not warmed again by this isolate. */
+const WARM_REPEAT_MS = 10 * 60_000
+
+const warmedAt = new Map<string, number>()
+
+/**
+ * `POST /warm/<base>`: put a new collection's first grid into the cache at every rung, so the
+ * creator's first look at it — and the first stranger's — is served from the bucket rather than
+ * waiting on the roster card by card.
+ *
+ * `<base>` is the collection's per-token base with `ipfs://` and the trailing slash taken off, so
+ * piece `n`'s metadata is `<base>/<n>`, the same composition the contract uses. Pieces are read
+ * from 1 and warming stops at the first one that does not resolve, which for a small collection is
+ * the end of its supply.
+ *
+ * Answers 202 at once and does the work in `waitUntil`: the caller is a page that is about to
+ * navigate away, and nothing it could do with the result would change what it does next. That
+ * also means the work is bounded by `waitUntil`'s own limit, which is why the grid is small and
+ * warmed a few pieces at a time rather than one by one.
+ *
+ * NO MORE OPEN THAN `/art/` ALREADY IS. Anyone may ask for any CID there; this asks for at most one
+ * grid of them, applies the same denylist, the same caps and the same negative cache, and a base
+ * this isolate has just warmed is not warmed again.
+ */
+function handleWarm(request: Request, url: URL, env: Env, ctx: ExecutionContext): Response {
+  if (request.method !== 'POST') return new Response('method not allowed', { status: 405 })
+  const base = decodeURIComponent(url.pathname.slice('/warm/'.length)).replace(/\/+$/, '')
+  if (!isSafePath(base)) return new Response('bad request', { status: 400 })
+  if (denylistOf(env).has(cidOf(base))) return gone(env, ctx, base, widthsOf(env))
+
+  const now = Date.now()
+  if ((warmedAt.get(base) ?? 0) > now - WARM_REPEAT_MS) {
+    return new Response('already warmed', { status: 202 })
+  }
+  warmedAt.set(base, now)
+  if (warmedAt.size > 1_000) warmedAt.delete(warmedAt.keys().next().value!)
+
+  ctx.waitUntil(warmGrid(base, env, ctx).catch(() => undefined))
+  return new Response('warming', { status: 202 })
+}
+
+/** Warm pieces 1..WARM_GRID of a base, a few at a time, stopping at the first that does not exist. */
+async function warmGrid(base: string, env: Env, ctx: ExecutionContext): Promise<void> {
+  let next = 1
+  let ended = false
+  const worker = async () => {
+    while (!ended && next <= WARM_GRID) {
+      const piece = next++
+      if (!(await warmPiece(`${base}/${piece}`, env, ctx))) ended = true
+    }
+  }
+  await Promise.all(Array.from({ length: WARM_CONCURRENCY }, worker))
+}
+
+/**
+ * Warm one piece: its metadata, then its image at every rung not already cached. Returns false
+ * when the piece's metadata could not be read, which the grid takes as the end of the collection.
+ *
+ * The image is fetched ONCE and every rung is cut from those bytes, rather than asking the roster
+ * once per width.
+ */
+async function warmPiece(metaPath: string, env: Env, ctx: ExecutionContext): Promise<boolean> {
+  const document = await warmMeta(metaPath, env, ctx)
+  if (document === null) return false
+
+  let image: unknown
+  try {
+    image = (JSON.parse(document) as { image?: unknown }).image
+  } catch {
+    return true
+  }
+  const path = imagePathOf(image)
+  if (path === null || denylistOf(env).has(cidOf(path))) return true
+
+  const widths = widthsOf(env)
+  const cold: number[] = []
+  for (const width of widths) {
+    if ((await env.ART_CACHE.head(cacheKey(path, width))) === null) cold.push(width)
+  }
+  if (cold.length === 0) return true
+
+  const original = await warmOriginal(path, env, ctx)
+  if (original === null) return true
+  for (const width of cold) {
+    const rung = await rungOf(env, original.bytes, original.type, width)
+    await env.ART_CACHE.put(cacheKey(path, width), rung.bytes, {
+      httpMetadata: { contentType: rung.type },
+    })
+  }
+  return true
+}
+
+/** A piece's metadata document from hosted storage, the cache, or the roster — storing a miss. */
+async function warmMeta(path: string, env: Env, ctx: ExecutionContext): Promise<string | null> {
+  const hosted = await readHosted(env, cidOf(path), fileOf(path))
+  if (hosted !== null) return new TextDecoder().decode(hosted.bytes)
+  const hit = await env.ART_CACHE.get(metaKey(path))
+  if (hit !== null) return hit.text()
+  const missing = `meta:${path}`
+  if (isKnownMissing(missing)) return null
+  const body = await fetchMetaFromRoster(path, env, ctx)
+  if (body === null) {
+    rememberMissing(missing)
+    return null
+  }
+  await env.ART_CACHE.put(metaKey(path), body, {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+  })
+  return body
+}
+
+/** A piece's original image bytes from hosted storage or the roster, or null. */
+async function warmOriginal(
+  path: string,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<{ bytes: Uint8Array; type: string } | null> {
+  const hosted = await readHosted(env, cidOf(path), fileOf(path))
+  if (hosted !== null) return hosted.type.startsWith('image/') ? hosted : null
+  const missing = `art:${path}`
+  if (isKnownMissing(missing)) return null
+  const upstream = await fetchFromRoster(path, env, ctx)
+  if (upstream === null) {
+    rememberMissing(missing)
+    return null
+  }
+  const bytes = new Uint8Array(await upstream.arrayBuffer())
+  if (bytes.byteLength > MAX_CACHEABLE_BYTES) return null
+  return { bytes, type: upstream.headers.get('content-type') ?? 'application/octet-stream' }
+}
+
+/**
+ * The IPFS path a piece's `image` names, or null when it names none this service can address.
+ * Accepts `ipfs://` and gateway-shaped URLs, the two forms the wizard writes.
+ */
+function imagePathOf(image: unknown): string | null {
+  if (typeof image !== 'string') return null
+  const trimmed = image.trim()
+  const native = /^ipfs:\/\/(?:ipfs\/)?(.+)$/.exec(trimmed)
+  const shaped = /^https?:\/\/[^/?#\s]+\/ipfs\/([^?#\s]+)$/.exec(trimmed)
+  const path = (native?.[1] ?? shaped?.[1] ?? '').replace(/\/+$/, '')
+  return isSafePath(path) ? path : null
 }
 
 /**
@@ -644,8 +861,10 @@ async function serveIpfs(
     return served(hit.body, hit.httpMetadata?.contentType ?? 'application/octet-stream', 'hit')
   }
 
-  const answer = await fetchOriginalFromRoster(path, rosterOf(env))
-  if (answer === null) return new Response('no gateway answered', { status: 502 })
+  const missing = `ipfs:${path}`
+  if (isKnownMissing(missing)) return noGatewayAnswered(missing, true)
+  const answer = await fetchOriginalFromRoster(path, env, ctx)
+  if (answer === null) return noGatewayAnswered(missing, false)
 
   if (answer.kind === 'json') {
     ctx.waitUntil(
@@ -672,38 +891,34 @@ const SNIFFED_TYPES = {
 
 /**
  * An original from the roster, classified by its bytes: a raster image, a JSON document, or
- * nothing. One gateway at a time, for the same reason as every other roster walk here.
+ * nothing. Walked the same way as every other roster walk here.
  */
-async function fetchOriginalFromRoster(
+type Original = { kind: 'image'; type: string; bytes: ArrayBuffer } | { kind: 'json'; text: string }
+
+function fetchOriginalFromRoster(
   path: string,
-  gateways: readonly IpfsGateway[],
-): Promise<
-  { kind: 'image'; type: string; bytes: ArrayBuffer } | { kind: 'json'; text: string } | null
-> {
-  for (const gateway of gateways) {
-    const url = gatewayUrl(gateway, path)
-    if (url === null) continue
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS) })
-      if (!res.ok) continue
-      const length = Number.parseInt(res.headers.get('content-length') ?? '', 10)
-      if (Number.isInteger(length) && length > MAX_CACHEABLE_BYTES) continue
-      const bytes = await res.arrayBuffer()
-      if (bytes.byteLength > MAX_CACHEABLE_BYTES) continue
-      const sniffed = sniffImage(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)))
-      if (sniffed !== null) return { kind: 'image', type: SNIFFED_TYPES[sniffed], bytes }
-      if (bytes.byteLength > MAX_META_BYTES) continue
-      const text = new TextDecoder().decode(bytes)
-      if (!looksLikeJson(res.headers.get('content-type') ?? '', text)) continue
-      try {
-        JSON.parse(text)
-      } catch {
-        continue
-      }
-      return { kind: 'json', text }
-    } catch {
-      // Timed out, refused, DNS, a body that would not read — try the next operator.
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Original | null> {
+  return walk(path, env, ctx, async (url, signal): Promise<Attempt<Original>> => {
+    const res = await fetch(url, { signal })
+    if (!res.ok) return refused(res)
+    const length = Number.parseInt(res.headers.get('content-length') ?? '', 10)
+    if (Number.isInteger(length) && length > MAX_CACHEABLE_BYTES) return refused(res)
+    const bytes = await res.arrayBuffer()
+    if (bytes.byteLength > MAX_CACHEABLE_BYTES) return { kind: 'miss' }
+    const sniffed = sniffImage(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)))
+    if (sniffed !== null) {
+      return { kind: 'answer', value: { kind: 'image', type: SNIFFED_TYPES[sniffed], bytes } }
     }
-  }
-  return null
+    if (bytes.byteLength > MAX_META_BYTES) return { kind: 'miss' }
+    const text = new TextDecoder().decode(bytes)
+    if (!looksLikeJson(res.headers.get('content-type') ?? '', text)) return { kind: 'miss' }
+    try {
+      JSON.parse(text)
+    } catch {
+      return { kind: 'miss' }
+    }
+    return { kind: 'answer', value: { kind: 'json', text } }
+  })
 }
