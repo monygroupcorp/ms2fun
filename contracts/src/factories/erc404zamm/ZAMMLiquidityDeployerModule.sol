@@ -57,7 +57,7 @@ interface IZAMM {
  *      (`test/factories/LpLockInvariant.t.sol`).
  *      The ZAMM-graduated pool is untaxed post-graduation: `feeOrHook` is wired as a plain LP fee with
  *      no alignment hook. The perpetual swap tithe to the vault exists only on the Uni V4 venue
- *      (seeding depth off Uniswap is itself the alignment service). See docs/phases/vault-flavors.md.
+ *      (seeding depth off Uniswap is itself the alignment service). See docs/design/vault-families.md.
  */
 contract ZAMMLiquidityDeployerModule is ILiquidityDeployerModule, Ownable {
     error ETHMismatch();

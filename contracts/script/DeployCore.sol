@@ -135,6 +135,14 @@ contract DeployCore is Script {
         // Vault pool params (used for UniAlignmentVault V4 pool key per target)
         uint24 zrouterFee;
         int24 zrouterTickSpacing;
+        // The Uni alignment vaults' own tier: each vault's default V4 pool key, and the fixed pool the
+        // vault swaps through when no quoted route applies, including the sale of collected token
+        // fees. The vault reads this pair at initialize and nothing can change it afterwards, so it
+        // must name a pool that holds liquidity. A tier with no liquidity cannot fill an exact-in sale,
+        // and every convert after the first reverts. 0 falls back to zrouterFee/zrouterTickSpacing,
+        // which stay the graduation tier for launched collections.
+        uint24 uniVaultFee;
+        int24 uniVaultTickSpacing;
         // ZAMM pool fee/hook selector — baked into each ZAMM vault's pool key at deploy so the
         // ETH/alignmentToken ZAMM pool is wired (matches the feeOrHook the vault swaps/LPs against).
         uint256 zammFeeOrHook;
@@ -224,6 +232,14 @@ contract DeployCore is Script {
     address public alignmentHookSwapRouter;
 
     // ───────────────────────────── Entry Point ──────────────────────────────
+
+    function _uniVaultFee(NetworkConfig memory cfg) internal pure returns (uint24) {
+        return cfg.uniVaultFee != 0 ? cfg.uniVaultFee : cfg.zrouterFee;
+    }
+
+    function _uniVaultTickSpacing(NetworkConfig memory cfg) internal pure returns (int24) {
+        return cfg.uniVaultTickSpacing != 0 ? cfg.uniVaultTickSpacing : cfg.zrouterTickSpacing;
+    }
 
     /// @notice Deploy all protocol contracts for the given network config.
     ///         Callable from forge scripts (with broadcast) or tests (without).
@@ -321,7 +337,7 @@ contract DeployCore is Script {
         // nothing, so there is no owner to gate it and no fee to raise.
         curationRegistry = new CurationRegistry();
 
-        // Alignment-target request intake (docs/phases/alignment-target-requests.md): standalone,
+        // Alignment-target request intake (docs/design/alignment-target-requests.md): standalone,
         // Ownable, escrows a refundable deposit while Pending. Owner is the deployer, handed to ADMIN
         // via the 2-step handover in deploy.ts. The parameters are owner-tunable.
         targetRequestRegistry = new AlignmentTargetRequestRegistry(
@@ -354,8 +370,8 @@ contract DeployCore is Script {
             cfg.weth,
             cfg.v4PoolManager,
             address(zrouter),
-            cfg.zrouterFee,
-            cfg.zrouterTickSpacing,
+            _uniVaultFee(cfg),
+            _uniVaultTickSpacing(cfg),
             address(treasury),
             IVaultPriceValidator(address(priceValidator)),
             alignmentRegistry,
@@ -440,14 +456,14 @@ contract DeployCore is Script {
                 // The V4 pool key makes the vault liquidity-ready (isLiquidityReady() true), so the
                 // wizard offers the Uni venue. The factory owns the vault, so the key routes through
                 // it. Native ETH is currency0 (address(0) sorts below any token), the alignment token
-                // is currency1, and fee/tickSpacing come from the network's V4 config.
+                // is currency1, and fee/tickSpacing are the network's Uni vault tier.
                 uniVaultFactory.setVaultPoolKey(
                     vault,
                     PoolKey({
                         currency0: Currency.wrap(address(0)),
                         currency1: Currency.wrap(t.token),
-                        fee: cfg.zrouterFee,
-                        tickSpacing: cfg.zrouterTickSpacing,
+                        fee: _uniVaultFee(cfg),
+                        tickSpacing: _uniVaultTickSpacing(cfg),
                         hooks: IHooks(address(0))
                     })
                 );

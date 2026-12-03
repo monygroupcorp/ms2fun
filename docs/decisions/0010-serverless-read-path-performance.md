@@ -1,13 +1,12 @@
 # ADR-0010 — Serverless read-path performance strategy
 
 **Status:** Accepted (2026-07-03)
-**Context owner:** Mony
 
 ## Hard requirement
 
 ms2.fun ships as a **serverless, client-only, statically-hosted** app: the build is pinned to IPFS and
 served from a `.gwei.domains` name. There is **no backend we run** — no API, no relayer, and **no
-self-hosted indexer**. Additional constraint from Mony: **resistant to keyed RPC endpoints and any
+self-hosted indexer**. Additional constraint: **resistant to keyed RPC endpoints and any
 centralization** in the read path. Everything the UI needs must come from plain reads against a chain
 that any public RPC (or the user's own wallet node) can serve.
 
@@ -69,7 +68,7 @@ sites split three ways:
    log. To go scan-free it must **store** messages on-chain (as EXEC404 already does with
    `getMessagesBatch`). That is **gas per post** in exchange for **instant, indexer-free reads**, and it
    makes the board a first-class on-chain object — consistent with a permanent, no-server record.
-   *This is a product decision, not just perf* — pending Mony's call on the gas tradeoff.
+   *This is a product decision, not just perf* — open on the gas tradeoff.
    **Payoff — newest-first is free:** with a stored array you page the tail (`getMessagesBatch(count−N,
    N)`, then `count−2N`…), so the feed is natively reverse-chronological with **no `getLogs`, no range
    caps, no genesis** — the exact streaming UX we want (see Tier 1B) falls out of the read itself.
@@ -115,7 +114,7 @@ reload. So: **reverse-stream the feeds, full-replay-but-cached the sets.**
 ### RPC provider — fully decentralized, no keys
 
 **Rejected:** keyed / referrer-restricted endpoints (Alchemy/Infura/dRPC keys), on centralization
-grounds (Mony).
+grounds.
 **Chosen:** `fallback([ ...public endpoints ])` with the **connected wallet's transport preferred** when
 available. Public endpoints (e.g. publicnode, llamarpc, ankr, drpc-public) are ranked and raced; the
 wallet's own node is the ideal path since it's the user's chosen RPC. No secrets ship in the IPFS bundle.

@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { forgetRoster } from './roster'
 import worker, { leadGateway, type Env } from './worker'
 
 const CID = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi'
@@ -36,6 +37,9 @@ function bucket(seed: Record<string, string> = {}) {
         text: async () => body,
       }
     },
+    async head(key: string) {
+      return objects.has(key) ? {} : null
+    },
     async put(key: string, _body: unknown, _opts?: unknown) {
       putKeys.push(key)
       objects.set(key, 'stored')
@@ -57,7 +61,36 @@ function env(over: Omit<Partial<Env>, 'ART_CACHE'> & { ART_CACHE?: unknown } = {
     ...(over.ART_GATEWAY_LEAD === undefined
       ? {}
       : { ART_GATEWAY_LEAD: over.ART_GATEWAY_LEAD }),
+    ...(over.IMAGES === undefined ? {} : { IMAGES: over.IMAGES }),
   }
+}
+
+/** An Images binding stand-in that records the widths it was asked for and answers a fixed WebP. */
+function images() {
+  const widths: number[] = []
+  const binding = {
+    input: () => ({
+      transform: (t: { width: number }) => {
+        widths.push(t.width)
+        return {
+          output: async () => ({
+            response: () => new Response('resized', { headers: { 'content-type': 'image/webp' } }),
+          }),
+        }
+      },
+    }),
+  }
+  return { widths, binding: binding as unknown as NonNullable<Env['IMAGES']> }
+}
+
+const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+const GIF_HEAD = [...'GIF89a'].map((c) => c.charCodeAt(0))
+
+function raster(head: number[], type = 'application/octet-stream'): Response {
+  return new Response(new Uint8Array([...head, 0, 0, 0, 0, 0, 0, 0, 0]), {
+    status: 200,
+    headers: { 'content-type': type },
+  })
 }
 
 /** Collects `waitUntil` work so a test can await the writes a response did not wait for. */
@@ -90,6 +123,7 @@ function art(headers: Record<string, string> = {}): Response {
 }
 
 beforeEach(() => {
+  forgetRoster()
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockReset()
   fetchMock.mockImplementation(async () => art())
@@ -117,7 +151,7 @@ describe('the request it answers', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('asks gateways ONE AT A TIME, stopping at the first that answers', async () => {
+  it('asks the next gateway when one refuses, stopping at the first that answers', async () => {
     fetchMock.mockReset()
     fetchMock
       .mockImplementationOnce(async () => new Response('no', { status: 504 }))
@@ -129,6 +163,36 @@ describe('the request it answers', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('asks the gateway without cf.image, so the worker timeout and not the resizer ceiling governs', async () => {
+    await worker.fetch(req(CID), env(), ctx())
+    expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty('cf')
+  })
+
+  it('resizes the original through the Images binding and stores the rung', async () => {
+    fetchMock.mockImplementation(async () => raster(PNG_HEAD))
+    const img = images()
+    const b = bucket()
+    const c = ctx()
+    const res = await worker.fetch(req(CID, 640), env({ ART_CACHE: b, IMAGES: img.binding }), c)
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/webp')
+    expect(await res.text()).toBe('resized')
+    expect(img.widths).toEqual([640])
+    await c.settle()
+    expect(b.putKeys).toEqual([`${CID}@w640`])
+  })
+
+  it('leaves a GIF whole however the gateway labelled it, since a resize keeps one frame', async () => {
+    fetchMock.mockImplementation(async () => raster(GIF_HEAD))
+    const img = images()
+    const res = await worker.fetch(req(CID), env({ IMAGES: img.binding }), ctx())
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/gif')
+    expect(img.widths).toEqual([])
+  })
+
   it('answers 502 when every operator fails, so the app cools it and falls back', async () => {
     fetchMock.mockReset()
     fetchMock.mockImplementation(async () => new Response('no', { status: 504 }))
@@ -136,6 +200,30 @@ describe('the request it answers', () => {
     const res = await worker.fetch(req(CID), env(), ctx())
 
     expect(res.status).toBe(502)
+  })
+
+  it('answers a CID no gateway could serve at once for a while, at every width', async () => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => new Response('no', { status: 404 }))
+    const first = await worker.fetch(req(CID, 320), env(), ctx())
+    expect(first.status).toBe(502)
+    const walked = fetchMock.mock.calls.length
+    expect(walked).toBeGreaterThan(0)
+
+    const again = await worker.fetch(req(CID, 640), env(), ctx())
+    expect(again.status).toBe(502)
+    expect(again.headers.get('x-art-cache')).toBe('negative')
+    expect(again.headers.get('access-control-allow-origin')).toBe('*')
+    expect(fetchMock.mock.calls.length).toBe(walked)
+  })
+
+  it('does not let a missing CID shadow a different one', async () => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementationOnce(async () => new Response('no', { status: 404 }))
+    fetchMock.mockImplementationOnce(async () => new Response('no', { status: 404 }))
+    fetchMock.mockImplementation(async () => art())
+    expect((await worker.fetch(req(CID), env(), ctx())).status).toBe(502)
+    expect((await worker.fetch(req(OTHER), env(), ctx())).status).toBe(200)
   })
 
   it('refuses an unrecognised width instead of snapping it to a rung', async () => {
@@ -372,6 +460,20 @@ describe('the metadata route', () => {
     expect((await worker.fetch(metaReq(CID), env(), ctx())).status).toBe(502)
   })
 
+  it('remembers a document no gateway could serve, apart from the art under the same path', async () => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => new Response('no', { status: 404 }))
+    await worker.fetch(metaReq(CID), env(), ctx())
+    const walked = fetchMock.mock.calls.length
+
+    const again = await worker.fetch(metaReq(CID), env(), ctx())
+    expect(again.headers.get('x-art-cache')).toBe('negative')
+    expect(fetchMock.mock.calls.length).toBe(walked)
+
+    fetchMock.mockImplementation(async () => art())
+    expect((await worker.fetch(req(CID), env(), ctx())).status).toBe(200)
+  })
+
   it('honours the denylist, and does not spend a request on a denied CID', async () => {
     const res = await worker.fetch(metaReq(CID), env({ ART_DENYLIST: CID }), ctx())
 
@@ -502,5 +604,92 @@ describe('every response is readable cross-origin', () => {
     const res = await worker.fetch(req(CID), env({ ART_DENYLIST: CID }), ctx())
     expect(res.status).toBe(410)
     expect(res.headers.get('access-control-allow-origin')).toBe('*')
+  })
+})
+
+describe('warming a new collection', () => {
+  /** A collection of `supply` pieces under `base`, each naming its image under OTHER. */
+  function collection(base: string, supply: number) {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async (url: string) => {
+      const piece = new RegExp(`/ipfs/${base}/(\\d+)$`).exec(url)
+      if (piece !== null) {
+        const n = Number(piece[1])
+        if (n > supply) return new Response('not found', { status: 404 })
+        return new Response(JSON.stringify({ image: `ipfs://${OTHER}/${n}.png` }), {
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      return art()
+    })
+  }
+  const warm = (base: string, method = 'POST') =>
+    new Request(`https://art.example/warm/${base}/`, { method })
+  const imageFetches = () =>
+    fetchMock.mock.calls.filter(([url]) => String(url).includes(`/ipfs/${OTHER}/`)).length
+
+  it('answers at once and caches every piece of the first grid at every shipped width', async () => {
+    const base = `${CID}/a`
+    collection(base, 3)
+    const b = bucket()
+    const c = ctx()
+    const res = await worker.fetch(warm(base), env({ ART_CACHE: b }), c)
+    expect(res.status).toBe(202)
+    await c.settle()
+
+    for (const n of [1, 2, 3]) {
+      expect(b.objects.has(`meta/${base}/${n}`)).toBe(true)
+      for (const w of [320, 640, 1024]) expect(b.objects.has(`${OTHER}/${n}.png@w${w}`)).toBe(true)
+    }
+    // Past the end of the supply nothing is stored, and each image was fetched once, not per width.
+    expect(b.objects.has(`meta/${base}/4`)).toBe(false)
+    expect(imageFetches()).toBe(3)
+  })
+
+  it('serves the warmed art as a hit, without asking any gateway', async () => {
+    const base = `${CID}/b`
+    collection(base, 1)
+    const b = bucket()
+    const c = ctx()
+    await worker.fetch(warm(base), env({ ART_CACHE: b }), c)
+    await c.settle()
+    fetchMock.mockClear()
+
+    const res = await worker.fetch(req(`${OTHER}/1.png`, 1024), env({ ART_CACHE: b }), ctx())
+    expect(res.headers.get('x-art-cache')).toBe('hit')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('does not fetch an image whose every rung is already cached', async () => {
+    const base = `${CID}/c`
+    collection(base, 1)
+    const b = bucket(
+      Object.fromEntries([320, 640, 1024].map((w) => [`${OTHER}/1.png@w${w}`, 'cached'])),
+    )
+    const c = ctx()
+    await worker.fetch(warm(base), env({ ART_CACHE: b }), c)
+    await c.settle()
+    expect(imageFetches()).toBe(0)
+  })
+
+  it('does not warm the same base twice in quick succession', async () => {
+    const base = `${CID}/d`
+    collection(base, 1)
+    const c = ctx()
+    await worker.fetch(warm(base), env(), c)
+    await c.settle()
+    fetchMock.mockClear()
+
+    const again = await worker.fetch(warm(base), env(), ctx())
+    expect(again.status).toBe(202)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses anything but a POST, a path that could climb out, and a denied CID', async () => {
+    expect((await worker.fetch(warm(`${CID}/e`, 'GET'), env(), ctx())).status).toBe(405)
+    expect((await worker.fetch(warm('not-a-cid'), env(), ctx())).status).toBe(400)
+    const denied = await worker.fetch(warm(`${CID}/f`), env({ ART_DENYLIST: CID }), ctx())
+    expect(denied.status).toBe(410)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

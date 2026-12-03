@@ -13,11 +13,35 @@
  * `claimYieldPurse`, which `VaultPanel` already offers. Pointing a claim button at an
  * endowment would be a button that cannot do anything but revert, so the panel this slice feeds
  * renders for the liquidity families only.
+ *
+ * `getBenefactorContribution` is NOT the whole story for a wallet that contributed since the last
+ * conversion. ZAMMAlignmentVault only credits `benefactorContribution` (what that read answers)
+ * when a conversion settles a benefactor's share of the dragnet; before that it sits in a separate
+ * per-benefactor mapping, `pendingContribution`. UniAlignmentVault names the equivalent mapping
+ * `pendingETH` instead and, unlike ZAMM, also credits its settled total (`benefactorTotalETH`,
+ * `getBenefactorContribution`'s backing) immediately — but the app cannot tell which family a vault
+ * is from the address alone, so both names are probed with `allowFailure`. Each is a real, unrelated
+ * function on the OTHER family's contract (ZAMM's own `pendingETH` takes no arguments at all), so
+ * only the matching one ever returns success; the other simply fails the read.
  */
 export const benefactorPositionAbi = [
   {
     type: 'function',
     name: 'getBenefactorContribution',
+    inputs: [{ name: 'benefactor', type: 'address' }],
+    outputs: [{ type: 'uint256' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'pendingETH',
+    inputs: [{ name: 'benefactor', type: 'address' }],
+    outputs: [{ type: 'uint256' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'pendingContribution',
     inputs: [{ name: 'benefactor', type: 'address' }],
     outputs: [{ type: 'uint256' }],
     stateMutability: 'view',

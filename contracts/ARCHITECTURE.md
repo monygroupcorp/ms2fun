@@ -7,7 +7,7 @@
 > graduation split) alongside a **Yield family** (`AlignmentEndowmentVault`, Aave endowment,
 > principal-deposit + tithe-out). Neither replaces the other. See
 > [ADR-0008](../docs/decisions/0008-two-vault-families.md) +
-> [ADR-0003](../docs/decisions/0003-aave-alignment-vault.md) + `docs/phases/vault-flavors.md`.
+> [ADR-0003](../docs/decisions/0003-aave-alignment-vault.md) + [vault families](../docs/design/vault-families.md).
 
 ---
 

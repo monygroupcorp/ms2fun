@@ -2,5 +2,3 @@
 # The list only shrinks: the check fails on an entry whose file is clean, so a cleanup removes
 # its entries in the same change. Do not add to it; fix the file instead.
 
-data/alignment/narrative.md
-docs/ALIGNMENT-CATALOG.md

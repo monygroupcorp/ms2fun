@@ -1,7 +1,7 @@
 # ADR-0008 — Two vault families (Yield + Liquidity), creator's choice
 
-**Status:** Design LOCKED 2026-07-01 (Mony). Implementation = the "Vault Flavors" task
-(`docs/phases/vault-flavors.md`), slotting before / into Phase 4 (testnet).
+**Status:** Accepted 2026-07-01. Mechanics, per-venue economics and verification are in the design
+note [vault-families.md](../design/vault-families.md).
 **Supersedes the retirement framing:** reverses the "retire the Uniswap-LP / alignment-vault model
 in favor of a simple Aave vault" direction. The LP vaults are **NOT** retired — they are a
 first-class vault family alongside the Aave endowment. See [ADR-0003](0003-aave-alignment-vault.md)
@@ -11,7 +11,7 @@ un-retire** DAO/governance — GrandCentral/Safe/Timelock voting stays retired; 
 Executives stays grandfathered on its live deployment.
 
 ## Context
-An earlier reconciliation (Phase 2, 2026-06-22/23) read "lean, onchain-only boutique launchpad" as
+An earlier reconciliation (2026-06-22/23) read "lean, onchain-only boutique launchpad" as
 "one vault: a simple Aave yield vault; retire the Uniswap-LP alignment vaults." That was wrong on the
 facts: **the code never removed the LP vaults.** All four vault families still live in
 `contracts/src/vaults/{aave,uni,zamm,cypher}`, all implement `IAlignmentVault`, all were re-audited
@@ -23,7 +23,7 @@ endowment** only parks WETH earning yield; it never builds a market. These are d
 the creator should choose deliberately. So the direction is **two vault families, creator's choice**,
 expressed in the wizard as a two-level decision: **family first, venue second.**
 
-## Decisions (locked D1–D4, from `docs/phases/vault-flavors.md`)
+## Decisions (D1–D4, as in the design note's [Decisions](../design/vault-families.md#decisions) section)
 
 - **D1 — Two families, creator's choice.** `Yield` = `AlignmentEndowmentVault` (Aave); `Liquidity` =
   the three LP vaults. All three LP venues are first-class — there is no single blessed LP default,
@@ -65,12 +65,12 @@ target**, recurring for every new target:
    (audit F5). **This MUST be non-zero before any mainnet LP.**
 3. **Gate visibility on wiring completeness.** A target only offers an LP *venue* in the wizard once
    that venue's pool key **and** price validator are set; otherwise the venue is hidden/disabled so a
-   creator cannot pick a vault whose graduation would fail (vault-flavors O2).
+   creator cannot pick a vault whose graduation would fail (`isLiquidityReady()`; see the design note).
 
 On the local mainnet-fork the deploy/seed scripts (`DeployCore` / `SeedAnvil`) perform steps 1–2 for
 **all three LP venues** (Uni, ZAMM, Cypher) so every family registers + type-checks + reports
 `isLiquidityReady()`. Real mainnet-shaped pool-key / validator values are verified on the archive fork
-before Phase 4.
+before mainnet.
 
 ### Cypher venue (Algebra Integral)
 `CypherLP` is a first-class LP venue backed by **Algebra Integral, which is live on Ethereum mainnet**
@@ -82,12 +82,12 @@ swapRouter `0x20C5893f69F635f55b0367C519F3f95e59c0b0Ab`, factory
 stated Cypher was not on mainnet; corrected 2026-07-01.)
 
 ## Decision log
-- **2026-07-01** — LOCKED: two vault families, creator's choice (D1–D4). Reverses the Phase-2
+- **2026-07-01** — Accepted: two vault families, creator's choice (D1–D4). Reverses the earlier
   "retire LP for Aave" framing — the code never removed the LP vaults; they were re-audited this
   cycle and Uni V4 is live on the fork. Records the `vaultType()` taxonomy (four strings, suffix/prefix
   discriminator) and the per-target LP wiring runbook (pool key + price validator, gated in the
-  wizard). DAO/governance stays retired; EXEC404 stays grandfathered. Implementation tracked in
-  `docs/phases/vault-flavors.md` (T1–T7).
+  wizard). DAO/governance stays retired; EXEC404 stays grandfathered. Mechanics and verification:
+  [vault-families.md](../design/vault-families.md).
 - **2026-09-23** — The **Cypher leg of the Liquidity family is withdrawn**, before the Sepolia
   testnet launch. Cypher goes out as an LP venue and as an alignment target — removed from the
   protocol, not toggled off — so the Liquidity family is `UniswapV4LP` / `ZAMMLP` and the

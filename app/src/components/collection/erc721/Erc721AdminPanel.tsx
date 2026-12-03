@@ -8,7 +8,9 @@
  * piece's minimum bid. When the target line is idle the queued piece auto-starts as the live auction.
  * The rest are the standard per-instance creator setters: claim vault fees, migrate the alignment
  * vault, sweep all fees, and toggle agent delegation. All go through the Phase-0 useTxAction +
- * TxButton idiom inside AdminSection / ActionRow.
+ * TxButton idiom inside AdminSection / ActionRow. Claim vault fees is disabled with a stated reason
+ * while the vault reports this instance has no shares or nothing to pay, rather than offering a
+ * transaction that reverts `NoShares`/`NoFeesToClaim`.
  *
  * One row is deliberately NOT a creator setter: **flush stranded tithe**. When a settlement's vault
  * cut cannot be delivered (a de-curated or reverting vault) the instance stashes it in

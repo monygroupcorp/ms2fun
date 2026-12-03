@@ -174,12 +174,12 @@ test.describe
     // ── B-4 · turn skip-NFT on (the reroll itself is walked by the portfolio spec) ────────────
     // Before staking: a stake moves coin out of the wallet and can take its last whole piece, and
     // the portfolio only renders for a holder of one.
-    // The portfolio lists the wallet's pieces from a log scan; reload until it has them.
+    // The portfolio lists the wallet's pieces from a log scan; one reload now shows the bought
+    // piece (useErc404OwnedPieces always refetches on mount rather than trusting a persisted
+    // cache that still looks fresh by its staleTime clock).
     const portfolio = page.getByTestId('erc404-portfolio')
-    await expect(async () => {
-      await reopen(page, slug)
-      await expect(portfolio).toBeVisible({ timeout: 5_000 })
-    }).toPass({ timeout: 60_000 })
+    await reopen(page, slug)
+    await expect(portfolio).toBeVisible({ timeout: 10_000 })
     await portfolio.getByTestId('erc404-reroll-disclosure').click()
     await sends(portfolio.getByTestId('erc404-setskipnft'))
 
@@ -355,38 +355,34 @@ test.describe.serial('walk H-1, B-10, B-3 · an ERC-404 with an artist overlay a
     await sends(button(page.getByTestId('erc404-swap'), 'buy').last())
 
     // ── B-3 · fold into both tier bands, unfold one, sell into the other's escrow release, claim it ──
-    // The panel lists the wallet's pieces from a log scan; reload until the bought pieces are in it.
+    // The panel lists the wallet's pieces from a log scan; one reload now shows the bought pieces
+    // (useErc404OwnedPieces always refetches on mount rather than trusting a persisted cache that
+    // still looks fresh by its staleTime clock).
     const tiers = page.getByTestId('erc404-tier-panel')
-    await expect(async () => {
-      await reopen(page, slug)
-      await tiers.getByRole('combobox', { name: 'target tier' }).selectOption({ index: 1 })
-      await expect(tiers.getByRole('combobox', { name: 'id to consume' })).toBeEnabled({
-        timeout: 5_000,
-      })
-    }).toPass({ timeout: 60_000 })
+    await reopen(page, slug)
+    await tiers.getByRole('combobox', { name: 'target tier' }).selectOption({ index: 1 })
+    await expect(tiers.getByRole('combobox', { name: 'id to consume' })).toBeEnabled({
+      timeout: 10_000,
+    })
     await tiers.getByRole('combobox', { name: 'id to consume' }).selectOption({ index: 1 })
     await sends(button(tiers, 'mint up'))
 
     // A second band, a different tier: mintUp moves the FRESHEST band to owned-array index 0 so a
     // later debit's LIFO tail burn reaches it last (TierPanel's own docstring) — displacing the first
     // band off that protected slot. With two bands outstanding, only the newest is protected.
-    await expect(async () => {
-      await reopen(page, slug)
-      await tiers.getByRole('combobox', { name: 'target tier' }).selectOption({ index: 2 })
-      await expect(tiers.getByRole('combobox', { name: 'id to consume' })).toBeEnabled({
-        timeout: 5_000,
-      })
-    }).toPass({ timeout: 60_000 })
+    await reopen(page, slug)
+    await tiers.getByRole('combobox', { name: 'target tier' }).selectOption({ index: 2 })
+    await expect(tiers.getByRole('combobox', { name: 'id to consume' })).toBeEnabled({
+      timeout: 10_000,
+    })
     await tiers.getByRole('combobox', { name: 'id to consume' }).selectOption({ index: 1 })
     await sends(button(tiers, 'mint up'))
 
     // Unfold one of the two bands the ordinary way (direct payout, C-… mintDown).
-    await expect(async () => {
-      await reopen(page, slug)
-      await expect(tiers.getByRole('combobox', { name: 'band NFT to unfold' })).toBeEnabled({
-        timeout: 5_000,
-      })
-    }).toPass({ timeout: 60_000 })
+    await reopen(page, slug)
+    await expect(tiers.getByRole('combobox', { name: 'band NFT to unfold' })).toBeEnabled({
+      timeout: 10_000,
+    })
     await tiers.getByRole('combobox', { name: 'band NFT to unfold' }).selectOption({ index: 1 })
     await sends(button(tiers, 'mint down'))
 
@@ -400,10 +396,8 @@ test.describe.serial('walk H-1, B-10, B-3 · an ERC-404 with an artist overlay a
     await sends(page.getByTestId('erc404-sell'))
 
     // ── claim what that burn released ──────────────────────────────────────────────────────────
-    await expect(async () => {
-      await reopen(page, slug)
-      await expect(tiers.getByTestId('tier-panel-claim')).toBeVisible({ timeout: 5_000 })
-    }).toPass({ timeout: 60_000 })
+    await reopen(page, slug)
+    await expect(tiers.getByTestId('tier-panel-claim')).toBeVisible({ timeout: 10_000 })
     await sends(tiers.getByTestId('tier-panel-claim'))
 
     // The sell above spent the whole balance, leaving no ordinary piece for B-10 below — buy a

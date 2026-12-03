@@ -5,7 +5,6 @@ block floor, feed early-stop, no whole-scan retries) shipped with this acceptanc
 for three transport causes the proposal had not found; see [What shipped](#what-shipped). Its
 fourth (a 429 as the failover signal) stays open, and its fifth (shared caching) is an option, not a
 decision.
-**Context owner:** Mony
 
 ## Why this exists
 

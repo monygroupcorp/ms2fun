@@ -20,6 +20,7 @@ import {
   metaServiceUrl,
   resolveMetaCandidates,
   snapArtWidth,
+  warmServiceUrl,
 } from './uri'
 
 /** Any well-formed CID; these assertions are about routing and never about what is behind one. */
@@ -108,6 +109,26 @@ describe('the art service contract', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it('asks the service to warm a new collection at the route the worker answers', () => {
+    expect(read('worker.ts')).toContain("url.pathname.startsWith('/warm/')")
+    vi.stubEnv('VITE_ART_SERVICE', 'https://art.example')
+    try {
+      expect(warmServiceUrl(`ipfs://${PROBE_CID}/`)).toBe(`https://art.example/warm/${PROBE_CID}`)
+      expect(warmServiceUrl(`ipfs://${PROBE_CID}/pieces/`)).toBe(
+        `https://art.example/warm/${PROBE_CID}/pieces`,
+      )
+      expect(warmServiceUrl(`https://host.example/ipfs/${PROBE_CID}/`)).toBe(
+        `https://art.example/warm/${PROBE_CID}`,
+      )
+      // A base the contract does not compose as `<base>/<id>` is not warmed at the wrong paths.
+      expect(warmServiceUrl(`ipfs://${PROBE_CID}/piece-`)).toBeNull()
+      expect(warmServiceUrl('https://example.com/tokens/')).toBeNull()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect(warmServiceUrl(`ipfs://${PROBE_CID}/`)).toBeNull()
   })
 
   it('falls back to the roster alone when no service is configured', () => {
