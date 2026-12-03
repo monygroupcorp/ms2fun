@@ -13,7 +13,15 @@ import { fileURLToPath } from 'node:url'
 import { createWalletClient, http, type Address, type Page } from 'viem'
 import { test, expect, connectWallet, ANVIL_RPC, TEST_ACCOUNT } from './fixtures/anvilWallet'
 import { goToStep, launchCollection } from './fixtures/launch'
-import { client, deployed, forkChain, seedVault, sends, testClient } from './fixtures/walk'
+import {
+  client,
+  deployed,
+  earnVaultFees,
+  forkChain,
+  seedVault,
+  sends,
+  testClient,
+} from './fixtures/walk'
 import { erc404BondingInstanceAbi, masterRegistryV1Abi } from '../src/generated/contracts'
 
 // anvil #0 owns ModuleUniV4Deployer (same deployer-owned set as the ERC-404 factory/treasury — see
@@ -63,6 +71,13 @@ async function setCreatorBond(page: Page, eth: string): Promise<void> {
   await sends(button(page, 'set bond'))
 }
 
+/** Put the page's clock where the chain's is, after an off-page step moved the chain on: the page
+ *  builds its swap deadlines from its own clock. */
+async function followChainClock(page: Page): Promise<void> {
+  const { timestamp } = await client.getBlock()
+  await page.clock.install({ time: Number(timestamp) * 1000 })
+}
+
 test.describe
   .serial('walk C-1, C-5 … C-7, C-11, C-13 … C-17, B-1 … B-6 · an ERC-404 collection', () => {
   let slug = ''
@@ -78,11 +93,14 @@ test.describe
     await setCreatorBond(page, '0.01')
 
     // ── C-1 · launch: Uniswap V4 graduation, staking module, five free mints ──────────────────
+    // Aligned to CULT, whose vaults can convert on the fork (the seed pins CULT's reference pool),
+    // so the graduation's vault cut can become shares and earn the fees the staking steps pay out.
     await page.goto('/launch')
     await connectWallet(page)
     slug = await launchCollection(page, {
       name: `walk-404-${Date.now()}`,
       type: 'ERC-404',
+      community: /^Milady Cult Coin/,
       venue: /^Uniswap V4 /,
       contract: async (p) => {
         await p.getByRole('textbox', { name: 'Symbol', exact: true }).fill('W404')
@@ -186,22 +204,21 @@ test.describe
     expect(await read('graduated')).toBe(true)
 
     // ── C-11 · sweep the vault's fees into the instance; B-5 · the stakers' share, then unstake ──
+    // The graduation delivered the vault cut on the instance's behalf; a keeper converts it into
+    // shares and the pool earns fees, off the page, so the sweep has real fees to stream to stakers.
+    await earnVaultFees(seedVault('UNIv4', 2))
+    await followChainClock(page)
     await reopen(page, slug)
     let creator = await openCreatorAdmin(page)
     await sends(creator.getByTestId('erc404-admin-claim-all-fees'))
+    // The sweep streams to stakers over time; let some of it accrue.
+    await testClient.increaseTime({ seconds: 3600 })
+    await testClient.mine({ blocks: 1 })
+    await followChainClock(page)
     await reopen(page, slug)
     const staking = page.getByTestId('erc404-staking-mount')
-    // claimAllFees's delta into the staking module's rewardRate comes from
-    // `IAlignmentVault.claimFees()` — the SAME benefactor-model pull `erc1155InstanceAbi.claimVaultFees`
-    // uses (see the comment on "claim all fees" in walk-creator.spec.ts). It pays the instance only
-    // once a keeper has converted the delivered cut into vault shares AND the position has earned real
-    // swap-fee growth since. An hour's warp here doesn't help — it's not a streaming clock, it's zero
-    // multiplied by anything — so this stays conditional until the walk can put real volume through a
-    // graduated pool's aligned vault.
-    if (await staking.getByRole('button', { name: 'claim rewards', exact: true }).isEnabled()) {
-      await sends(button(staking, 'claim rewards'))
-      await reopen(page, slug)
-    }
+    await sends(button(staking, 'claim rewards'))
+    await reopen(page, slug)
     await staking.getByRole('textbox', { name: 'unstake (tokens)' }).fill('100000')
     await sends(button(staking, 'unstake'))
 
@@ -210,24 +227,26 @@ test.describe
     creator = await openCreatorAdmin(page)
     await sends(creator.getByTestId('erc404-admin-reclaim-bond'))
 
-    // ── C-17 · sweep-surplus stays unwalked here, in words ──────────────────────────────────────
-    // `withdrawDust` sweeps balance above `reserve + stakingReserve` (`WithdrawDustRow`'s own
-    // mirrored guard). The dev comment on the contract names its one real source on this family: a
-    // vault pushing a fee delta while `totalStaked == 0` — the same `IAlignmentVault.claimFees()`
-    // pull `claimStakingRewards` above needs, just landing as unclaimable surplus instead of a
-    // stream when nobody is staked at the moment it lands. Nothing above moved real swap-fee money
-    // through this vault, so the row reads nothing to sweep.
+    // ── C-17 · sweep the surplus ───────────────────────────────────────────────────────────────
+    // Surplus is a vault fee delta that lands while nobody is staked: the stream has no one to pay,
+    // so it is the owner's to recover. Everyone has unstaked above; the pool earns again and the
+    // creator sweeps it in.
+    await earnVaultFees(seedVault('UNIv4', 2))
+    await followChainClock(page)
     await reopen(page, slug)
     creator = await openCreatorAdmin(page)
-    await expect(creator.getByTestId('erc404-admin-withdraw-dust')).toBeDisabled()
+    await sends(creator.getByTestId('erc404-admin-claim-all-fees'))
+    await reopen(page, slug)
+    creator = await openCreatorAdmin(page)
+    await sends(creator.getByTestId('erc404-admin-withdraw-dust'))
 
-    // ── C-14 · delegation; C-13 · migrate to MS2's ZAMM vault (same target, same family) ───────
+    // ── C-14 · delegation; C-13 · migrate to CULT's ZAMM vault (same target, same family) ──────
     await reopen(page, slug)
     creator = await openCreatorAdmin(page)
     await sends(creator.getByTestId('erc404-admin-delegation'))
     await reopen(page, slug)
     creator = await openCreatorAdmin(page)
-    const zamm = seedVault('ZAMM', 1)
+    const zamm = seedVault('ZAMM', 2)
     await creator.getByTestId('erc404-admin-migrate-vault-input').fill(zamm)
     await sends(creator.getByTestId('erc404-admin-migrate-vault'))
 

@@ -38,6 +38,7 @@ import { goToStep, launchErc1155 } from './fixtures/launch'
 import {
   client,
   deployed,
+  earnVaultFees,
   forkChain,
   freshAddress,
   seedVault,
@@ -248,17 +249,8 @@ test.describe.serial('walk B-21 … B-23 · a benefactor position, its claim and
       value: parseEther('0.002'),
     })
     expect((await client.waitForTransactionReceipt({ hash: pay })).status).toBe('success')
-    const convert = await testClient.sendUnsignedTransaction({
-      from: TEST_ACCOUNT,
-      to: zamm,
-      data: encodeFunctionData({
-        abi: parseAbi([
-          'function convertAndAddLiquidity(uint256 minTokenOut, uint256 minEth, uint256 minToken)',
-        ]),
-        args: [1n, 0n, 0n],
-      }),
-    })
-    expect((await client.waitForTransactionReceipt({ hash: convert })).status).toBe('success')
+    // A keeper converts the contribution into shares, and the pool earns fees the vault harvests.
+    await earnVaultFees(zamm, '0.05')
   })
   test.afterAll(async () => {
     if (snapshot !== '0x') await testClient.revert({ id: snapshot })
@@ -268,20 +260,14 @@ test.describe.serial('walk B-21 … B-23 · a benefactor position, its claim and
     await page.goto(`/vault/${zamm}`)
     await connectWallet(page)
 
-    // `lpVaultAbi.withdrawProtocolFees` and the LP leg of `communityPayoutAbi.withdrawTargetFees`
-    // stay unwalked here. Both pay out of `accumulatedProtocolFees`/`accumulatedTargetFees`, which
-    // only a real LP-fee collection (`_collectAndAccrueNow`/`_harvestAccruedFees`, run from
-    // `convertAndAddLiquidity` or a benefactor's own `claimFees`) can credit — and that in turn needs
-    // real swap-fee growth on the aligned pool since the position's last collection, not merely a
-    // contribution and a convert. This vault's position was opened fresh by the convert above, so
-    // there is nothing to collect yet: the protocol-cut section renders nothing at all (zero hides
-    // the whole section, not just the button — see `VaultDeliveries`), and the community-cut
-    // delivery is on the page but disabled with "no fees waiting". Putting real volume through a
-    // target's own aligned pool — one this walk does not seed or trade against — is what would move
-    // both: this is the "LP swap-fee accrual on a graduated pool" the walk-last-nine-writes goal
-    // names as the reason most of its nine were still unwalked.
-    await expect(page.getByTestId('vault-deliveries')).toHaveCount(0)
-    await expect(page.getByTestId('vault-payout-deliver')).toBeDisabled()
+    // B-19 · deliver the protocol's 1%, and B-16 · the community's 19%, of the fees the harvest
+    // booked: both permissionless, both to destinations the vault reads for itself.
+    await sends(page.getByTestId('vault-deliver-protocol'))
+    await page.reload()
+    await connectWallet(page)
+    await sends(page.getByTestId('vault-payout-deliver'))
+    await page.reload()
+    await connectWallet(page)
 
     const position = page.getByTestId('vault-benefactor-position')
     await sends(position.getByTestId('vault-position-claim'))

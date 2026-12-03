@@ -1072,10 +1072,12 @@ contract ZAMMAlignmentVaultTest is Test {
 
     /// @dev The exact accounting, with the LP leg taken out of the picture: reserves set below the
     ///      deposit baseline mean no fee growth and no fee LP to burn, so everything the harvest
-    ///      collects is the residue. The mock router is 1:1, so the ETH is the residue itself.
+    ///      collects is the residue. The vault sells it on ZAMM, whose mock swap is set 1:1 here, so
+    ///      the ETH is the residue itself.
     function test_harvest_withNoFeeGrowth_stillSellsTheResidual() public {
         uint256 residue = _convertLeavingTokenResidue();
         assertGt(residue, 0, "no token residual produced - setup wrong");
+        mockZamm.setEthPerToken(1e18);
 
         // A pool worth less than the deposit baseline: invFees == 0, feeLP == 0. Before the fix this
         // returned early and the residue survived every such harvest.
