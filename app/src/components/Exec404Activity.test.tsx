@@ -6,6 +6,7 @@
  */
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Exec404Activity } from './Exec404Activity'
 
 const reads = vi.hoisted(() => ({ total: undefined as unknown, batch: undefined as unknown }))
 
@@ -32,8 +33,9 @@ function batch(rows: [`0x${string}`, number, boolean, string][]) {
   ]
 }
 
+// Imported statically, not inside the test: a cold import of the component's graph inside the first
+// test spent its 5 s budget on a loaded box, and the render that landed late leaked into the next.
 async function mount() {
-  const { Exec404Activity } = await import('./Exec404Activity')
   return render(<Exec404Activity />)
 }
 
