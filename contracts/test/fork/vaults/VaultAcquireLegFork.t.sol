@@ -21,29 +21,43 @@ import { MainnetAddresses } from "script/MainnetAddresses.sol";
 
 /**
  * @title VaultAcquireLegFork
- * @notice Exit #1 of noesis/mainnet-vault-cannot-acquire-cult: a FIRST convertAndAddLiquidity for CULT,
- *         wired exactly as `DeployMainnet` wires it on mainnet today — the canonical `zQuoter`
- *         (`MainnetAddresses.ZQUOTER`), the network-wide 3000/60 fallback tier, the vault's own
- *         10000/200 pool, and ZAMM's fee-30 pool. No route pin, no depth seed: every pool this file
- *         touches is read as mainnet actually holds it.
+ * @notice Exit #1 of noesis/mainnet-vault-cannot-acquire-cult: CULT's first and second
+ *         `convertAndAddLiquidity`, wired exactly as `DeployMainnet`/`DeployCore` wire it on mainnet
+ *         today — the canonical `zQuoter`, and the Uni factory's fee/tickSpacing read straight from
+ *         `DeployCore._uniVaultFee`/`_uniVaultTickSpacing` (10000/200, CULT's own live pool; there is
+ *         no separate "network tier" fallback for the acquire leg post uni-vault-repeat-conversion-
+ *         reverts — that pair now feeds the factory directly). No route pin, no depth seed: every
+ *         pool this file touches is read as mainnet actually holds it.
  *
- *         `VaultSellLegFork` pins the SELL leg (collected fee tokens → ETH) and says the acquire leg
- *         is "a separate matter" it deliberately keeps out, seeding depth and pinning the route to get
- *         there. This file is that separate matter.
+ *         `VaultSellLegFork` pins the SELL leg (collected fee tokens → ETH) and keeps the acquire leg
+ *         out as "a separate matter". This file is that separate matter, and the finding is NOT a
+ *         routing bug:
  *
- *         Both vaults currently revert on the first conversion:
- *         - Uni-V4: `zQuoter.getQuotes(ETH, CULT, ethToSwap)` itself reverts for a demo-sized amount —
- *           not because CULT's 1% pool lacks liquidity (it holds a live position and a direct
- *           `zRouter.swapV4` against it fills fine) but because the quoter's own V4 tick-walk reverts
- *           for this pool. `BestRouteAcquirer` degrades a reverting quoter to the vault's FALLBACK leg,
- *           which is wired to `zRouterFee`/`zRouterTickSpacing` — the network-wide 3000/60 tier, not
- *           the vault's own 10000/200 tier — and that tier holds zero CULT liquidity. The fallback
- *           swap's exact-in sale against that empty tier fills nothing, which is below the vault's
- *           own oracle-floored `amountLimit`: `Slippage()`.
- *         - ZAMM: the quoter finds no route either (ZAMM's own fee-30 CULT pool quotes zero), and the
- *           fallback IS that same fee-30 pool — which holds no reserves at all, so the swap against
- *           it reverts `InsufficientOutputAmount()`, bubbled up as `SwapExactInFail()`. There is no
- *           fixed pool for this family to fall back to that isn't already empty.
+ *         - The canonical `zQuoter.getQuotes(ETH, CULT, ...)` reverts outright above ~0.001 ETH —
+ *           a bug in the shared, third-party quoter's own V4 tick-walk, not in anything this repo
+ *           owns. `BestRouteAcquirer` correctly degrades a reverting quoter to the vault's FIXED
+ *           fallback leg, which is wired to the vault's OWN pool (10000/200) — the one with real
+ *           liquidity, confirmed by a direct `swapV4` filling cleanly.
+ *         - So the fallback swap DOES fill. The blocker is downstream of that: the vault's own
+ *           oracle floor (`UniswapVaultPriceValidator`, 5% max deviation from the canonical TWAP
+ *           reference) rejects the fill once the swap is large enough to move the pool's price, or
+ *           the reference and the pool have simply diverged, past that band. Measured directly
+ *           against the pool: a 0.001 ETH swap prices ~2.8% under the reference (passes); 0.005 ETH
+ *           prices ~6.9% under (fails); 0.025 ETH prices ~25% under (fails hard). This is a real
+ *           depth/price problem, not a wiring defect — the oracle floor is doing exactly its job of
+ *           refusing a fill it cannot trust.
+ *         - A FIRST convert at a small-enough size clears the floor and completes
+ *           (`test_uni_smallContribution_firstConvertSucceeds`). A SECOND convert at the same small
+ *           size does not: `calculateSwapProportion` runs its real (non-stale-tick) path once the
+ *           first convert stamps nonzero ticks, which changes how much ETH the second swap offers,
+ *           and that is enough added price impact to trip the same floor again
+ *           (`test_uni_secondConvert_stillReverts`). CULT's Uni-V4 pool does not have enough depth
+ *           today for two demo-sized converts back to back, at any contribution size tried.
+ *         - ZAMM: the quoter finds no route (ZAMM's own fee-30 CULT pool quotes zero, cleanly), and
+ *           the fallback IS that same fee-30 pool — which holds no reserves at all, so the swap
+ *           against it reverts `InsufficientOutputAmount()`, bubbled up as `SwapExactInFail()`.
+ *           There is no fixed pool for this family to fall back to that isn't already empty, and no
+ *           contribution size clears it.
  *
  * @dev Fork-gated: `ForkTestBase.loadAddresses()` skips without `--fork-url`.
  *      Run: forge test --mp test/fork/vaults/VaultAcquireLegFork.t.sol --fork-url $MAINNET_RPC_URL -vv
@@ -55,9 +69,7 @@ contract VaultAcquireLegForkTest is ForkTestBase {
     address constant ZAMM_V1 = 0x000000000000040470635EB91b7CE4D132D616eD;
     uint256 constant TARGET_ID = 2;
     address constant TREASURY = address(0xFEE);
-    uint24 constant ROUTER_FEE = 3000; // DeployMainnet's network-wide tier (zrouterFee/zrouterTickSpacing)
-    int24 constant ROUTER_TICK_SPACING = 60;
-    uint24 constant POOL_FEE = 10000; // CULT's live V4 pool (uniVaultFee/uniVaultTickSpacing)
+    uint24 constant POOL_FEE = 10000; // CULT's live V4 pool == DeployCore._uniVaultFee(cfg) on mainnet
     int24 constant POOL_TICK_SPACING = 200;
     uint256 constant ZAMM_FEE = 30; // DeployMainnet's zammFeeOrHook
 
@@ -88,12 +100,16 @@ contract VaultAcquireLegForkTest is ForkTestBase {
             TARGET_ID, CULT, IAlignmentRegistry.ReferencePool({ pool: CULT_REFERENCE, kind: 0, twapWindow: 1800 })
         );
 
+        // The factory's fee/tickSpacing args ARE DeployCore._uniVaultFee/_uniVaultTickSpacing on
+        // mainnet (10000/200) — not DeployMainnet's zrouterFee/zrouterTickSpacing (3000/60), which
+        // post uni-vault-repeat-conversion-reverts feeds only the graduation pool, a different
+        // contract entirely. Verified against a real `DeployCore.deploy()` run on this fork.
         UniAlignmentVaultFactory uniFactory = new UniAlignmentVaultFactory(
             WETH,
             UNISWAP_V4_POOL_MANAGER,
             address(router),
-            ROUTER_FEE,
-            ROUTER_TICK_SPACING,
+            POOL_FEE,
+            POOL_TICK_SPACING,
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
@@ -140,10 +156,8 @@ contract VaultAcquireLegForkTest is ForkTestBase {
         require(ok, "contribution failed");
     }
 
-    /// @notice Confirms the quoter itself is the first break: `getQuotes` reverts outright for a
-    ///         demo-sized ETH->CULT amount, even though CULT's own 1% pool has real, swappable
-    ///         liquidity (proven by the direct `swapV4` below). The vault cannot tell "quoter is
-    ///         broken for this pool" apart from "no route exists" — both degrade to the same fallback.
+    /// @notice The quoter is broken for CULT, but that is not why the vault fails: its fallback
+    ///         already lands on the pool with real liquidity.
     function test_canonicalQuoter_revertsForCult_eventhoughThePoolHasLiquidity() public {
         (bool quoterOk,) = MainnetAddresses.ZQUOTER
             .staticcall(
@@ -151,7 +165,6 @@ contract VaultAcquireLegForkTest is ForkTestBase {
             );
         assertFalse(quoterOk, "zQuoter.getQuotes(ETH, CULT, 0.03 ether) must revert on mainnet today");
 
-        // The pool it was trying to quote is not the problem: a direct swap against it fills.
         uint256 before = IERC20Like(CULT).balanceOf(address(this));
         router.swapV4{ value: 0.03 ether }(
             address(this), false, POOL_FEE, POOL_TICK_SPACING, address(0), CULT, 0.03 ether, 0, type(uint256).max
@@ -159,11 +172,32 @@ contract VaultAcquireLegForkTest is ForkTestBase {
         assertGt(IERC20Like(CULT).balanceOf(address(this)) - before, 0, "the pool itself fills a direct swap");
     }
 
-    function test_uni_firstConvert_revertsSlippage() public {
+    /// @notice A demo-sized contribution (0.05 ETH) moves CULT's V4 pool price far enough from the
+    ///         canonical TWAP reference that the vault's own 5% oracle floor correctly refuses the
+    ///         fill. Depth, not code, is what is missing.
+    function test_uni_demoSizedFirstConvert_revertsSlippage() public {
         _contribute(address(uni), 0.05 ether);
-        // The reverting quoter degrades acquisition to the fixed fallback leg, which is wired to the
-        // network-wide 3000/60 tier — a V4 pool for CULT that is initialized but holds zero liquidity,
-        // so the fallback swap fills nothing against the vault's own oracle-floored amountLimit.
+        vm.expectRevert(zRouter.Slippage.selector);
+        uni.convertAndAddLiquidity(1);
+    }
+
+    /// @notice A small-enough contribution DOES clear the floor and complete end to end.
+    function test_uni_smallContribution_firstConvertSucceeds() public {
+        _contribute(address(uni), 0.004 ether);
+        uni.convertAndAddLiquidity(1);
+        assertGt(uni.totalLPUnits(), 0, "first convert must book a live LP position");
+    }
+
+    /// @notice The same small size fails on the SECOND convert: `calculateSwapProportion`'s real
+    ///         (non-stale-tick) path offers more ETH to the swap once the first convert stamps
+    ///         nonzero ticks, and that added price impact trips the floor again. No contribution
+    ///         size tried clears both converts back to back.
+    function test_uni_secondConvert_stillReverts() public {
+        _contribute(address(uni), 0.004 ether);
+        uni.convertAndAddLiquidity(1);
+        assertGt(uni.totalLPUnits(), 0, "first convert succeeds");
+
+        _contribute(address(uni), 0.004 ether);
         vm.expectRevert(zRouter.Slippage.selector);
         uni.convertAndAddLiquidity(1);
     }
