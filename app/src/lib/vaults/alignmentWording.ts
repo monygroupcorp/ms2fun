@@ -45,11 +45,11 @@ export function communityCutSentence(family: VaultFamily, community?: string): s
  * it.
  */
 export const ALIGNMENT_LAW_SENTENCE =
-  'Every collection is bound to a community and pays it 19%, at a ratio nobody can change.'
+  'Every collection is bound to a community and pays it 19%, a ratio hardcoded with no setter.'
 
 /** The same claim under the index page's section heading, where the list is already in view. */
 export const ALIGNMENT_LAW_SECTION_SENTENCE =
-  'The communities collections bind to, each paid 19% at a ratio nobody can change.'
+  'The communities collections bind to, each paid 19% at a ratio hardcoded with no setter.'
 
 /**
  * The law on ONE collection, where the payee is known and the family is not.
@@ -64,7 +64,7 @@ export const ALIGNMENT_LAW_SECTION_SENTENCE =
  */
 export function alignmentLawSentence(community?: string): string {
   const who = community?.trim() ? community.trim() : 'the community'
-  return `Bound to ${who}, which is paid 19% on-chain — at a ratio nobody can change.`
+  return `Bound to ${who}, which is paid 19% on-chain — a ratio hardcoded with no setter.`
 }
 
 /**

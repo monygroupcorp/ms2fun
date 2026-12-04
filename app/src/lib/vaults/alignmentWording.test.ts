@@ -106,8 +106,8 @@ describe('alignmentLawSentence', () => {
     expect(s).not.toMatch(/every mint/i)
   })
 
-  it('says the ratio is fixed, which is the half that is true on every family', () => {
-    expect(alignmentLawSentence('Nouns')).toMatch(/nobody can change/i)
+  it('says the ratio has no setter, which is the half that is true on every family', () => {
+    expect(alignmentLawSentence('Nouns')).toMatch(/no setter/i)
   })
 })
 

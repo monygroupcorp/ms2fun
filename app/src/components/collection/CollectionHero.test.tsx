@@ -106,9 +106,9 @@ describe('CollectionHero alignment line', () => {
     expect(line.textContent ?? '').not.toMatch(/fees?|yield|every mint/i)
   })
 
-  it("still says the split is not the creator's to change", () => {
+  it('still says the split has no setter', () => {
     const { getByTestId } = renderHero(card({ vaultName: 'Nouns' }))
-    expect(getByTestId('hero-alignment-law')).toHaveTextContent(/nobody can change|can’t change/i)
+    expect(getByTestId('hero-alignment-law')).toHaveTextContent(/no setter/i)
   })
 })
 
