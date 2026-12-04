@@ -110,6 +110,41 @@ describe('AuctionAction — settled', () => {
   })
 })
 
+describe('AuctionAction — endedWithBids (settle)', () => {
+  it('warns before settling a sale whose 19% vault cut would be held for retry, not delivered', () => {
+    render(
+      <AuctionAction
+        instance={INSTANCE}
+        // 5_200_000_000_000_000n (0.0052 ETH) * 19 / 100 = 988_000_000_000_000n, under the vault's
+        // 0.001 ETH intake floor.
+        auction={makeAuction({ highBid: 5_200_000_000_000_000n })}
+        config={config}
+        state="endedWithBids"
+        isOwner={false}
+        refetch={() => {}}
+      />,
+    )
+    const warning = screen.getByTestId('erc721-settle-vault-cut-warning').textContent ?? ''
+    expect(warning).toContain('0.001 ETH minimum')
+    expect(warning).toContain('held for retry')
+    expect(warning.toLowerCase()).toContain('retry fails until held cuts reach')
+  })
+
+  it('does not warn once the sale clears the floor', () => {
+    render(
+      <AuctionAction
+        instance={INSTANCE}
+        auction={makeAuction()} // highBid 0.1 ETH — vault cut 0.019 ETH, well above the floor
+        config={config}
+        state="endedWithBids"
+        isOwner={false}
+        refetch={() => {}}
+      />,
+    )
+    expect(screen.queryByTestId('erc721-settle-vault-cut-warning')).toBeNull()
+  })
+})
+
 describe('AuctionAction — endedNoBids (owner)', () => {
   it('states the 1% protocol cut before the action, and never implies an NFT', () => {
     render(

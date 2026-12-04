@@ -29,3 +29,19 @@ export function splitAmount(amount: bigint): RevenueSplit {
   const vault = (amount * VAULT_BPS) / BPS_DENOM
   return { protocol, vault, remainder: amount - protocol - vault }
 }
+
+/**
+ * The liquidity vault families' (`UniAlignmentVault`, `ZAMMAlignmentVault`) floor on a single
+ * `receiveContribution` call — mirrors `MIN_CONTRIBUTION` on each, both `0.001 ether`. A vault cut
+ * under this floor reverts the intake; the withdraw/settle it came from still succeeds by holding
+ * the cut for retry (`pendingVaultCut`), but the retry call itself has no such fallback and
+ * reverts the same way until enough held cuts clear the floor. The Aave endowment vault has no
+ * such floor.
+ */
+export const VAULT_MIN_CONTRIBUTION_WEI = 1_000_000_000_000_000n // 0.001 ETH
+
+/** True when `amount`'s 19% vault cut would be held for retry rather than delivered outright. */
+export function strandsVaultCut(amount: bigint): boolean {
+  const { vault } = splitAmount(amount)
+  return vault > 0n && vault < VAULT_MIN_CONTRIBUTION_WEI
+}

@@ -43,6 +43,7 @@ import { useClaimVaultFeesGate } from '../useClaimVaultFeesGate'
 import { collectionToDataUri } from '../../../lib/metadata'
 import { ArtPointerNotice } from '../ArtPointerNotice'
 import { formatPrice } from '../../../lib/format'
+import { splitAmount, strandsVaultCut } from '../../../lib/revenueSplit'
 import {
   buildAllowlistFromPaste,
   buildAllowlistFromUri,
@@ -91,7 +92,7 @@ export function CreatorAdminPanel({ instance }: CreatorAdminPanelProps) {
 
 // ── Withdraw ─────────────────────────────────────────────────────────────────
 
-function WithdrawRow({ instance }: { instance: `0x${string}` }) {
+export function WithdrawRow({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
   const { data: totalProceeds, refetch: refetchProceeds } = useReadErc1155InstanceTotalProceeds({
     address: instance,
@@ -144,6 +145,15 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
         }`
       : 'loading balance…'
 
+  // A withdraw this small rounds its 19% vault cut under the liquidity vaults' 0.001 ETH intake
+  // floor (MIN_CONTRIBUTION): the vault rejects the cut, `withdraw` holds it in `pendingVaultCut`
+  // for retry instead of blocking the creator's proceeds, and `retryVaultContribution` has no such
+  // fallback — it reverts the same way until enough held cuts add up to clear the floor.
+  const strandedCutWarning =
+    parsed !== undefined && strandsVaultCut(parsed)
+      ? `this withdraw's 19% vault cut (${formatPrice(splitAmount(parsed).vault)}) is under the vault's 0.001 ETH minimum — it will be held for retry, and retry fails until held cuts reach 0.001 ETH.`
+      : undefined
+
   return (
     <ActionRow label="withdraw proceeds" hint={hint}>
       {tx.state !== 'success' && (
@@ -155,6 +165,11 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
           unit="ETH"
           ariaLabel="withdraw amount in ETH"
         />
+      )}
+      {tx.state !== 'success' && strandedCutWarning !== undefined && (
+        <p className={styles.notice} data-testid="erc1155-withdraw-vault-cut-warning">
+          {strandedCutWarning}
+        </p>
       )}
       <TxButton
         state={tx.state}
