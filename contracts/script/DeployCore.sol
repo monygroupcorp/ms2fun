@@ -53,6 +53,9 @@ import { ZAMMLiquidityDeployerModule } from "../src/factories/erc404zamm/ZAMMLiq
 import { MockSafe } from "../test/mocks/MockSafe.sol";
 import { ICreateX, CREATEX } from "../src/shared/CreateXConstants.sol";
 
+/// @notice An alignment target with no known venue: the acquirer finds its pool through the quoter.
+function noKnownVenue() pure returns (RouteAcquirer.Venue memory none) { }
+
 /// @title DeployCore
 /// @notice Single source of truth for protocol deployment across all networks.
 ///         Extend this contract and inject a NetworkConfig to deploy to any network.
@@ -68,6 +71,10 @@ contract DeployCore is Script {
         bool deployUniVault;
         bool deployZAMMVault;
         address communityPayout; // endowment community destination; address(0) = pinned on the registry after deploy
+        // The native-ETH pool the acquirer buys this token through when no quoted route applies: one
+        // the quoter does not search (see `RouteAcquirer.Venue`). `noKnownVenue()` is none. Baked into
+        // the `RouteAcquirer`; changing it means deploying another and rotating.
+        RouteAcquirer.Venue knownVenue;
     }
 
     struct NetworkConfig {
@@ -104,17 +111,18 @@ contract DeployCore is Script {
         ChainConfig zrouterChain;
         address safe;
 
-        // On-chain best-route quoter (`zQuoter.getQuotes`) wired into every vault factory so deployed
-        // vaults acquire from the deepest venue instead of their fixed family pool. address(0) disables
-        // best-route (fixed-pool fallback only).
+        // On-chain best-route quoter (`zQuoter.getQuotes`), baked into the `RouteAcquirer` every vault
+        // acquires through, so vaults acquire from the deepest venue instead of their fixed family
+        // pool. address(0) disables best-route (fixed-pool fallback only).
         //
         // Every deployment wires a quoter; address(0) is a test shape. A network with a canonical
         // quoter points at it (`DeployMainnet.ZQUOTER`); a network with none brings its own
         // (`SepoliaRouteQuoter`, `AnvilFixedRouteQuoter`). Only the tests pinning the fallback leg
         // (`test/vaults/BestRouteFallbackPin.t.sol`) leave it 0.
         //
-        // No address is baked in here: the right quoter is a property of the network. It cannot be
-        // changed after deploy; see the `cfg.zQuoter == address(0)` check in `deploy()`. Operator input.
+        // No address is baked in here: the right quoter is a property of the network. Changing it
+        // after deploy means a new acquirer and a rotation; see the `cfg.zQuoter == address(0)` check
+        // in `deploy()`. Operator input.
         address zQuoter;
 
         // CREATE3 salts for UUPS proxies
@@ -250,9 +258,9 @@ contract DeployCore is Script {
         // weth==0 silently disables the smartTransferETH WETH fallback system-wide: queueManager.setWeth
         // is unconditional and every vault/factory below takes cfg.weth raw.
         require(cfg.weth != address(0), "DeployCore: cfg.weth unset (disables WETH fallback)");
-        // zQuoter==0 ships every vault factory with best-route acquisition disabled: every acquire
-        // takes the fixed cfg.zrouterFee / cfg.zrouterTickSpacing pool, so a target whose depth is on
-        // another tier is bought on the wrong one (the tier is a network-wide factory immutable).
+        // zQuoter==0 ships the acquirer with best-route acquisition disabled: every acquire takes the
+        // vault's fixed pool unless its token has a known venue, so a target whose depth is on another
+        // tier is bought on the wrong one.
         //
         // Every network this repo deploys supplies a quoter: mainnet the canonical one, Sepolia
         // `SepoliaRouteQuoter`, a local fork `AnvilFixedRouteQuoter`. No address is baked in here;
@@ -262,16 +270,15 @@ contract DeployCore is Script {
         // through here (`test/vaults/BestRouteFallbackPin.t.sol` pins that a vault with no quoter still
         // converts). On a real network, reaching this branch means the config is wrong.
         //
-        // It cannot be repaired after deploy. A factory takes `zQuoter` as a constructor immutable and
-        // threads it into each vault at deployVault time; the vault's `setZQuoter` is onlyOwner, that
-        // owner is the factory, and the factory exposes no passthrough. Fixing it means redeploying
-        // the factories.
+        // The quoter is an immutable of the `RouteAcquirer`. The repair is a new acquirer built with
+        // a quoter, rotated in by the factory owner: `setDefaultAcquirer` for vaults deployed after,
+        // `setVaultAcquirer` for each existing vault.
         if (cfg.zQuoter == address(0)) {
-            console.log("WARNING: cfg.zQuoter == address(0) -> best-route acquisition DISABLED on all vault");
-            console.log("         factories; every acquire uses the fixed zrouterFee/zrouterTickSpacing pool.");
+            console.log("WARNING: cfg.zQuoter == address(0) -> best-route acquisition DISABLED in the");
+            console.log("         RouteAcquirer; every acquire without a known venue uses the vault's fixed pool.");
             console.log("         Every network this repo deploys supplies a quoter, so on a real network this");
-            console.log("         is a mis-filled config -- and no setter fixes it afterwards: the factories");
-            console.log("         take it as a constructor immutable. Redeploy with cfg.zQuoter set.");
+            console.log("         is a mis-filled config. Repair: deploy a RouteAcquirer with the quoter and");
+            console.log("         rotate every vault to it (setDefaultAcquirer, setVaultAcquirer).");
         }
 
         // ── Phase 1: Protocol proxies (CREATE3) ─────────────────────────────
@@ -369,7 +376,7 @@ contract DeployCore is Script {
         );
 
         // One acquirer shared by both vault families; the factories wire it into every vault they deploy.
-        routeAcquirer = new RouteAcquirer(address(zrouter), cfg.zQuoter);
+        routeAcquirer = new RouteAcquirer(address(zrouter), cfg.zQuoter, _knownVenues(cfg));
 
         uniVaultFactory = new UniAlignmentVaultFactory(
             cfg.weth,
@@ -700,6 +707,22 @@ contract DeployCore is Script {
         }
     }
 
+    /// @dev The targets' known venues, one entry per target that names one.
+    function _knownVenues(NetworkConfig memory cfg) internal pure returns (RouteAcquirer.KnownVenue[] memory venues) {
+        uint256 n;
+        for (uint256 i; i < cfg.alignmentTargets.length; ++i) {
+            if (cfg.alignmentTargets[i].knownVenue.kind != RouteAcquirer.VenueKind.NONE) ++n;
+        }
+        venues = new RouteAcquirer.KnownVenue[](n);
+        n = 0;
+        for (uint256 i; i < cfg.alignmentTargets.length; ++i) {
+            AlignmentTargetConfig memory t = cfg.alignmentTargets[i];
+            if (t.knownVenue.kind != RouteAcquirer.VenueKind.NONE) {
+                venues[n++] = RouteAcquirer.KnownVenue({ token: t.token, venue: t.knownVenue });
+            }
+        }
+    }
+
     function _writeDeploymentJson(address deployer, NetworkConfig memory cfg) internal {
         // contracts sub-object
         string memory c = "contracts";
@@ -716,6 +739,7 @@ contract DeployCore is Script {
         vm.serializeAddress(c, "zRouter", address(zrouter));
         // address(0) where this network has no best-route quoter: the vaults use their fixed tier.
         vm.serializeAddress(c, "zQuoter", cfg.zQuoter);
+        vm.serializeAddress(c, "RouteAcquirer", address(routeAcquirer));
         vm.serializeAddress(c, "LaunchManager", address(launchManager));
         vm.serializeAddress(c, "CurveParamsComputer", address(curveParamsComputer));
         // The shared ERC-1155 collection implementation. Every collection is an EIP-1167 clone of

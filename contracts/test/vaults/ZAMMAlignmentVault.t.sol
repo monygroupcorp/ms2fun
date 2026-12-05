@@ -88,7 +88,9 @@ contract ZAMMAlignmentVaultTest is Test {
             IAlignmentRegistry(address(registry)),
             TARGET_ID
         );
-        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
+        vault.setAcquirer(
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
+        );
 
         vm.deal(alice, 100 ether);
         vm.deal(bob, 100 ether);

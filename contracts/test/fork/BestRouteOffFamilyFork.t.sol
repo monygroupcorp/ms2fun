@@ -111,7 +111,7 @@ contract BestRouteOffFamilyForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(priceValidator)),
             IAlignmentRegistry(address(registry)),
-            address(new RouteAcquirer(address(router), quoter))
+            address(new RouteAcquirer(address(router), quoter, new RouteAcquirer.KnownVenue[](0)))
         );
         vault = UniAlignmentVault(
             payable(factory.deployVault(salt, offFamilyToken, TARGET_ID, IVaultPriceValidator(address(0))))

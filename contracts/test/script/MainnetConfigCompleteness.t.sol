@@ -5,6 +5,7 @@ import { Test } from "forge-std/Test.sol";
 import { DeployCore } from "../../script/DeployCore.sol";
 import { DeployMainnet } from "../../script/DeployMainnet.s.sol";
 import { MainnetAddresses } from "../../script/MainnetAddresses.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 import { SepoliaSalts } from "../../script/SepoliaSalts.sol";
 
 /// @notice Reads `DeployMainnet`'s own config and asserts that every vault family the protocol ships
@@ -47,8 +48,8 @@ contract MainnetConfigCompletenessTest is Test {
 
     /// @dev `NetworkConfig.zQuoter`'s own doc: "EVERY DEPLOYMENT WIRES A QUOTER. address(0) IS A TEST
     ///      SHAPE, NOT A DEPLOYMENT OPTION." Unset ships multi-venue acquisition silently off, and
-    ///      `deploy()` only warns — the vault takes the quoter as a constructor immutable, so it is
-    ///      not repairable afterwards.
+    ///      `deploy()` only warns — the quoter is an immutable of the `RouteAcquirer`, so repairing it
+    ///      takes a new acquirer and a governed rotation of every vault.
     function test_bestRouteAcquisitionIsWired() public view {
         assertTrue(harness.config().zQuoter != address(0), "cfg.zQuoter unset disables best-route acquisition");
     }
@@ -174,6 +175,25 @@ contract MainnetConfigCompletenessTest is Test {
         for (uint256 i = 0; i < cfg.alignmentTargets.length; i++) {
             assertTrue(cfg.alignmentTargets[i].deployUniVault, "every roster entry opens the Uni venue");
             assertEq(cfg.alignmentTargets[i].communityPayout, address(0), "payout is pinned post-deploy, not here");
+        }
+    }
+
+    /// @dev ZAMM's market is the original ZAMM deployment's 1% pool keyed by its Coins ledger entry,
+    ///      which the quoter does not search, so the acquirer has to be told it. The rest of the roster
+    ///      trades where the quoter looks and carries no known venue.
+    function test_zammCarriesItsKnownVenue() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        RouteAcquirer.Venue memory v = cfg.alignmentTargets[4].knownVenue;
+        assertEq(uint256(v.kind), uint256(RouteAcquirer.VenueKind.ZAMM_V0), "ZAMM: the original ZAMM deployment");
+        assertEq(v.feeOrHook, 100, "ZAMM: the 1% pool");
+        assertEq(v.coin, MainnetAddresses.COINS, "ZAMM: keyed by the Coins ledger");
+        assertEq(v.coinId, uint256(uint160(cfg.alignmentTargets[4].token)), "ZAMM: under its own address as id");
+        for (uint256 i = 0; i < 4; i++) {
+            assertEq(
+                uint256(cfg.alignmentTargets[i].knownVenue.kind),
+                uint256(RouteAcquirer.VenueKind.NONE),
+                "only ZAMM carries a known venue"
+            );
         }
     }
 

@@ -161,19 +161,23 @@ interface IVenueQuoter {
 /// @notice ETH -> alignment-token acquisition for the alignment vaults, deployed once and shared by
 ///         both vault families. Picks the deepest single-hop pool and dispatches to the matching
 ///         TYPED zRouter leg (`swapV2/V3/V4/VZ`), with the tokens sent straight to the calling vault.
-/// @dev Stateless and ownerless: no storage, no admin, no `receive()`. It forwards exactly
-///      `msg.value` and holds nothing between calls; a router refund of ETH reverts the acquisition
-///      rather than resting here. To change behaviour, deploy a new one and rotate the vaults to it.
+/// @dev Ownerless and fixed at construction: no admin, no `receive()`, and the only storage is the
+///      known-venue table its constructor writes. It forwards exactly `msg.value` and holds nothing
+///      between calls; a router refund of ETH reverts the acquisition rather than resting here. To
+///      change behaviour, deploy a new one and rotate the vaults to it.
 ///
 ///      Route selection, in order:
 ///        1. `zQuoter.getQuotes` through a hand-decoded `staticcall`, the source word range-checked
 ///           before it becomes an `AMM`. A mapped best route executes; anything the reply cannot
-///           support (empty route, unmapped or unknown source, oversized fee) goes to step 3.
-///        2. Only when that aggregate call FAILS (reverts, or answers short of a full head): a sweep
+///           support (empty route, unmapped or unknown source, oversized fee) goes to step 2.
+///        2. The token's known venue, if this acquirer was built with one: a native-ETH pool the
+///           quoter does not search, on a V4 fee or tick spacing outside its tiers, or on ZAMM under a
+///           fee or a coin key it does not try, so neither the aggregate nor the sweep can find it.
+///        3. Only when the aggregate call FAILED (reverts, or answers short of a full head): a sweep
 ///           of the same fourteen single-hop candidates `getQuotes` walks, each in its own
 ///           `staticcall{gas: QUOTE_GAS}`, so one broken pool cannot take the others down with it.
-///           The deepest executes, if it reaches `minOut`; otherwise step 3.
-///        3. The calling vault's fixed fallback leg, with the parameters and deadlines it passes.
+///           The deepest executes, if it reaches `minOut`; otherwise step 4.
+///        4. The calling vault's fixed fallback leg, with the parameters and deadlines it passes.
 ///
 ///      TYPED dispatch only. A source with no typed leg is "no usable route"; nothing is ever routed
 ///      through the generic `snwap`/`snwapMulti` executor (arbitrary target + arbitrary calldata).
@@ -181,7 +185,37 @@ interface IVenueQuoter {
 ///      `minOut` is enforced as the router `amountLimit` on every leg, so a chosen route that cannot
 ///      meet it reverts; a best route is never silently re-routed to a different pool.
 contract RouteAcquirer is IRouteAcquirer {
+    /// @notice Where a known venue's pool lives.
+    /// @dev `ZAMM` and `ZAMM_V0` are the two ZAMM deployments zRouter's `swapVZ` reaches: the current
+    ///      one by a normal deadline, the original hookless one by the `type(uint256).max` sentinel.
+    enum VenueKind {
+        NONE,
+        UNI_V4,
+        ZAMM,
+        ZAMM_V0
+    }
+
+    /// @notice A native-ETH pool this acquirer buys a token through when no quoted route applies.
+    /// @dev `UNI_V4`: a hookless pool; `feeOrHook` is the LP fee and `tickSpacing` its spacing, and
+    ///      `coin`/`coinId` are zero. `ZAMM`/`ZAMM_V0`: `feeOrHook` is the pool's word, `tickSpacing`
+    ///      is zero, and `coin`/`coinId` are the pool's token1 key: zero for the token's own ERC-20,
+    ///      or the ERC-6909 contract and id a coin is pooled under.
+    struct Venue {
+        VenueKind kind;
+        uint256 feeOrHook;
+        int24 tickSpacing;
+        address coin;
+        uint256 coinId;
+    }
+
+    /// @notice A token and its venue.
+    struct KnownVenue {
+        address token;
+        Venue venue;
+    }
+
     error InvalidAddress();
+    error InvalidVenue();
 
     /// @notice zRouter whose typed legs execute every acquisition.
     address public immutable zRouter;
@@ -199,10 +233,33 @@ contract RouteAcquirer is IRouteAcquirer {
     ///      when the aggregate has failed.
     uint256 public constant QUOTE_GAS = 1_000_000;
 
-    constructor(address _zRouter, address _zQuoter) {
+    /// @notice token -> its known venue; `kind == NONE` means none.
+    mapping(address => Venue) public knownVenueOf;
+
+    /// @param knownVenues One venue per token. A V4 pool takes an LP fee in (0, 1_000_000] and a tick
+    ///        spacing in [1, 32767], the bounds `PoolManager.initialize` accepts. A ZAMM pool takes no
+    ///        tick spacing, and a coin id only alongside the contract that issues it.
+    constructor(address _zRouter, address _zQuoter, KnownVenue[] memory knownVenues) {
         if (_zRouter == address(0)) revert InvalidAddress();
         zRouter = _zRouter;
         zQuoter = _zQuoter;
+
+        for (uint256 i; i < knownVenues.length; ++i) {
+            KnownVenue memory k = knownVenues[i];
+            Venue memory v = k.venue;
+            if (k.token == address(0) || knownVenueOf[k.token].kind != VenueKind.NONE) revert InvalidVenue();
+            if (v.kind == VenueKind.UNI_V4) {
+                if (
+                    v.feeOrHook == 0 || v.feeOrHook > 1_000_000 || v.tickSpacing < 1 || v.tickSpacing > type(int16).max
+                        || v.coin != address(0) || v.coinId != 0
+                ) revert InvalidVenue();
+            } else if (v.kind == VenueKind.ZAMM || v.kind == VenueKind.ZAMM_V0) {
+                if (v.tickSpacing != 0 || (v.coin == address(0) && v.coinId != 0)) revert InvalidVenue();
+            } else {
+                revert InvalidVenue();
+            }
+            knownVenueOf[k.token] = v;
+        }
     }
 
     /// @inheritdoc IRouteAcquirer
@@ -250,7 +307,7 @@ contract RouteAcquirer is IRouteAcquirer {
         );
     }
 
-    /// @dev Steps 1 and 2. Returns `(false, 0)` to send the caller to its fixed fallback.
+    /// @dev Steps 1 to 3. Returns `(false, 0)` to send the caller to its fixed fallback.
     ///
     ///      The aggregate read is a `staticcall` with a hand decode, not `try`/`catch`: a Solidity
     ///      `try` does NOT catch a failure to decode the REPLY, which runs in this frame after the
@@ -263,26 +320,37 @@ contract RouteAcquirer is IRouteAcquirer {
         private
         returns (bool ok, uint256 amountReceived)
     {
-        if (zQuoter == address(0)) return (false, 0);
+        bool aggregateFailed;
+        if (zQuoter != address(0)) {
+            (bool called, bytes memory reply) = zQuoter.staticcall(
+                abi.encodeCall(IBestRouteQuoter.getQuotes, (false, address(0), tokenOut, ethAmount))
+            );
 
-        (bool called, bytes memory reply) =
-            zQuoter.staticcall(abi.encodeCall(IBestRouteQuoter.getQuotes, (false, address(0), tokenOut, ethAmount)));
+            // `(Quote best, Quote[] quotes)`: `Quote` is four static words, so `best` is inlined in
+            // the head and the fifth word is the offset to `quotes`. Requiring the whole head rejects
+            // a reply from an address with no code (empty returndata) and any other truncated answer.
+            // `quotes` is deliberately left undecoded — it is never read, and not decoding it is one
+            // less surface.
+            if (!called || reply.length < 0xa0) {
+                aggregateFailed = true;
+            } else {
+                (uint256 rawSource, uint256 feeBps,, uint256 amountOut) =
+                    abi.decode(reply, (uint256, uint256, uint256, uint256));
+                // `amountOut == 0` is "no viable route". An unknown member is skipped too: upstream
+                // ships new immutable versions rather than editing in place, so an unseen member is
+                // routine and must not revert an acquisition.
+                if (amountOut != 0 && rawSource <= uint256(type(IBestRouteQuoter.AMM).max)) {
+                    (ok, amountReceived) =
+                        _dispatch(IBestRouteQuoter.AMM(rawSource), feeBps, tokenOut, ethAmount, minOut);
+                    if (ok) return (ok, amountReceived);
+                }
+            }
+        }
 
-        // `(Quote best, Quote[] quotes)`: `Quote` is four static words, so `best` is inlined in the
-        // head and the fifth word is the offset to `quotes`. Requiring the whole head rejects a reply
-        // from an address with no code (empty returndata) and any other truncated answer. `quotes` is
-        // deliberately left undecoded — it is never read, and not decoding it is one less surface.
-        if (!called || reply.length < 0xa0) return _sweep(tokenOut, ethAmount, minOut);
-
-        (uint256 rawSource, uint256 feeBps,, uint256 amountOut) =
-            abi.decode(reply, (uint256, uint256, uint256, uint256));
-
-        if (amountOut == 0) return (false, 0); // no viable route -> fallback
-        // Unknown member -> fallback. Upstream ships new immutable versions rather than editing in
-        // place, so an unseen member is routine and must not revert an acquisition.
-        if (rawSource > uint256(type(IBestRouteQuoter.AMM).max)) return (false, 0);
-
-        return _dispatch(IBestRouteQuoter.AMM(rawSource), feeBps, tokenOut, ethAmount, minOut);
+        Venue memory known = knownVenueOf[tokenOut];
+        if (known.kind != VenueKind.NONE) return (true, _swapKnownVenue(known, tokenOut, ethAmount, minOut));
+        if (aggregateFailed) return _sweep(tokenOut, ethAmount, minOut);
+        return (false, 0);
     }
 
     /// @dev Step 2: quote each single-hop candidate on its own and execute the deepest. The candidate
@@ -354,17 +422,8 @@ contract RouteAcquirer is IRouteAcquirer {
             // another number entirely. Refuse rather than swap through whatever that lands on. The
             // real tiers are 1/5/30/100 bps, so this rejects nothing a working quoter reports.
             if (feeBps > type(uint16).max) return (false, 0);
-            (, amountReceived) = IBestRouteRouter(zRouter).swapV4{ value: ethAmount }(
-                msg.sender,
-                false,
-                uint24(feeBps * 100), // 1/5/30/100 bps -> 100/500/3000/10000 pips
-                _spacingFromBps(uint16(feeBps)),
-                address(0),
-                tokenOut,
-                ethAmount,
-                minOut,
-                block.timestamp
-            );
+            // 1/5/30/100 bps -> 100/500/3000/10000 pips
+            amountReceived = _swapV4(uint24(feeBps * 100), _spacingFromBps(uint16(feeBps)), tokenOut, ethAmount, minOut);
         } else if (source == IBestRouteQuoter.AMM.ZAMM) {
             (, amountReceived) = IBestRouteRouter(zRouter).swapVZ{ value: ethAmount }(
                 msg.sender,
@@ -416,6 +475,40 @@ contract RouteAcquirer is IRouteAcquirer {
         }
 
         return (true, amountReceived);
+    }
+
+    /// @dev Swap through a known venue, delivered to `msg.sender`. A ZAMM pool keyed by a coin id pays
+    ///      out that id; for a coin whose ERC-20 reads its balance from the same ledger, the ERC-20
+    ///      balance is what rises, and the vault's token-delta check is made against it.
+    function _swapKnownVenue(Venue memory v, address tokenOut, uint256 ethAmount, uint256 minOut)
+        private
+        returns (uint256 amountReceived)
+    {
+        if (v.kind == VenueKind.UNI_V4) {
+            return _swapV4(uint24(v.feeOrHook), v.tickSpacing, tokenOut, ethAmount, minOut);
+        }
+        (, amountReceived) = IBestRouteRouter(zRouter).swapVZ{ value: ethAmount }(
+            msg.sender,
+            false,
+            v.feeOrHook,
+            address(0),
+            v.coin == address(0) ? tokenOut : v.coin,
+            0,
+            v.coinId,
+            ethAmount,
+            minOut,
+            v.kind == VenueKind.ZAMM_V0 ? type(uint256).max : block.timestamp // sentinel selects ZAMM V0
+        );
+    }
+
+    /// @dev Hookless V4 swap of `ethAmount` native ETH into `tokenOut`, delivered to `msg.sender`.
+    function _swapV4(uint24 fee, int24 tickSpacing, address tokenOut, uint256 ethAmount, uint256 minOut)
+        private
+        returns (uint256 amountReceived)
+    {
+        (, amountReceived) = IBestRouteRouter(zRouter).swapV4{ value: ethAmount }(
+            msg.sender, false, fee, tickSpacing, address(0), tokenOut, ethAmount, minOut, block.timestamp
+        );
     }
 
     /// @dev Recover the V4 tick spacing paired with a fee-in-bps by `zQuoterBase` (1/5/30/100 bps ->

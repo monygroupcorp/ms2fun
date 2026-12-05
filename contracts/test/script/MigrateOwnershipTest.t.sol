@@ -3,7 +3,7 @@ pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
 import { VmSafe } from "forge-std/Vm.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { MigrateOwnership } from "../../script/MigrateOwnership.s.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
@@ -579,20 +579,20 @@ contract MigrateOwnershipTest is Test {
 
         assertEq(routeQuoter.operator(), timelock, "the route table is the Timelock's");
 
-        address vault = makeAddr("someVault");
+        address acquirer = makeAddr("someAcquirer");
         address token = makeAddr("someToken");
 
         vm.prank(deployer);
         vm.expectRevert(SepoliaRouteQuoter.NotOperator.selector);
-        routeQuoter.setRoute(vault, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
+        routeQuoter.setRoute(acquirer, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
 
         vm.prank(deployer);
         vm.expectRevert(SepoliaRouteQuoter.NotOperator.selector);
-        routeQuoter.clearRoute(vault, token);
+        routeQuoter.clearRoute(acquirer, token);
 
         vm.prank(timelock);
-        routeQuoter.setRoute(vault, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
-        (SepoliaRouteQuoter.AMM source,, bool set) = routeQuoter.routeOf(vault, token);
+        routeQuoter.setRoute(acquirer, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
+        (SepoliaRouteQuoter.AMM source,, bool set) = routeQuoter.routeOf(acquirer, token);
         assertTrue(set, "the governed call lands from the new operator");
         assertEq(uint256(source), uint256(SepoliaRouteQuoter.AMM.UNI_V4), "and stores what it was given");
     }
@@ -719,7 +719,8 @@ contract MigrateOwnershipTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;

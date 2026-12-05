@@ -44,6 +44,11 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
 
+/// @dev The acquirer a Uni or ZAMM alignment vault buys its token through.
+interface IAcquiringVault {
+    function acquirer() external view returns (address);
+}
+
 /// @notice Sepolia showcase seed, phase 1: alignment wiring, then create + arm every ERC404 row.
 ///         Buys nothing.
 ///
@@ -317,11 +322,12 @@ contract SeedSepolia is SeedSepoliaShared {
         // `key` holds enough active liquidity to serve a convert. Registering earlier would point the
         // acquire leg at an empty pool.
         //
-        // The row names this vault and no other. `token` alone would also answer the venue vaults
-        // that share the asset (the ZAMM vault on MS2) and send their converts to this Uniswap pool
-        // instead of the venue they LP into and floor against.
+        // The row is keyed by the acquirer this vault calls, so it serves every vault on that
+        // acquirer that buys `token`: the ZAMM vault on MS2 buys here too, and floors against the
+        // same reference pool this pool's depth was seeded at.
         vm.startBroadcast();
-        SepoliaRouteQuoter(d.zQuoter).setRoute(vault, token, SepoliaRouteQuoter.AMM.UNI_V4, POOL_FEE_BPS);
+        SepoliaRouteQuoter(d.zQuoter)
+            .setRoute(IAcquiringVault(vault).acquirer(), token, SepoliaRouteQuoter.AMM.UNI_V4, POOL_FEE_BPS);
         vm.stopBroadcast();
 
         console.log(string.concat("VENUE ", symbol, " uni-v4 depth - budget (wei):"), budget);
@@ -401,14 +407,6 @@ contract SeedSepolia is SeedSepoliaShared {
         IZAMM.Pool memory pool = IZAMM(d.zamm).pools(_zammPoolId(key));
         require(liquidity > 0, "venue: the ZAMM pool minted no liquidity");
         require(pool.reserve0 > 0 && pool.reserve1 > 0, "venue: the ZAMM pool holds a one-sided reserve");
-
-        // This vault's own best-route row, registered once the pool holds two-sided reserves, as for
-        // the V4 rows. It names the pool the vault LPs into and falls back to, so it changes which
-        // code reaches that pool, not where anything trades: `RouteAcquirer`'s typed `swapVZ`
-        // leg instead of the fallback around it. That leg is one of the two this showcase exercises.
-        vm.startBroadcast();
-        SepoliaRouteQuoter(d.zQuoter).setRoute(h.ms2ZammVault, h.ms2Token, SepoliaRouteQuoter.AMM.ZAMM, d.zammFeeOrHook);
-        vm.stopBroadcast();
 
         console.log("VENUE MS2 zamm target/vault:", h.ms2ZammTargetId, h.ms2ZammVault);
         console.log("  pool feeOrHook / ETH deposited (wei):", d.zammFeeOrHook, budget);
@@ -1091,16 +1089,11 @@ contract SeedSepolia is SeedSepoliaShared {
             );
             IZAMM.Pool memory pool = IZAMM(d.zamm).pools(_zammPoolId(_zammVenueKey(h.ms2Token, d.zammFeeOrHook)));
             require(pool.reserve0 > 0 && pool.reserve1 > 0, "venue: the ZAMM vault's own pool holds no reserves");
-            // MS2 is also a Uniswap target, so this vault's row is the one that proves the table
-            // tells the two apart: it must name ZAMM at this deployment's feeOrHook, which is the
-            // vault's own pool, and not the V4 tier its Uniswap sibling was registered at.
-            (SepoliaRouteQuoter.AMM zSource, uint256 zFeeOrHook, bool zRouted) =
-                SepoliaRouteQuoter(d.zQuoter).routeOf(h.ms2ZammVault, h.ms2Token);
-            require(zRouted, "venue: the ZAMM vault carries no best-route row");
-            require(zSource == SepoliaRouteQuoter.AMM.ZAMM, "venue: the ZAMM vault is best-routed off its own venue");
+            // One row per token per acquirer: the ZAMM vault on MS2 buys through the same seeded V4
+            // pool as its Uniswap sibling, which only holds while both call the same acquirer.
             require(
-                zFeeOrHook == d.zammFeeOrHook,
-                "venue: the ZAMM vault's best-route row names another pool than the one it LPs into"
+                IAcquiringVault(h.ms2ZammVault).acquirer() == IAcquiringVault(h.ms2Vault).acquirer(),
+                "venue: the MS2 vaults acquire through different acquirers, and only one carries a row"
             );
             _assertVaultBinding(h.ms2ZammVault, h.ms2Token, h.ms2ZammTargetId, "MS2 zamm");
         }
@@ -1137,11 +1130,11 @@ contract SeedSepolia is SeedSepoliaShared {
         // The best-route table has to agree with the pool the checks above vouch for. A row
         // registered at another tier sends its convert to a pool nothing seeded; a missing row drops
         // to the fallback, which is the same pool only while a single tier exists. Either way the
-        // showcase would not rehearse the acquire path it claims to. The row is read against this
-        // vault, which keeps the Uni leg off the vaults that share the asset on another venue.
+        // showcase would not rehearse the acquire path it claims to. The row is read against the
+        // acquirer this vault calls.
         require(d.zQuoter != address(0), string.concat("venue: ", label, " deployment wired no quoter"));
         (SepoliaRouteQuoter.AMM source, uint256 feeOrHook, bool routed) =
-            SepoliaRouteQuoter(d.zQuoter).routeOf(vault, token);
+            SepoliaRouteQuoter(d.zQuoter).routeOf(IAcquiringVault(vault).acquirer(), token);
         require(routed, string.concat("venue: ", label, " vault carries no best-route row"));
         require(
             source == SepoliaRouteQuoter.AMM.UNI_V4,

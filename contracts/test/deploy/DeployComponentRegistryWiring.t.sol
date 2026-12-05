@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import { Test } from "forge-std/Test.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 import { MasterRegistryV1 } from "../../src/master/MasterRegistryV1.sol";
@@ -50,7 +50,8 @@ contract DeployComponentRegistryWiringTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;

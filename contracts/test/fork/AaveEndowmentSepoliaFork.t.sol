@@ -3,7 +3,7 @@ pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
 import { DeploySepolia } from "../../script/DeploySepolia.s.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { IStataToken } from "../../src/vaults/aave/AlignmentEndowmentVault.sol";
 import { IAlignmentVault } from "../../src/interfaces/IAlignmentVault.sol";
 import { Currency } from "v4-core/types/Currency.sol";
@@ -160,7 +160,8 @@ contract AaveEndowmentSepoliaForkTest is Test {
             description: "Fixture target, fork rehearsal only.",
             deployUniVault: false,
             deployZAMMVault: false,
-            communityPayout: address(0xB0B)
+            communityPayout: address(0xB0B),
+            knownVenue: noKnownVenue()
         });
         cfg.alignmentTargets = targets;
 

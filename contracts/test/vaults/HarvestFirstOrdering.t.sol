@@ -90,7 +90,7 @@ contract HarvestFirstZammTest is Test {
             IAlignmentRegistry(address(registry)),
             TARGET_ID
         );
-        v.setAcquirer(address(new RouteAcquirer(address(router), address(0))));
+        v.setAcquirer(address(new RouteAcquirer(address(router), address(0), new RouteAcquirer.KnownVenue[](0))));
     }
 
     function _contribute(ZAMMAlignmentVault v, address who, uint256 amount) internal {
@@ -216,7 +216,9 @@ contract HarvestFirstUniTest is Test {
             TARGET_ID,
             TREASURY
         );
-        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
+        vault.setAcquirer(
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
+        );
         vault.setV4PoolKey(
             PoolKey({
                 currency0: Currency.wrap(address(0)),

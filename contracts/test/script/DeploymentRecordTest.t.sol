@@ -2,9 +2,10 @@
 pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @notice The deployment record is the only published account of what a deploy produced, and an
 ///         address it omits is an address nobody downstream can name. `MigrateOwnership` is the
@@ -59,6 +60,7 @@ contract DeploymentRecordTest is Test {
     ///         already find in the file are pinned alongside it.
     function test_recordCarriesTheUniRailSiblings() public view {
         assertEq(vm.parseJsonAddress(record, ".contracts.zRouter"), address(s.zrouter()), "zRouter");
+        assertEq(vm.parseJsonAddress(record, ".contracts.RouteAcquirer"), address(s.routeAcquirer()), "RouteAcquirer");
         assertEq(
             vm.parseJsonAddress(record, ".contracts.ModuleUniV4Deployer"),
             s.moduleUniV4Deployer(),
@@ -102,7 +104,7 @@ contract DeploymentRecordTest is Test {
         root[6] = "vaults";
         _assertKeys(".", root, "root");
 
-        string[] memory contracts_ = new string[](31);
+        string[] memory contracts_ = new string[](32);
         contracts_[0] = "MasterRegistry";
         contracts_[1] = "ProtocolTreasury";
         contracts_[2] = "FeaturedQueueManager";
@@ -134,6 +136,7 @@ contract DeploymentRecordTest is Test {
         contracts_[28] = "SeedAaveVault";
         contracts_[29] = "SeedZammVault";
         contracts_[30] = "UniswapVaultPriceValidator";
+        contracts_[31] = "RouteAcquirer";
         _assertKeys(".contracts", contracts_, "contracts");
 
         string[] memory factories = new string[](6);
@@ -175,7 +178,8 @@ contract DeploymentRecordTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;

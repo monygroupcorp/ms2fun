@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import { DeployCore } from "./DeployCore.sol";
+import { DeployCore, noKnownVenue } from "./DeployCore.sol";
 import { MainnetAddresses } from "./MainnetAddresses.sol";
 // The quoter lives in the shared anvil-seed surface rather than here: `forge script` resolves a
 // script by its FILE, and a second concrete contract in this one makes that resolution ambiguous —
@@ -34,9 +34,8 @@ contract DeployAnvil is DeployCore {
         address paradilfToken = address(new MockERC20("Paradilf Fan Club Fixture", "PDLF"));
         address petravoiceToken = address(new MockERC20("Petravoice Fixture", "PTRA"));
         // The best-route quoter is operator input and a local fork has no canonical one, so the fork
-        // supplies its own. It must exist before `deploy` runs: every vault factory takes the quoter
-        // as a constructor immutable and threads it into each vault at deployVault time, and the
-        // vault's `setZQuoter` is owned by the factory, which exposes no passthrough.
+        // supplies its own. It must exist before `deploy` runs: the `RouteAcquirer` every vault calls
+        // takes it as a constructor immutable.
         address quoter = address(new AnvilFixedRouteQuoter(CULT_TOKEN));
         deploy(deployer, _anvilConfig(quoter, paradilfToken, petravoiceToken));
         vm.stopBroadcast();
@@ -62,7 +61,8 @@ contract DeployAnvil is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             // local-only deterministic placeholder community payout (a real deploy passes the actual address)
-            communityPayout: address(uint160(uint256(keccak256(abi.encode("ms2.community", MS2_TOKEN)))))
+            communityPayout: address(uint160(uint256(keccak256(abi.encode("ms2.community", MS2_TOKEN))))),
+            knownVenue: noKnownVenue()
         });
         targets[1] = AlignmentTargetConfig({
             token: CULT_TOKEN,
@@ -74,7 +74,8 @@ contract DeployAnvil is DeployCore {
             description: "Remilia / Milady community alignment target",
             deployUniVault: true,
             deployZAMMVault: true,
-            communityPayout: address(uint160(uint256(keccak256(abi.encode("ms2.community", CULT_TOKEN)))))
+            communityPayout: address(uint160(uint256(keccak256(abi.encode("ms2.community", CULT_TOKEN))))),
+            knownVenue: noKnownVenue()
         });
         // ── The artist endowments ────────────────────────────────────────────────────────────────
         // Each payout is a fixture derived from the artist's slug: reproducible across reseeds,
@@ -86,7 +87,8 @@ contract DeployAnvil is DeployCore {
             description: "An artist endowment. Collections bound here escrow permanent principal and stream its yield to the artist rather than buying a token. Demonstration target: the payout address and the alignment token are generated fixtures, not a real person's.",
             deployUniVault: false,
             deployZAMMVault: false,
-            communityPayout: ArtistEndowments.payout(ArtistEndowments.PARADILF_SLUG)
+            communityPayout: ArtistEndowments.payout(ArtistEndowments.PARADILF_SLUG),
+            knownVenue: noKnownVenue()
         });
         targets[3] = AlignmentTargetConfig({
             token: petravoiceToken,
@@ -95,7 +97,8 @@ contract DeployAnvil is DeployCore {
             description: "An artist endowment. Collections bound here escrow permanent principal and stream its yield to the artist they are aligned to. Demonstration target: the payout address and the alignment token are generated fixtures, not a real person's.",
             deployUniVault: false,
             deployZAMMVault: false,
-            communityPayout: ArtistEndowments.payout(ArtistEndowments.PETRAVOICE_SLUG)
+            communityPayout: ArtistEndowments.payout(ArtistEndowments.PETRAVOICE_SLUG),
+            knownVenue: noKnownVenue()
         });
 
         // Use timestamp-derived salts so repeated Anvil restarts don't collide

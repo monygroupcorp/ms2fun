@@ -74,7 +74,7 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
             TARGET_ID,
             TREASURY
         );
-        address acquirer = address(new RouteAcquirer(ZROUTER, address(0)));
+        address acquirer = address(new RouteAcquirer(ZROUTER, address(0), new RouteAcquirer.KnownVenue[](0)));
         vm.prank(owner);
         vault.setAcquirer(acquirer);
 

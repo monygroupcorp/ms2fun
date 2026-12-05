@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { ValidateSepolia } from "../../script/ValidateSepolia.s.sol";
 import { LaunchPresets } from "../../script/LaunchPresets.sol";
 import { LaunchManager } from "../../src/factories/erc404/LaunchManager.sol";
@@ -97,7 +97,8 @@ contract ValidateSepoliaTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;

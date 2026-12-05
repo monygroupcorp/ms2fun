@@ -162,7 +162,7 @@ contract VaultAcquirerTrustTest is Test {
     // ── an honest acquirer converts ───────────────────────────────────────
 
     function test_uni_honestAcquirer_converts() public {
-        uni.setAcquirer(address(new RouteAcquirer(address(router), address(0))));
+        uni.setAcquirer(address(new RouteAcquirer(address(router), address(0), new RouteAcquirer.KnownVenue[](0))));
         _contribute(address(uni));
         uni.convertAndAddLiquidity(1);
         assertGt(uni.totalLPUnits(), 0);
@@ -170,7 +170,7 @@ contract VaultAcquirerTrustTest is Test {
     }
 
     function test_zamm_honestAcquirer_converts() public {
-        zv.setAcquirer(address(new RouteAcquirer(address(router), address(0))));
+        zv.setAcquirer(address(new RouteAcquirer(address(router), address(0), new RouteAcquirer.KnownVenue[](0))));
         _contribute(address(zv));
         zv.convertAndAddLiquidity(1, 0, 0);
         assertGt(zv.totalContributions(), 0);

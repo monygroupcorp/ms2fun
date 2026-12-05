@@ -107,7 +107,7 @@ contract VaultSellLegForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
-            address(new RouteAcquirer(address(router), quoter))
+            address(new RouteAcquirer(address(router), quoter, new RouteAcquirer.KnownVenue[](0)))
         );
         uni = UniAlignmentVault(
             payable(uniFactory.deployVault(
@@ -132,7 +132,7 @@ contract VaultSellLegForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
-            address(new RouteAcquirer(address(router), quoter))
+            address(new RouteAcquirer(address(router), quoter, new RouteAcquirer.KnownVenue[](0)))
         );
         zv = ZAMMAlignmentVault(
             payable(zammFactory.deployVault(

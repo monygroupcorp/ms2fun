@@ -65,7 +65,7 @@ contract UniAlignmentVaultFactoryTest is Test {
             TREASURY,
             IVaultPriceValidator(address(mockPriceValidator)),
             IAlignmentRegistry(address(mockRegistry)),
-            address(new RouteAcquirer(address(mockZRouter), address(0)))
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
 
@@ -281,7 +281,7 @@ contract UniAlignmentVaultFactoryTest is Test {
             TREASURY,
             IVaultPriceValidator(address(mockPriceValidator)),
             IAlignmentRegistry(address(mockRegistry)),
-            address(new RouteAcquirer(address(mockZRouter), address(0)))
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
 
@@ -298,7 +298,7 @@ contract UniAlignmentVaultFactoryTest is Test {
     function test_setDefaultAcquirer_appliesToNewVaultsOnly() public {
         address before = _deploy();
         address oldAcq = factory.defaultAcquirer();
-        address newAcq = address(new RouteAcquirer(address(mockZRouter), address(0)));
+        address newAcq = address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)));
 
         vm.expectEmit(true, false, false, false, address(factory));
         emit DefaultAcquirerUpdated(newAcq);
@@ -315,7 +315,7 @@ contract UniAlignmentVaultFactoryTest is Test {
 
     function test_setVaultAcquirer_ownerRotates() public {
         address vault = _deploy();
-        address newAcq = address(new RouteAcquirer(address(mockZRouter), address(0)));
+        address newAcq = address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)));
 
         vm.expectEmit(true, false, false, false, vault);
         emit AcquirerUpdated(newAcq);

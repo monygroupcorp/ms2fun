@@ -5,7 +5,7 @@ import { Test } from "forge-std/Test.sol";
 import { Vm } from "forge-std/Vm.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { SeedAnvil } from "../../script/SeedAnvil.s.sol";
 import { SeedAnvilShared, ArtistEndowments, EndowmentSink } from "../../script/SeedAnvilShared.sol";
 import { ERC1155Instance } from "../../src/factories/erc1155/ERC1155Instance.sol";
@@ -24,6 +24,7 @@ import { AnvilFixedRouteQuoter } from "../../script/SeedAnvilShared.sol";
 import { SepoliaRouteQuoter } from "../../script/SepoliaRouteQuoter.sol";
 import { MockWETH, MockStataToken } from "../vaults/aave/AlignmentEndowmentVault.t.sol";
 import { MockUniV3RefFactory } from "../master/AlignmentRegistryReferencePool.t.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @dev The narrowest thing `AlignmentRegistryV1.setReferencePool` will accept as a Uniswap V3 price
 ///      authority: the pair it reports must be exactly `{token, weth}`, and `observe` must serve two
@@ -778,25 +779,25 @@ contract SeedModuleCoverageTest is Test {
     // ── THE SEPOLIA BEST-ROUTE TABLE ──
 
     /// @dev The showcase's quoter is deployed with an EMPTY table, before any vault exists, and
-    ///      filled one row at a time as each vault's pool is given depth. So the property that makes
+    ///      filled one row at a time as each token's pool is given depth. So the property that makes
     ///      that ordering safe is the one worth pinning: an unregistered pair is answered with no
-    ///      route, which `RouteAcquirer` reads as "fall back to the fixed pool" — i.e. a vault
-    ///      the table has not been told about behaves exactly as it would with no quoter at all.
-    function test_sepoliaRouteQuoter_unregisteredVaultGetsNoRoute() public {
+    ///      route, which `RouteAcquirer` reads as "fall back to the fixed pool" — i.e. a token the
+    ///      table has not been told about is bought exactly as it would be with no quoter at all.
+    function test_sepoliaRouteQuoter_unregisteredPairGetsNoRoute() public {
         SepoliaRouteQuoter quoter = new SepoliaRouteQuoter(address(this));
 
         (SepoliaRouteQuoter.Quote memory best, SepoliaRouteQuoter.Quote[] memory all) =
             quoter.getQuotes(false, address(0), cultToken, 1 ether);
-        assertEq(best.amountOut, 0, "route table: an unregistered vault was given a route");
-        assertEq(all.length, 0, "route table: an unregistered vault was given a route list");
+        assertEq(best.amountOut, 0, "route table: an unregistered pair was given a route");
+        assertEq(all.length, 0, "route table: an unregistered pair was given a route list");
     }
 
-    /// @dev A registered row resolves to the venue it was registered at, for the vault it was
+    /// @dev A registered row resolves to the venue it was registered at, for the acquirer it was
     ///      registered against. The fee is asserted alongside the source because the source alone
     ///      does not pick a pool: the acquirer multiplies `feeBps` by 100 for the V4 fee and maps 30
     ///      bps to tick spacing 60, which is the tier `SeedSepoliaShared` seeds depth into. Move
     ///      either half and this goes red.
-    function test_sepoliaRouteQuoter_registeredVaultResolvesToTheSeededTier() public {
+    function test_sepoliaRouteQuoter_registeredPairResolvesToTheSeededTier() public {
         SepoliaRouteQuoter quoter = new SepoliaRouteQuoter(address(this));
         quoter.setRoute(address(this), cultToken, SepoliaRouteQuoter.AMM.UNI_V4, 30); // POOL_FEE / 100
 
@@ -809,8 +810,8 @@ contract SeedModuleCoverageTest is Test {
         );
         assertEq(best.feeBps, 30, "route table: the quote does not resolve to the seeded 0.3% tier");
         assertEq(best.amountIn, 1 ether, "route table: the quote does not carry the requested size");
-        assertGt(best.amountOut, 0, "route table: a registered vault got no route");
-        assertEq(all.length, 1, "route table: a registered vault got no route list");
+        assertGt(best.amountOut, 0, "route table: a registered pair got no route");
+        assertEq(all.length, 1, "route table: a registered pair got no route list");
 
         // Registering one token must not answer for another.
         (SepoliaRouteQuoter.Quote memory other,) = quoter.getQuotes(false, address(0), address(0xBEEF), 1 ether);
@@ -826,40 +827,37 @@ contract SeedModuleCoverageTest is Test {
         assertEq(cleared.amountOut, 0, "route table: a cleared route still answered");
     }
 
-    /// @dev THE REASON THE TABLE IS KEYED BY THE CALLER. The showcase carries one asset on more than
-    ///      one venue — MS2 on Uniswap V4 and on ZAMM — in separate vaults, each flooring its convert
-    ///      against its own venue's price authority. `BestRouteAcquirer` is inlined into the vault, so
-    ///      the vault is `msg.sender` here, and this asserts the three answers that fact has to
-    ///      produce: the Uni vault gets its V4 tier, the ZAMM vault gets its OWN venue rather than the
-    ///      sibling's, and an unregistered vault gets nothing, which is what puts it on its own fixed
-    ///      fallback. Keyed by token alone, all three would read the same row.
-    function test_sepoliaRouteQuoter_aRowAnswersOneVaultOnly() public {
+    /// @dev The table is keyed by the caller, which is the `RouteAcquirer` every vault of either
+    ///      family calls through. So one row answers every vault on that acquirer — the Uni vault and
+    ///      the ZAMM vault on the same asset buy through the same pool — and nothing else: an
+    ///      acquirer rotated in starts from an empty table, which puts its vaults on their own fixed
+    ///      fallback until a row is registered against it.
+    function test_sepoliaRouteQuoter_aRowAnswersOneAcquirer() public {
         SepoliaRouteQuoter quoter = new SepoliaRouteQuoter(address(this));
-        address uniVault = address(0x11);
-        address zammVault = address(0x22);
-        address unroutedVault = address(0x33);
+        address acquirer = address(0x11);
+        address rotatedIn = address(0x22);
 
-        quoter.setRoute(uniVault, cultToken, SepoliaRouteQuoter.AMM.UNI_V4, 30);
-        quoter.setRoute(zammVault, cultToken, SepoliaRouteQuoter.AMM.ZAMM, 1234);
-        // unroutedVault is deliberately left unregistered.
+        quoter.setRoute(acquirer, cultToken, SepoliaRouteQuoter.AMM.UNI_V4, 30);
 
-        vm.prank(uniVault);
-        (SepoliaRouteQuoter.Quote memory uni,) = quoter.getQuotes(false, address(0), cultToken, 1 ether);
-        assertEq(uint8(uni.source), uint8(SepoliaRouteQuoter.AMM.UNI_V4), "route table: the Uni vault lost its venue");
-        assertEq(uni.feeBps, 30, "route table: the Uni vault was sent off the seeded tier");
+        vm.prank(acquirer);
+        (SepoliaRouteQuoter.Quote memory routed,) = quoter.getQuotes(false, address(0), cultToken, 1 ether);
+        assertEq(uint8(routed.source), uint8(SepoliaRouteQuoter.AMM.UNI_V4), "route table: the acquirer lost its venue");
+        assertEq(routed.feeBps, 30, "route table: the acquirer was sent off the seeded tier");
 
-        vm.prank(zammVault);
-        (SepoliaRouteQuoter.Quote memory zamm,) = quoter.getQuotes(false, address(0), cultToken, 1 ether);
-        assertEq(
-            uint8(zamm.source), uint8(SepoliaRouteQuoter.AMM.ZAMM), "route table: the ZAMM vault was sent to Uniswap"
-        );
-        assertEq(zamm.feeBps, 1234, "route table: the ZAMM vault got the sibling's fee word");
-
-        vm.prank(unroutedVault);
+        vm.prank(rotatedIn);
         (SepoliaRouteQuoter.Quote memory unrouted, SepoliaRouteQuoter.Quote[] memory none) =
             quoter.getQuotes(false, address(0), cultToken, 1 ether);
-        assertEq(unrouted.amountOut, 0, "route table: an unregistered vault was best-routed off its own venue");
-        assertEq(none.length, 0, "route table: an unregistered vault was handed a route list");
+        assertEq(unrouted.amountOut, 0, "route table: another acquirer read this acquirer's row");
+        assertEq(none.length, 0, "route table: another acquirer was handed a route list");
+
+        // A row against the rotated-in acquirer is its own, and leaves the first one's alone.
+        quoter.setRoute(rotatedIn, cultToken, SepoliaRouteQuoter.AMM.ZAMM, 1234);
+        vm.prank(rotatedIn);
+        (SepoliaRouteQuoter.Quote memory second,) = quoter.getQuotes(false, address(0), cultToken, 1 ether);
+        assertEq(uint8(second.source), uint8(SepoliaRouteQuoter.AMM.ZAMM), "route table: the second row did not land");
+        vm.prank(acquirer);
+        (SepoliaRouteQuoter.Quote memory first,) = quoter.getQuotes(false, address(0), cultToken, 1 ether);
+        assertEq(first.feeBps, 30, "route table: a row against one acquirer rewrote another's");
     }
 
     /// @dev The table steers real vault ETH, so only the deployer writes it; a fee word wider than
@@ -1081,7 +1079,8 @@ contract SeedModuleCoverageTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: true,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
         targets[1] = DeployCore.AlignmentTargetConfig({
             token: second,
@@ -1090,7 +1089,8 @@ contract SeedModuleCoverageTest is Test {
             description: "The target the catalog roster binds to",
             deployUniVault: true,
             deployZAMMVault: true,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
         // The two ARTIST targets. Endowment-only — no LP vault, because an endowment has no liquidity
         // leg — and each carries a payout, which the community targets above deliberately leave unset.
@@ -1103,7 +1103,8 @@ contract SeedModuleCoverageTest is Test {
             description: "Artist endowment target (fixture)",
             deployUniVault: false,
             deployZAMMVault: false,
-            communityPayout: ArtistEndowments.payout(ArtistEndowments.PARADILF_SLUG)
+            communityPayout: ArtistEndowments.payout(ArtistEndowments.PARADILF_SLUG),
+            knownVenue: noKnownVenue()
         });
         targets[3] = DeployCore.AlignmentTargetConfig({
             token: artistTokens[1],
@@ -1112,7 +1113,8 @@ contract SeedModuleCoverageTest is Test {
             description: "Artist endowment target (fixture)",
             deployUniVault: false,
             deployZAMMVault: false,
-            communityPayout: ArtistEndowments.payout(ArtistEndowments.PETRAVOICE_SLUG)
+            communityPayout: ArtistEndowments.payout(ArtistEndowments.PETRAVOICE_SLUG),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;

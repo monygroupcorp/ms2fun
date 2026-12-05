@@ -115,18 +115,23 @@ contract AcquireRecordingRouter {
         amountIn = msg.value;
     }
 
+    address public lastVZTokenOut;
+    uint256 public lastVZIdOut;
+
     function swapVZ(
         address to,
         bool,
         uint256 feeOrHook,
         address,
-        address,
+        address tokenOut_,
         uint256,
-        uint256,
+        uint256 idOut,
         uint256,
         uint256 amountLimit,
         uint256 deadline
     ) external payable returns (uint256 amountIn, uint256 amountOut) {
+        lastVZTokenOut = tokenOut_;
+        lastVZIdOut = idOut;
         amountOut = _deliver(Leg.VZ, feeOrHook, int24(0), to, vzOutByFee[feeOrHook], amountLimit, deadline);
         amountIn = msg.value;
     }
@@ -291,12 +296,12 @@ contract RouteAcquirerTest is Test {
         token = new MockERC20("Align", "ALGN");
         router = new AcquireRecordingRouter(token);
         quoter = new MockZQuoter();
-        acquirer = new RouteAcquirer(address(router), address(quoter));
+        acquirer = new RouteAcquirer(address(router), address(quoter), new RouteAcquirer.KnownVenue[](0));
         vm.deal(address(this), 100 ether);
     }
 
     function _with(address zQuoter) internal returns (RouteAcquirer) {
-        return new RouteAcquirer(address(router), zQuoter);
+        return new RouteAcquirer(address(router), zQuoter, new RouteAcquirer.KnownVenue[](0));
     }
 
     function _callV4(RouteAcquirer a, uint256 minOut) internal returns (uint256) {
@@ -311,7 +316,7 @@ contract RouteAcquirerTest is Test {
 
     function test_constructor_rejectsZeroRouter() public {
         vm.expectRevert(RouteAcquirer.InvalidAddress.selector);
-        new RouteAcquirer(address(0), address(quoter));
+        new RouteAcquirer(address(0), address(quoter), new RouteAcquirer.KnownVenue[](0));
     }
 
     // ── Typed dispatch: each reachable source maps to its own leg ──────────────────────────────
@@ -695,6 +700,193 @@ contract RouteAcquirerTest is Test {
         assertEq(a.acquireVZ{ value: ETH_IN }(address(token), 1e18, FIXED_FEEORHOOK), 6e18);
         assertEq(uint256(router.lastLeg()), uint256(AcquireRecordingRouter.Leg.VZ));
         assertEq(router.lastFee(), FIXED_FEEORHOOK);
+    }
+
+    // ── Known venue: a named pool the quoter does not search ────────────────────────────────────
+
+    uint256 internal constant KNOWN_FEE = 320_000;
+    int24 internal constant KNOWN_TICK = 3200;
+    address internal constant COINS = address(0xC015);
+    uint256 internal constant V0_FEE = 100;
+
+    function _v4Venue(uint256 fee, int24 tick) internal pure returns (RouteAcquirer.Venue memory) {
+        return RouteAcquirer.Venue({
+            kind: RouteAcquirer.VenueKind.UNI_V4, feeOrHook: fee, tickSpacing: tick, coin: address(0), coinId: 0
+        });
+    }
+
+    function _zammV0CoinVenue(address t) internal pure returns (RouteAcquirer.Venue memory) {
+        return RouteAcquirer.Venue({
+            kind: RouteAcquirer.VenueKind.ZAMM_V0,
+            feeOrHook: V0_FEE,
+            tickSpacing: 0,
+            coin: COINS,
+            coinId: uint256(uint160(t))
+        });
+    }
+
+    function _one(address t, RouteAcquirer.Venue memory v) internal pure returns (RouteAcquirer.KnownVenue[] memory l) {
+        l = new RouteAcquirer.KnownVenue[](1);
+        l[0] = RouteAcquirer.KnownVenue({ token: t, venue: v });
+    }
+
+    function _withKnown(address zQuoter) internal returns (RouteAcquirer) {
+        return new RouteAcquirer(address(router), zQuoter, _one(address(token), _v4Venue(KNOWN_FEE, KNOWN_TICK)));
+    }
+
+    function _assertKnownLeg() internal view {
+        assertEq(uint256(router.lastLeg()), uint256(AcquireRecordingRouter.Leg.V4), "V4 leg");
+        assertEq(router.lastFee(), KNOWN_FEE, "the known pool's fee");
+        assertEq(router.lastTickSpace(), KNOWN_TICK, "the known pool's tick spacing");
+        assertTrue(router.lastDeadline() != type(uint256).max, "a normal deadline, not the fixed leg's");
+        assertEq(router.lastTo(), address(this), "tokens to the caller");
+    }
+
+    function test_knownVenue_readBack() public {
+        RouteAcquirer a = _withKnown(address(quoter));
+        (RouteAcquirer.VenueKind kind, uint256 fee, int24 tick,,) = a.knownVenueOf(address(token));
+        assertEq(uint256(kind), uint256(RouteAcquirer.VenueKind.UNI_V4));
+        assertEq(fee, KNOWN_FEE);
+        assertEq(tick, KNOWN_TICK);
+        (kind,,,,) = a.knownVenueOf(address(0xBEEF));
+        assertEq(uint256(kind), uint256(RouteAcquirer.VenueKind.NONE), "a token with no known venue reads none");
+    }
+
+    /// The aggregate answers with no route, and the known pool is used rather than the vault's fixed
+    /// tier.
+    function test_knownVenue_usedWhenAggregateHasNoRoute() public {
+        quoter.setBest(MockZQuoter.AMM.UNI_V4, 5, 0, 0);
+        router.setV4Out(uint24(KNOWN_FEE), 7e18);
+        router.setV4Out(FIXED_FEE, 100e18);
+        assertEq(_callV4(_withKnown(address(quoter)), 1e18), 7e18);
+        _assertKnownLeg();
+    }
+
+    function test_knownVenue_usedWhenAggregateNamesAnUnmappedSource() public {
+        quoter.setBest(MockZQuoter.AMM.CURVE, 5, ETH_IN, 200e18);
+        router.setV4Out(uint24(KNOWN_FEE), 7e18);
+        assertEq(_callV4(_withKnown(address(quoter)), 1e18), 7e18);
+        _assertKnownLeg();
+    }
+
+    /// Checked before the sweep: a failed aggregate goes to the known pool, even where a swept
+    /// candidate would quote.
+    function test_knownVenue_usedBeforeTheSweep() public {
+        VenueQuoter vq = new VenueQuoter();
+        vq.setOut(3, 100, 50e18);
+        router.setV3Out(10_000, 50e18);
+        router.setV4Out(uint24(KNOWN_FEE), 7e18);
+        assertEq(_callV4(_withKnown(address(vq)), 1e18), 7e18);
+        _assertKnownLeg();
+    }
+
+    function test_knownVenue_usedWithNoQuoter() public {
+        router.setV4Out(uint24(KNOWN_FEE), 7e18);
+        assertEq(_callV4(_withKnown(address(0)), 1e18), 7e18);
+        _assertKnownLeg();
+    }
+
+    /// A quoted route still wins: the known pool is where the token is bought when nothing better
+    /// is quoted, not a pin over a working aggregate.
+    function test_knownVenue_yieldsToAQuotedRoute() public {
+        quoter.setBest(MockZQuoter.AMM.UNI_V4, 5, ETH_IN, 3e18);
+        router.setV4Out(500, 3e18);
+        router.setV4Out(uint24(KNOWN_FEE), 7e18);
+        assertEq(_callV4(_withKnown(address(quoter)), 1e18), 3e18);
+        assertEq(router.lastFee(), 500, "the quoted pool");
+    }
+
+    /// Acquiring a token is family-independent: the ZAMM entry uses the same known pool.
+    function test_knownVenue_usedByTheZammFamily() public {
+        router.setV4Out(uint24(KNOWN_FEE), 7e18);
+        router.setVZOut(FIXED_FEEORHOOK, 100e18);
+        assertEq(_withKnown(address(0)).acquireVZ{ value: ETH_IN }(address(token), 1e18, FIXED_FEEORHOOK), 7e18);
+        _assertKnownLeg();
+    }
+
+    /// A ZAMM V0 pool keyed by a coin id: `swapVZ` with the coin's ledger as token-out, the coin id
+    /// as id-out, and the max-deadline sentinel that selects the original deployment.
+    function test_knownVenue_zammV0CoinPool() public {
+        RouteAcquirer a =
+            new RouteAcquirer(address(router), address(0), _one(address(token), _zammV0CoinVenue(address(token))));
+        router.setVZOut(V0_FEE, 9e18);
+        router.setV4Out(FIXED_FEE, 100e18);
+        assertEq(_callV4(a, 1e18), 9e18);
+        assertEq(uint256(router.lastLeg()), uint256(AcquireRecordingRouter.Leg.VZ), "VZ leg");
+        assertEq(router.lastFee(), V0_FEE, "the pool's feeOrHook");
+        assertEq(router.lastVZTokenOut(), COINS, "the coin's ledger as token-out");
+        assertEq(router.lastVZIdOut(), uint256(uint160(address(token))), "the coin id as id-out");
+        assertEq(router.lastDeadline(), type(uint256).max, "the sentinel that selects ZAMM V0");
+        assertEq(router.lastTo(), address(this), "tokens to the caller");
+    }
+
+    /// A ZAMM pool keyed by the ERC-20 itself on the current deployment: the token is token-out, id 0,
+    /// and a normal deadline.
+    function test_knownVenue_zammErc20Pool() public {
+        RouteAcquirer.Venue memory v = RouteAcquirer.Venue({
+            kind: RouteAcquirer.VenueKind.ZAMM, feeOrHook: 1234, tickSpacing: 0, coin: address(0), coinId: 0
+        });
+        RouteAcquirer a = new RouteAcquirer(address(router), address(0), _one(address(token), v));
+        router.setVZOut(1234, 9e18);
+        assertEq(_callV4(a, 1e18), 9e18);
+        assertEq(router.lastVZTokenOut(), address(token), "the token itself");
+        assertEq(router.lastVZIdOut(), 0);
+        assertTrue(router.lastDeadline() != type(uint256).max, "a normal deadline selects the current ZAMM");
+    }
+
+    function test_knownVenue_otherTokensKeepTheirFallback() public {
+        RouteAcquirer a =
+            new RouteAcquirer(address(router), address(0), _one(address(0xBEEF), _v4Venue(KNOWN_FEE, KNOWN_TICK)));
+        router.setV4Out(FIXED_FEE, 100e18);
+        assertEq(_callV4(a, 100e18), 100e18);
+        assertEq(router.lastFee(), FIXED_FEE, "fixed leg");
+    }
+
+    function test_knownVenue_minOutEnforced() public {
+        router.setV4Out(uint24(KNOWN_FEE), 7e18);
+        router.setV4Out(FIXED_FEE, 999e18); // could satisfy the floor, but is not silently used
+        RouteAcquirer a = _withKnown(address(0));
+        vm.expectRevert(bytes("RecordingRouter: insufficient output"));
+        _callV4(a, 8e18);
+
+        a = new RouteAcquirer(address(router), address(0), _one(address(token), _zammV0CoinVenue(address(token))));
+        router.setVZOut(V0_FEE, 9e18);
+        vm.expectRevert(bytes("RecordingRouter: insufficient output"));
+        _callV4(a, 10e18);
+    }
+
+    function _expectInvalid(address t, RouteAcquirer.Venue memory v) internal {
+        vm.expectRevert(RouteAcquirer.InvalidVenue.selector);
+        new RouteAcquirer(address(router), address(0), _one(t, v));
+    }
+
+    function test_knownVenue_constructorRefusesAnUnusableVenue() public {
+        address t = address(token);
+        _expectInvalid(address(0), _v4Venue(KNOWN_FEE, KNOWN_TICK));
+        _expectInvalid(t, _v4Venue(0, KNOWN_TICK));
+        _expectInvalid(t, _v4Venue(1_000_001, KNOWN_TICK));
+        _expectInvalid(t, _v4Venue(KNOWN_FEE, 0));
+        _expectInvalid(t, _v4Venue(KNOWN_FEE, int24(type(int16).max) + 1));
+
+        RouteAcquirer.Venue memory v = _v4Venue(KNOWN_FEE, KNOWN_TICK);
+        v.coin = COINS; // a V4 pool has no coin key
+        _expectInvalid(t, v);
+
+        v = _zammV0CoinVenue(t);
+        v.tickSpacing = 60; // a ZAMM pool has no tick spacing
+        _expectInvalid(t, v);
+        v = _zammV0CoinVenue(t);
+        v.coin = address(0); // an id with no ledger to read it from
+        _expectInvalid(t, v);
+
+        RouteAcquirer.Venue memory none;
+        _expectInvalid(t, none); // NONE is not a venue
+
+        RouteAcquirer.KnownVenue[] memory twice = new RouteAcquirer.KnownVenue[](2);
+        twice[0] = RouteAcquirer.KnownVenue({ token: t, venue: _v4Venue(KNOWN_FEE, KNOWN_TICK) });
+        twice[1] = RouteAcquirer.KnownVenue({ token: t, venue: _zammV0CoinVenue(t) });
+        vm.expectRevert(RouteAcquirer.InvalidVenue.selector);
+        new RouteAcquirer(address(router), address(0), twice);
     }
 
     // ── Custody: nothing rests in the acquirer ──────────────────────────────────────────────────
