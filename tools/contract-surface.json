@@ -695,8 +695,12 @@
       "why": "A wired venue address. See masterRegistry."
     },
     {
-      "match": "*.zQuoter",
-      "why": "A wired venue address. See masterRegistry."
+      "match": "*.acquirer",
+      "why": "A wired venue address: the contract a vault buys its alignment token through. See masterRegistry."
+    },
+    {
+      "match": "*.defaultAcquirer",
+      "why": "A wired venue address, stamped into each vault a factory deploys. See acquirer."
     },
     {
       "match": "*.poolManager",
@@ -789,8 +793,16 @@
       "why": "Venue wiring, applied by the factory to the vaults it stamps. See setAcquireRoute."
     },
     {
-      "match": "*.setZQuoter",
-      "why": "Venue wiring. See setAcquireRoute."
+      "match": "*.setAcquirer",
+      "why": "Venue wiring, changed by governance: rotating a vault's acquirer repairs a routing defect. Reached only through the factory. See setVaultAcquirer."
+    },
+    {
+      "match": "*.setVaultAcquirer",
+      "why": "Venue wiring, changed by governance through the Timelock, not from a browser."
+    },
+    {
+      "match": "*.setDefaultAcquirer",
+      "why": "Venue wiring, changed by governance: the acquirer vaults deployed from now on get. See setVaultAcquirer."
     },
     {
       "match": "*.setPriceValidator",
