@@ -10,7 +10,8 @@
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { createWalletClient, http, type Address, type Page } from 'viem'
+import { createWalletClient, http, type Address } from 'viem'
+import type { Page } from '@playwright/test'
 import { test, expect, connectWallet, ANVIL_RPC, TEST_ACCOUNT } from './fixtures/anvilWallet'
 import { goToStep, launchCollection } from './fixtures/launch'
 import {

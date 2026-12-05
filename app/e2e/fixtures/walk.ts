@@ -37,15 +37,18 @@ export const testClient = createTestClient({
   transport: http(ANVIL_RPC),
 })
 
+const deployment = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL('../../src/config/local-deployment.json', import.meta.url)),
+    'utf8',
+  ),
+) as { deployBlock: number; contracts: Record<string, Address> }
+
 /** The deploy-generated frontend config: every address the app itself reads. */
-export const deployed = (
-  JSON.parse(
-    readFileSync(
-      fileURLToPath(new URL('../../src/config/local-deployment.json', import.meta.url)),
-      'utf8',
-    ),
-  ) as { contracts: Record<string, Address> }
-).contracts
+export const deployed = deployment.contracts
+
+/** ADR-0010 Tier 1B log-scan floor — never fromBlock: 0n (chain genesis on a mainnet fork). */
+export const deployBlock = BigInt(deployment.deployBlock)
 
 type SeedVault = { address: Address; type: string; targetId: number }
 const seedVaults = JSON.parse(
