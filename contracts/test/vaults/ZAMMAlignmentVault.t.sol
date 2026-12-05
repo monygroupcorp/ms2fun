@@ -13,6 +13,7 @@ import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
 import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegistry.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { FixedPointMathLib } from "solady/utils/FixedPointMathLib.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 contract ZAMMAlignmentVaultTest is Test {
     // Mirror events for expectEmit matching
@@ -87,6 +88,7 @@ contract ZAMMAlignmentVaultTest is Test {
             IAlignmentRegistry(address(registry)),
             TARGET_ID
         );
+        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
 
         vm.deal(alice, 100 ether);
         vm.deal(bob, 100 ether);

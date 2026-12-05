@@ -139,9 +139,9 @@ contract MigrateOwnership is Script {
     /// @dev D7: the best-route quoter, where this network deployed its own rather than pointing at a
     ///      canonical one. Returns `address(0)` when there is nothing to migrate.
     ///
-    ///      It takes no environment variable. Every vault factory carries `cfg.zQuoter` as a public
-    ///      immutable, so the address is read off a contract that uses it and cannot be mistyped or
-    ///      left unset. That matters here because the quoter's operator is invisible to every
+    ///      It takes no environment variable. Every vault factory carries a `defaultAcquirer`, and the
+    ///      acquirer carries `cfg.zQuoter` as a public immutable, so the address is read off a contract
+    ///      that uses it and cannot be mistyped or left unset. That matters here because the quoter's operator is invisible to every
     ///      `owner()` assertion in `_verify`: an unset variable would read as "no quoter" and the
     ///      migration would report success over a route table the deployer EOA can still write.
     ///
@@ -153,7 +153,11 @@ contract MigrateOwnership is Script {
         address[2] memory factories = [_optionalAddress("UNI_VAULT_FACTORY"), _optionalAddress("ZAMM_VAULT_FACTORY")];
         for (uint256 i; i < factories.length; i++) {
             if (factories[i] == address(0)) continue;
-            (bool ok, bytes memory ret) = factories[i].staticcall{ gas: 100_000 }(abi.encodeWithSignature("zQuoter()"));
+            (bool ok, bytes memory ret) =
+                factories[i].staticcall{ gas: 100_000 }(abi.encodeWithSignature("defaultAcquirer()"));
+            if (!ok || ret.length != 32) continue;
+            address acquirer = abi.decode(ret, (address));
+            (ok, ret) = acquirer.staticcall{ gas: 100_000 }(abi.encodeWithSignature("zQuoter()"));
             if (!ok || ret.length != 32) continue;
             address quoter = abi.decode(ret, (address));
             if (quoter == address(0)) continue; // best-route acquisition disabled on this network

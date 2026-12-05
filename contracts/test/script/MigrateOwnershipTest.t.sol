@@ -555,13 +555,19 @@ contract MigrateOwnershipTest is Test {
     // the kind of thing that gets copied forward to a network where it is not small.
 
     /// @dev The starting state the handover has to change, and the reason D7 needs no environment
-    ///      variable: the quoter's address is carried by the vault factory that uses it, as a public
-    ///      immutable, so the migration reads it off chain rather than being told.
+    ///      variable: the quoter's address is carried by the acquirer the vault factory wires into its
+    ///      vaults, as a public immutable, so the migration reads it off chain rather than being told.
     function test_routeQuoter_startsOperatedByTheDeployerAndIsReachableFromTheFactory() public view {
         assertEq(routeQuoter.operator(), deployer, "the quoter starts operated by the deployer");
-        (bool ok, bytes memory ret) = uniVaultFactory.staticcall(abi.encodeWithSignature("zQuoter()"));
-        assertTrue(ok && ret.length == 32, "the vault factory exposes the quoter it was wired with");
+        (bool ok, bytes memory ret) = _defaultAcquirer().staticcall(abi.encodeWithSignature("zQuoter()"));
+        assertTrue(ok && ret.length == 32, "the factory's acquirer exposes the quoter it was wired with");
         assertEq(abi.decode(ret, (address)), address(routeQuoter), "and it is the one under test");
+    }
+
+    function _defaultAcquirer() internal view returns (address) {
+        (bool ok, bytes memory ret) = uniVaultFactory.staticcall(abi.encodeWithSignature("defaultAcquirer()"));
+        require(ok && ret.length == 32, "the vault factory exposes its default acquirer");
+        return abi.decode(ret, (address));
     }
 
     /// @notice The property the migration exists for. After Phase 2 the deployer key cannot write the route
@@ -627,8 +633,8 @@ contract MigrateOwnershipTest is Test {
     function test_routeQuoterStepIsSkippedWhereBestRouteIsDisabled() public {
         _requestHandovers();
         _etchHarness();
-        // The factory's `zQuoter` is immutable, so blank it where the migration reads it from.
-        vm.mockCall(uniVaultFactory, abi.encodeWithSignature("zQuoter()"), abi.encode(address(0)));
+        // The acquirer's `zQuoter` is immutable, so blank it where the migration reads it from.
+        vm.mockCall(_defaultAcquirer(), abi.encodeWithSignature("zQuoter()"), abi.encode(address(0)));
 
         MigrateOwnershipHarness(deployer).migrate(timelock);
         MigrateOwnershipHarness(deployer).verifyAs(timelock);

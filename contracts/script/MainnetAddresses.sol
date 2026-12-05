@@ -42,7 +42,7 @@ library MainnetAddresses {
     /// @dev The canonical zQuoter best-route lens every vault factory is wired against, so an
     ///      alignment buy takes the deepest venue instead of its fixed family pool. This is the
     ///      Ethereum deployment of `lib/zRouter/src/zQuoter.sol`, whose nine-member AMM enum is the
-    ///      one `BestRouteAcquirer` range-checks the returned source word against. The Base
+    ///      one `RouteAcquirer` range-checks the returned source word against. The Base
     ///      deployment (`lib/zRouter/base/zQuoter.sol`, 0x772E2810A471dB2CC7ADA0d37D6395476535889a)
     ///      answers a different six-member enum and is not interchangeable with it.
     address internal constant ZQUOTER = 0x0180Fe9Ae92Cd04dA670F974DE9d928EA69CfA66;

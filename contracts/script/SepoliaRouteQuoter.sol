@@ -3,7 +3,7 @@ pragma solidity ^0.8.20;
 
 /// @title SepoliaRouteQuoter
 /// @notice The on-chain best-route quoter for the Sepolia showcase: the address `cfg.zQuoter`
-///         carries on this network, which makes `BestRouteAcquirer._tryBestRoute` a live path here.
+///         carries on this network, which makes `RouteAcquirer._tryBestRoute` a live path here.
 ///
 ///         Sepolia has no canonical quoter to point at, and the vendored upstream sources cannot
 ///         stand in: `lib/zRouter/base/zQuoter.sol` forwards every call to a hardcoded Base-chain
@@ -22,16 +22,16 @@ pragma solidity ^0.8.20;
 ///         `msg.sender`; the acquirer asks the same question and decodes the same reply as on
 ///         mainnet.
 ///
-///         `amountOut` is a flag, not a price. `BestRouteAcquirer` reads it only as a non-zero
+///         `amountOut` is a flag, not a price. `RouteAcquirer` reads it only as a non-zero
 ///         "route exists" test; the bound the swap executes against is the vault's own
 ///         oracle-derived floor, which this contract cannot influence.
 ///
 ///         An unregistered (vault, token) pair is answered with an empty route, which
-///         `BestRouteAcquirer` reads as "no viable route" and degrades to the vault's own fixed
+///         `RouteAcquirer` reads as "no viable route" and degrades to the vault's own fixed
 ///         leg. Such a vault behaves exactly as with no quoter wired, which is also the right answer
 ///         for a vault whose venue the acquirer has no typed leg for.
 contract SepoliaRouteQuoter {
-    /// @dev Mirrors the upstream nine-member `zQuoter.AMM` that `BestRouteAcquirer` decodes against.
+    /// @dev Mirrors the upstream nine-member `zQuoter.AMM` that `RouteAcquirer` decodes against.
     ///      The last four are declared so the ABI this contract presents is the ABI the acquirer
     ///      expects, and so a widening upstream is visible here; they are refused as route sources.
     enum AMM {
@@ -88,12 +88,12 @@ contract SepoliaRouteQuoter {
     ///      the pool the depth went into: a venue with no depth points converts at an empty pool,
     ///      where the vault's oracle floor refuses them.
     ///
-    ///      A vault whose venue has no typed leg gets no row. `BestRouteAcquirer` dispatches to
+    ///      A vault whose venue has no typed leg gets no row. `RouteAcquirer` dispatches to
     ///      `swapV2/V3/V4/VZ` only; any other venue is reached through the fallback, and an empty
     ///      route is how a vault says "I cannot route this". The four upstream members this contract
     ///      quotes but cannot execute are therefore refused, since a stored row for one would only
     ///      degrade to the fallback and mislead a reader.
-    /// @param feeOrHook The source's second word as `BestRouteAcquirer` will use it: V3/V4 fee in the
+    /// @param feeOrHook The source's second word as `RouteAcquirer` will use it: V3/V4 fee in the
     ///        quoter ABI's BPS units (30 -> the fee-3000 / spacing-60 pool), the full ZAMM `feeOrHook`
     ///        word for `ZAMM`, and unused — so required zero — for the two V2 legs.
     function setRoute(address vault, address token, AMM source, uint256 feeOrHook) external {
@@ -134,7 +134,7 @@ contract SepoliaRouteQuoter {
         operator = newOperator;
     }
 
-    /// @notice The `zQuoter.getQuotes` surface `BestRouteAcquirer` calls.
+    /// @notice The `zQuoter.getQuotes` surface `RouteAcquirer` calls.
     /// @dev Native ETH in only (`tokenIn == address(0)`), which is the only shape the acquirer asks.
     ///      `msg.sender` is the vault: the acquirer is an inlined internal library, so the staticcall
     ///      leaves the vault's own frame.

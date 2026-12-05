@@ -129,7 +129,7 @@ contract ValidateSepolia is Script {
     ///         actually carry code on the chain being validated.
     /// @dev ZAMM and zRouter are third-party CREATE2 singletons pinned by address, unlike the
     ///      protocol contracts the deployment record implies. If either is codeless on the target
-    ///      chain, call sites decode empty returndata and revert: every `BestRouteAcquirer` leg, the
+    ///      chain, call sites decode empty returndata and revert: every `RouteAcquirer` leg, the
     ///      fixed-pool fallback for an alignment-vault acquisition, and every graduated ERC-404
     ///      swap. Fork tests inherit mainnet state, where both exist, so only the live chain
     ///      exposes it.
@@ -149,7 +149,7 @@ contract ValidateSepolia is Script {
         _checkExternalDep(_recordAddress(json, ".contracts.zRouter", "zRouter"), "zRouter");
         _checkExternalDep(ZAMM_V1, "ZAMM V1");
         // `SepoliaRouteQuoter` is deployed by `DeploySepolia`, not a third-party singleton. A
-        // codeless address here does not fail loudly: `BestRouteAcquirer` degrades every acquire
+        // codeless address here does not fail loudly: `RouteAcquirer` degrades every acquire
         // to the fixed pool and the best-route path silently never runs.
         _checkExternalDep(_recordAddress(json, ".contracts.zQuoter", "zQuoter"), "zQuoter (best-route)");
         console.log("");

@@ -12,6 +12,7 @@ import { MockEXECToken } from "../mocks/MockEXECToken.sol";
 import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
 import { MockVaultPriceValidator } from "../mocks/MockVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegistry.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @title Finding6_HardcodedDeadlineTest
 /// @notice Verifies that ZAMMAlignmentVault uses block.timestamp + 15 min (not type(uint256).max)
@@ -58,6 +59,7 @@ contract Finding6_HardcodedDeadlineTest is Test {
             IAlignmentRegistry(address(registry)),
             1
         );
+        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
 
         // Seed: contribute + convert (exercises the swapVZ deadline codepath)
         vm.deal(alice, 100 ether);

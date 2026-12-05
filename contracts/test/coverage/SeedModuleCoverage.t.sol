@@ -750,7 +750,7 @@ contract SeedModuleCoverageTest is Test {
 
         // THE EXECUTED VENUE MUST BE THE CURATED ONE. The registry curates `Venue.UNI_V4` on the
         // 1%/200 tier and the vault LPs into that same tier, but the venue the buy actually executes
-        // on is decided HERE and nowhere else — `BestRouteAcquirer._tryBestRoute` switches on
+        // on is decided HERE and nowhere else — `RouteAcquirer._tryBestRoute` switches on
         // `best.source`, so a pin naming a different AMM sends the convert to a pool the registry
         // never curated while every registry read-back above still passes. The fee is asserted
         // alongside it because the source alone does not pick a pool: the acquirer multiplies
@@ -780,7 +780,7 @@ contract SeedModuleCoverageTest is Test {
     /// @dev The showcase's quoter is deployed with an EMPTY table, before any vault exists, and
     ///      filled one row at a time as each vault's pool is given depth. So the property that makes
     ///      that ordering safe is the one worth pinning: an unregistered pair is answered with no
-    ///      route, which `BestRouteAcquirer` reads as "fall back to the fixed pool" — i.e. a vault
+    ///      route, which `RouteAcquirer` reads as "fall back to the fixed pool" — i.e. a vault
     ///      the table has not been told about behaves exactly as it would with no quoter at all.
     function test_sepoliaRouteQuoter_unregisteredVaultGetsNoRoute() public {
         SepoliaRouteQuoter quoter = new SepoliaRouteQuoter(address(this));
