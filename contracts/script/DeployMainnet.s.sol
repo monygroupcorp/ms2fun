@@ -27,7 +27,7 @@ import { RouteAcquirer } from "../src/shared/RouteAcquirer.sol";
 ///         hook, baked into its init code at graduation, so this is the number every pool graduating
 ///         from day one keeps for good.
 contract DeployMainnet is DeployCore {
-    function run() public {
+    function run() public virtual {
         require(
             msg.sender == SepoliaSalts.DEPLOYER,
             "DeployMainnet: sender is not the deployer the salt set is bound to (see script/SepoliaSalts.sol)"

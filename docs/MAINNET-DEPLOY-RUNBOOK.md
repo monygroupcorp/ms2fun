@@ -97,6 +97,9 @@ As Sepolia §4, against an anvil fork of mainnet, from the vanity deployer addre
 - one ERC-1155 collection created, one mint, one creator withdraw;
 - one ERC-404 collection bought to graduation, so the liquidity module's residual (A-C5) is
   measured and checklist entry 3 can be struck;
+- the acquirer rotated (§6): a second `RouteAcquirer` deployed, every launch Uni and ZAMM vault and
+  both factory defaults moved onto it through the Safe and the Timelock, and the CULT Uni vault
+  converting 0.05 ETH twice through it;
 - gas totals recorded.
 
 One command runs all of it, starting and stopping its own fork, and writes the record:
@@ -287,3 +290,48 @@ Then load `https://noesis.gwei.domains/`, check the footer names the commit, and
 - The announcement is posted by the account it is published under.
 - What is irreversible (Sepolia §8) is unchanged here, with one addition for mainnet: from the
   handover on, the Safe's signer set is the protocol's root of trust.
+
+## 6. Rotating the acquirer
+
+Every Uni and ZAMM vault buys its token through one `RouteAcquirer`, which it reaches through an
+address its factory owner can change. The acquirer is stateless and ownerless, and what it routes
+through (the zRouter, the zQuoter and the known-venue table) is fixed when it is built. A defect in
+how a vault buys its token is therefore repaired by deploying a corrected acquirer and moving the
+vaults onto it in one governed batch, not by deploying new vaults. A vault checks every buy itself,
+against its minimum out and the exact ETH it spent, so a bad acquirer can fail a convert but cannot
+take the vault's funds.
+
+`script/RotateAcquirer.s.sol` carries the procedure; the §3 rehearsal runs it end to end on the fork
+(step 8). Build the fix into `RouteAcquirer` or into `DeployMainnet`'s config first (the router,
+the quoter, or a token's `knownVenue`), on a reviewed commit, with a fork test showing the failing
+token bought.
+
+```sh
+cd contracts
+export DEPLOY_RECORD=deployments/mainnet.json
+
+# 1. Deploy the new acquirer. Any key can: the contract has no owner.
+forge script script/RotateAcquirer.s.sol --sig "deployAcquirer()" --rpc-url "$MAINNET_RPC_URL" \
+  --account noesis-deployer --sender "$DEPLOYER" --broadcast
+export NEW_ACQUIRER=<the address it printed>
+
+# 2. Print the batch: setDefaultAcquirer on both vault factories, then setVaultAcquirer for every
+#    Uni and ZAMM vault in the record, each through its own factory. With TIMELOCK_ADDRESS set it
+#    also prints the propose() calldata the Safe sends to the Timelock.
+TIMELOCK_ADDRESS=$TIMELOCK forge script script/RotateAcquirer.s.sol --sig "printRotationBatch()" \
+  --rpc-url "$MAINNET_RPC_URL"
+
+# 3. Propose it through the Safe, wait out the 24h delay, execute it (§4.5's path).
+
+# 4. Read it back: both factory defaults and every vault in the record hold the new acquirer.
+forge script script/RotateAcquirer.s.sol --sig "verify()" --rpc-url "$MAINNET_RPC_URL"
+```
+
+The batch is built from the record's vault list. A vault the Timelock deployed after launch is not
+in the record: add its `setVaultAcquirer` call to the batch, or add the vault to the record first.
+Vaults deployed after the batch executes take the new default and need nothing. The Aave
+endowment vaults buy nothing and have no acquirer.
+
+Until the batch executes, the vaults keep buying through the old acquirer. A convert that fails
+there reverts and leaves the contributions pending, so nothing is lost while the proposal waits; the
+converts go through once it lands.
