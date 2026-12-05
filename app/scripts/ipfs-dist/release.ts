@@ -1,14 +1,15 @@
 /**
- * One-command Sepolia release of the IPFS distribution: `pnpm release:sepolia`.
+ * One-command release of the IPFS distribution: `pnpm release:sepolia` or `pnpm release:mainnet`.
  *
  * Walks the release the runbook used to describe as separate steps, and refuses at the first one
  * that would make the pin wrong:
  *
  *   1. the tree is clean and HEAD is `origin/main` (a pin cannot be edited, so it must name a commit
  *      that is on main, not a local experiment);
- *   2. the chain is Sepolia — `VITE_CHAIN_ID` set to anything else, mainnet above all, is refused
- *      rather than overridden;
- *   3. `publish:preflight --probe`, then `build:ipfs` (which packs `dist/ipfs.car`);
+ *   2. the chain is the one the command names — `VITE_CHAIN_ID` set to any other is refused rather
+ *      than overridden, so a Sepolia shell cannot produce a mainnet pin or the reverse;
+ *   3. `publish:preflight --probe`, then `build:ipfs` (which packs `dist/ipfs.car`). For mainnet
+ *      this refuses until `src/config/mainnet-deployment.json` carries the deployed addresses;
  *   4. the CAR is copied to `releases/noesis_v<N>.car` beside a release record (commit, CID, art
  *      service, CAR sha256);
  *   5. with `PINATA_JWT` in the operator's shell, the CAR is pinned to Pinata under the same name,
@@ -28,8 +29,18 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } fro
 import { resolve } from 'node:path'
 import { CarReader } from '@ipld/car'
 
-/** The only chain this command releases for. */
-export const RELEASE_CHAIN_ID = 11155111
+/** The chains a release is built for, by the word the command is run with. */
+export const RELEASE_CHAINS = { sepolia: 11155111, mainnet: 1 } as const
+
+export type ReleaseTarget = keyof typeof RELEASE_CHAINS
+
+/** The chain id `word` names, or why it names none. */
+export function releaseChainId(word: string | undefined): number | string {
+  if (word !== undefined && Object.hasOwn(RELEASE_CHAINS, word)) {
+    return RELEASE_CHAINS[word as ReleaseTarget]
+  }
+  return `name the chain to release: ${Object.keys(RELEASE_CHAINS).join(' or ')} (got ${word ?? 'nothing'})`
+}
 
 const PINATA_UPLOAD_URL = 'https://uploads.pinata.cloud/v3/files'
 const PINATA_LIST_URL = 'https://api.pinata.cloud/v3/files/public'
@@ -51,14 +62,11 @@ export interface TreeState {
   originMain: string
 }
 
-/** Every reason the tree is not releasable; empty when it is. */
-export function assertReleasable(state: TreeState): string[] {
+/** Every reason the tree is not releasable for `chainId`; empty when it is. */
+export function assertReleasable(state: TreeState, chainId: number): string[] {
   const reasons: string[] = []
-  if (state.chainIdEnv !== undefined && state.chainIdEnv !== String(RELEASE_CHAIN_ID)) {
-    reasons.push(
-      `VITE_CHAIN_ID is ${state.chainIdEnv}; this command releases chain ${RELEASE_CHAIN_ID} only` +
-        (state.chainIdEnv === '1' ? ' and never mainnet' : ''),
-    )
+  if (state.chainIdEnv !== undefined && state.chainIdEnv !== String(chainId)) {
+    reasons.push(`VITE_CHAIN_ID is ${state.chainIdEnv}; this release is for chain ${chainId}`)
   }
   if (state.porcelain.trim() !== '') {
     reasons.push('the working tree has uncommitted changes; a pin must name a commit')
@@ -204,22 +212,30 @@ function localReleaseNames(): string[] {
 }
 
 async function main(): Promise<void> {
+  const chainId = releaseChainId(process.argv[2])
+  if (typeof chainId === 'string') {
+    console.error(`release refused: ${chainId}`)
+    process.exit(1)
+  }
   git('fetch', '--quiet', 'origin', 'main')
   const head = git('rev-parse', 'HEAD')
-  const reasons = assertReleasable({
-    chainIdEnv: process.env.VITE_CHAIN_ID,
-    buildCommitEnv: process.env.VITE_BUILD_COMMIT,
-    porcelain: git('status', '--porcelain'),
-    head,
-    originMain: git('rev-parse', 'origin/main'),
-  })
+  const reasons = assertReleasable(
+    {
+      chainIdEnv: process.env.VITE_CHAIN_ID,
+      buildCommitEnv: process.env.VITE_BUILD_COMMIT,
+      porcelain: git('status', '--porcelain'),
+      head,
+      originMain: git('rev-parse', 'origin/main'),
+    },
+    chainId,
+  )
   if (reasons.length > 0) {
     console.error('release refused:')
     for (const reason of reasons) console.error(`  - ${reason}`)
     process.exit(1)
   }
 
-  const env = { ...process.env, VITE_CHAIN_ID: String(RELEASE_CHAIN_ID) }
+  const env = { ...process.env, VITE_CHAIN_ID: String(chainId) }
   run('publish:preflight', ['--probe'], env)
   run('build:ipfs', [], env)
 
@@ -239,7 +255,7 @@ async function main(): Promise<void> {
   const record: ReleaseRecord = {
     release,
     name,
-    chainId: RELEASE_CHAIN_ID,
+    chainId,
     commit: head,
     cid,
     artService: process.env.VITE_ART_SERVICE || null,
@@ -255,7 +271,7 @@ async function main(): Promise<void> {
   const save = () => writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`)
   save()
 
-  console.log(`release: ${name}  commit ${head.slice(0, 8)}  cid ${cid}`)
+  console.log(`release: ${name}  chain ${chainId}  commit ${head.slice(0, 8)}  cid ${cid}`)
   console.log(`release: car    ${resolve(RELEASES_DIR, carFile)} sha256 ${record.car.sha256}`)
   console.log(`release: record ${recordPath}`)
 
@@ -271,7 +287,9 @@ async function main(): Promise<void> {
     `release: pinned ${name} on Pinata as ${record.pinata.cid}` +
       (record.pinata.duplicate ? ' (already pinned)' : ''),
   )
-  console.log(`release: next   point both names at ${cid}, then pnpm release:verify ${cid}`)
+  console.log(
+    `release: next   point both names at ${cid}, then pnpm release:verify ${cid} ${process.argv[2]}`,
+  )
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(import.meta.filename)) {

@@ -1,14 +1,14 @@
 /**
- * `pnpm release:verify <cid>`: proves a Sepolia release is what both names now serve.
+ * `pnpm release:verify <cid> <sepolia|mainnet>`: proves a release is what both names now serve.
  *
- * Run after the names were pointed at `<cid>`, from the tree `release:sepolia` built (so
+ * Run after the names were pointed at `<cid>`, from the tree the release command built (so
  * `dist/ipfs/` is that release's bundle). It:
  *
  *   1. polls each name until its gateway's `x-ipfs-cid` header equals `<cid>` — a record write is
  *      read by the gateway on its own cadence, so the first look after the transaction may be stale;
  *   2. fails unless each name's served `index.html` is byte-identical to the local build's;
- *   3. fails unless the JavaScript that `index.html` loads bakes `VITE_CHAIN_ID` 11155111 and the
- *      Sepolia master registry address — the two values whose absence once shipped a site that
+ *   3. fails unless the JavaScript that `index.html` loads bakes the release's `VITE_CHAIN_ID` and that
+ *      chain's master registry address — the two values whose absence once shipped a site that
  *      talked to the wrong chain;
  *   4. fails unless an independent IPFS gateway, not either name's own, retrieves `<cid>` and
  *      serves the same `index.html`.
@@ -18,9 +18,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { RELEASE_CHAIN_ID } from './release'
+import { CONFIG_BY_CHAIN_ID } from '../assert-publishable'
+import { releaseChainId } from './release'
 
-/** The names a Sepolia release is pointed at, as their gateways serve them. */
+/** The names a release is pointed at, as their gateways serve them. */
 export const RELEASE_ORIGINS = ['https://noesis.gwei.domains/', 'https://noesis.wei.domains/']
 
 /**
@@ -47,14 +48,14 @@ export function scriptRefs(html: string): string[] {
   return [...refs]
 }
 
-/** Why `bundle` is not a Sepolia build; empty when it bakes both the chain id and the registry. */
-export function bundleReasons(bundle: string, registry: string): string[] {
+/** Why `bundle` is not a build for `chainId`; empty when it bakes both the chain id and the registry. */
+export function bundleReasons(bundle: string, registry: string, chainId: number): string[] {
   const reasons: string[] = []
-  if (!new RegExp(`VITE_CHAIN_ID:\\s*["'\`]${RELEASE_CHAIN_ID}["'\`]`).test(bundle)) {
-    reasons.push(`the bundle does not bake VITE_CHAIN_ID ${RELEASE_CHAIN_ID}`)
+  if (!new RegExp(`VITE_CHAIN_ID:\\s*["'\`]${chainId}["'\`]`).test(bundle)) {
+    reasons.push(`the bundle does not bake VITE_CHAIN_ID ${chainId}`)
   }
   if (!bundle.toLowerCase().includes(registry.toLowerCase())) {
-    reasons.push(`the bundle does not carry the Sepolia master registry ${registry}`)
+    reasons.push(`the bundle does not carry the chain ${chainId} master registry ${registry}`)
   }
   return reasons
 }
@@ -113,6 +114,7 @@ export interface VerifyInput {
   cid: string
   localIndex: string
   registry: string
+  chainId: number
   origins?: string[]
   gateways?: string[]
   poll?: PollOptions
@@ -126,6 +128,7 @@ export async function verifyRelease(input: VerifyInput): Promise<string[]> {
     cid,
     localIndex,
     registry,
+    chainId,
     origins = RELEASE_ORIGINS,
     gateways = INDEPENDENT_GATEWAYS,
     fetchImpl = fetch,
@@ -154,11 +157,11 @@ export async function verifyRelease(input: VerifyInput): Promise<string[]> {
       const bundle = (
         await Promise.all(scripts.map((path) => getText(new URL(path, origin).href, fetchImpl)))
       ).join('\n')
-      const bundleProblems = bundleReasons(bundle, registry)
+      const bundleProblems = bundleReasons(bundle, registry, chainId)
       reasons.push(...bundleProblems.map((reason) => `${origin}: ${reason}`))
       if (bundleProblems.length === 0) {
         log(
-          `${origin} index.html matches the local build; bundle is Sepolia (${scripts.length} scripts)`,
+          `${origin} index.html matches the local build; bundle is chain ${chainId} (${scripts.length} scripts)`,
         )
       }
     } catch (error) {
@@ -188,19 +191,23 @@ const APP_DIR = resolve(import.meta.dirname, '..', '..')
 
 async function main(): Promise<void> {
   const cid = process.argv[2]
-  if (!cid || !/^baf[a-z2-7]+$/.test(cid)) {
-    console.error('usage: pnpm release:verify <cid>   (a CIDv1, as release:sepolia printed it)')
+  const chainId = releaseChainId(process.argv[3])
+  if (!cid || !/^baf[a-z2-7]+$/.test(cid) || typeof chainId === 'string') {
+    console.error(
+      'usage: pnpm release:verify <cid> <sepolia|mainnet>   (a CIDv1, as the release printed it)',
+    )
     process.exit(1)
   }
   const localIndex = readFileSync(resolve(APP_DIR, 'dist', 'ipfs', 'index.html'), 'utf8')
   const deployment = JSON.parse(
-    readFileSync(resolve(APP_DIR, 'src', 'config', 'sepolia-deployment.json'), 'utf8'),
+    readFileSync(resolve(APP_DIR, CONFIG_BY_CHAIN_ID[chainId]), 'utf8'),
   ) as { contracts: { MasterRegistryV1: string } }
 
   const reasons = await verifyRelease({
     cid,
     localIndex,
     registry: deployment.contracts.MasterRegistryV1,
+    chainId,
     log: (line) => console.log(`verify: ${line}`),
   })
   if (reasons.length > 0) {
