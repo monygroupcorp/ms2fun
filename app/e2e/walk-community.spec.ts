@@ -20,8 +20,8 @@ import {
   parseEventLogs,
   toHex,
   type Address,
-  type Page,
 } from 'viem'
+import type { Page } from '@playwright/test'
 import {
   adminTest,
   test,
@@ -37,6 +37,7 @@ import {
 import { goToStep, launchErc1155 } from './fixtures/launch'
 import {
   client,
+  deployBlock,
   deployed,
   earnVaultFees,
   forkChain,
@@ -140,7 +141,7 @@ test.describe.serial('walk C-19, B-16 · a held community share, delivered', () 
     const logs = await client.getContractEvents({
       ...registry,
       eventName: 'AlignmentTargetRegistered',
-      fromBlock: 0n,
+      fromBlock: deployBlock,
     })
     targetId = logs.filter((l) => l.args.title === title).at(-1)!.args.targetId!
 
@@ -331,7 +332,7 @@ test.describe.serial('walk B-17 · a closed funding round, its residue delivered
       const logs = await client.getContractEvents({
         ...registry,
         eventName: 'AlignmentTargetRegistered',
-        fromBlock: 0n,
+        fromBlock: deployBlock,
       })
       targetId = logs.filter((l) => l.args.title === title).at(-1)!.args.targetId!
 

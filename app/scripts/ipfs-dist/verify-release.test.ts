@@ -55,6 +55,7 @@ function verify(sites: Record<string, Site>, gateways?: Gateways) {
     cid: CID,
     localIndex: INDEX,
     registry: REGISTRY,
+    chainId: 11155111,
     origins: ORIGINS,
     gateways: [GATEWAY, BACKUP],
     poll: fast,
@@ -67,11 +68,21 @@ test('index.html script and modulepreload refs are the bundle', () => {
 })
 
 test('a Sepolia bundle passes; a mainnet one or one without the registry does not', () => {
-  expect(bundleReasons(SEPOLIA_BUNDLE, REGISTRY)).toEqual([])
-  expect(bundleReasons('VITE_CHAIN_ID:"1"', REGISTRY)).toHaveLength(2)
-  expect(bundleReasons('VITE_CHAIN_ID:"11155111"', REGISTRY)).toEqual([
-    `the bundle does not carry the Sepolia master registry ${REGISTRY}`,
+  expect(bundleReasons(SEPOLIA_BUNDLE, REGISTRY, 11155111)).toEqual([])
+  expect(bundleReasons('VITE_CHAIN_ID:"1"', REGISTRY, 11155111)).toHaveLength(2)
+  expect(bundleReasons('VITE_CHAIN_ID:"11155111"', REGISTRY, 11155111)).toEqual([
+    `the bundle does not carry the chain 11155111 master registry ${REGISTRY}`,
   ])
+})
+
+test('a mainnet release passes only a mainnet bundle', () => {
+  const mainnet = `const e={VITE_CHAIN_ID:\`1\`};const r="${REGISTRY.toLowerCase()}"`
+  expect(bundleReasons(mainnet, REGISTRY, 1)).toEqual([])
+  expect(bundleReasons(SEPOLIA_BUNDLE, REGISTRY, 1)).toEqual([
+    'the bundle does not bake VITE_CHAIN_ID 1',
+  ])
+  // `1` must not match as a prefix of a longer chain id.
+  expect(bundleReasons('VITE_CHAIN_ID:"1337"' + REGISTRY, REGISTRY, 1)).toHaveLength(1)
 })
 
 test('polling waits until the name serves the CID', async () => {

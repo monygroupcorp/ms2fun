@@ -6,7 +6,8 @@
  * another spec reads is changed — then drives that collection's creator-admin panel and its mint
  * surface, requiring every write to mine successfully (`sends`).
  */
-import type { Address, Page } from 'viem'
+import type { Address } from 'viem'
+import type { Page } from '@playwright/test'
 import { test, adminTest, expect, connectWallet, ADMIN, COLLECTOR } from './fixtures/anvilWallet'
 import { goToStep, launchCollection, launchErc1155 } from './fixtures/launch'
 import { client, deployed, earnVaultFees, seedVault, sends, testClient } from './fixtures/walk'

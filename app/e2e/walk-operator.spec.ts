@@ -24,8 +24,8 @@ import {
   http,
   parseEther,
   type Address,
-  type Page,
 } from 'viem'
+import type { Page } from '@playwright/test'
 import {
   test as deployerTest,
   adminTest,
@@ -38,6 +38,7 @@ import {
 import { launchErc1155 } from './fixtures/launch'
 import {
   client,
+  deployBlock,
   deployed,
   forkChain,
   freshAddress,
@@ -72,7 +73,7 @@ async function targetIdOf(title: string): Promise<bigint> {
     address: deployed.AlignmentRegistryV1,
     abi: alignmentRegistryV1Abi,
     eventName: 'AlignmentTargetRegistered',
-    fromBlock: 0n,
+    fromBlock: deployBlock,
   })
   const hit = logs.filter((l) => l.args.title === title).at(-1)
   if (!hit?.args.targetId) throw new Error(`no target registered as ${title}`)
@@ -193,7 +194,7 @@ adminTest('walk O-1 … O-13 · the registries, as their owner @fork', async ({ 
       `Walk Reject Target ${run}`,
       'submitted for the operator walk to reject',
       'ipfs://walk-reject',
-      [{ token: rejectToken, symbol: 'WREJ', info: 'walk reject asset' }],
+      [{ token: rejectToken, symbol: 'WREJ', info: 'walk reject asset', metadataURI: '' }],
     ],
     value: rejectDeposit,
   })

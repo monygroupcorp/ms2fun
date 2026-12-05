@@ -35,7 +35,8 @@
     "ipfs:latency": "tsx scripts/ipfs-gateway-latency.ts",
     "publish:preflight": "tsx scripts/assert-publishable.ts",
     "rpc:check": "tsx scripts/check-rpcs.ts",
-    "release:sepolia": "tsx scripts/ipfs-dist/release.ts",
+    "release:sepolia": "tsx scripts/ipfs-dist/release.ts sepolia",
+    "release:mainnet": "tsx scripts/ipfs-dist/release.ts mainnet",
     "release:verify": "tsx scripts/ipfs-dist/verify-release.ts",
     "release:point": "tsx scripts/ipfs-dist/release-point.ts",
     "art:examples": "tsx scripts/art-examples/write.ts"
