@@ -51,6 +51,10 @@
       "artifact": "QueryAggregator.sol"
     },
     {
+      "name": "RouteAcquirer",
+      "artifact": "RouteAcquirer.sol"
+    },
+    {
       "name": "ERC404Factory",
       "artifact": "ERC404Factory.sol"
     },
@@ -701,6 +705,26 @@
     {
       "match": "*.defaultAcquirer",
       "why": "A wired venue address, stamped into each vault a factory deploys. See acquirer."
+    },
+    {
+      "match": "*.zQuoter",
+      "why": "A wired venue address: the quoter an acquirer asks for the best route. See masterRegistry."
+    },
+    {
+      "match": "RouteAcquirer.acquireV4",
+      "why": "Called by a Uni vault inside its own convert, with the vault's ETH. A user reaches it through the vault's convert, never directly."
+    },
+    {
+      "match": "RouteAcquirer.acquireVZ",
+      "why": "Called by a ZAMM vault inside its own convert. See acquireV4."
+    },
+    {
+      "match": "RouteAcquirer.knownVenueOf",
+      "why": "Venue wiring fixed when the acquirer is deployed: the pool a token is bought through when no quoted route applies. Changing it is a new acquirer and a rotation. See setVaultAcquirer."
+    },
+    {
+      "match": "RouteAcquirer.QUOTE_GAS",
+      "why": "A constant bounding the gas each per-venue quote may spend. Nothing a user does chooses it or sees it."
     },
     {
       "match": "*.poolManager",
