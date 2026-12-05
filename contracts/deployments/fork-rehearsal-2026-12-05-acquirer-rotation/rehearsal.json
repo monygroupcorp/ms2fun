@@ -1,0 +1,232 @@
+{
+  "forkRehearsal": {
+    "channel": "mainnet-fork",
+    "note": "Fork only. Nothing here was broadcast to mainnet."
+  },
+  "startedAt": "2026-12-05T22:08:53.052Z",
+  "finishedAt": "2026-12-05T22:09:46.256Z",
+  "commit": "fecbdb1703424db5143ad0fcc794c008bdfc8cfc",
+  "workingTreeDirty": false,
+  "forkBlock": "26566870",
+  "forkBaseFeeWei": "379947266",
+  "deployer": "0x000888695d3e361434f67D9dbd110f1A443822b9",
+  "safe": "0xBCE7DF8d399F145745C660DecB9ef50CA723d262",
+  "timelock": "0x637e604cc789ffa65da4a1b6c38ac09d9eed7f81",
+  "titheOn": true,
+  "registryOwners": {
+    "MasterRegistry": "0x637E604CC789FfA65da4a1b6C38Ac09d9EEd7f81",
+    "ProtocolTreasury": "0x637E604CC789FfA65da4a1b6C38Ac09d9EEd7f81",
+    "FeaturedQueueManager": "0x637E604CC789FfA65da4a1b6C38Ac09d9EEd7f81",
+    "GlobalMessageRegistry": "0x637E604CC789FfA65da4a1b6C38Ac09d9EEd7f81",
+    "AlignmentRegistry": "0x637E604CC789FfA65da4a1b6C38Ac09d9EEd7f81",
+    "ComponentRegistry": "0x637E604CC789FfA65da4a1b6C38Ac09d9EEd7f81"
+  },
+  "ownershipSweep": {
+    "contractsCreated": 82,
+    "proxyImplementationsExcluded": 6,
+    "swept": 76
+  },
+  "contractsStillOwnedByDeployer": [],
+  "gas": {
+    "steps": [
+      {
+        "step": "DeployMainnet",
+        "txs": 113,
+        "gas": "92032416"
+      },
+      {
+        "step": "DeployTimelock",
+        "txs": 2,
+        "gas": "1136798"
+      },
+      {
+        "step": "MigrateOwnership phase 1: Safe proposes",
+        "txs": 1,
+        "gas": "71941"
+      },
+      {
+        "step": "MigrateOwnership phase 1: Timelock executes",
+        "txs": 1,
+        "gas": "264927"
+      },
+      {
+        "step": "MigrateOwnership phase 2",
+        "txs": 29,
+        "gas": "894445"
+      },
+      {
+        "step": "alignment tithe on: Safe proposes",
+        "txs": 1,
+        "gas": "55688"
+      },
+      {
+        "step": "alignment tithe on: Timelock executes",
+        "txs": 1,
+        "gas": "65009"
+      },
+      {
+        "step": "collections: create",
+        "txs": 5,
+        "gas": "3466343"
+      },
+      {
+        "step": "collections: mint, withdraw, buy out, graduate",
+        "txs": 4,
+        "gas": "8829128"
+      },
+      {
+        "step": "acquirer rotation: deploy the second acquirer",
+        "txs": 1,
+        "gas": "948020"
+      },
+      {
+        "step": "acquirer rotation: Safe proposes",
+        "txs": 1,
+        "gas": "100653"
+      },
+      {
+        "step": "acquirer rotation: Timelock executes",
+        "txs": 1,
+        "gas": "240471"
+      },
+      {
+        "step": "CULT reference pool pinned: Safe proposes",
+        "txs": 1,
+        "gas": "57416"
+      },
+      {
+        "step": "CULT reference pool pinned: Timelock executes",
+        "txs": 1,
+        "gas": "107395"
+      },
+      {
+        "step": "acquirer rotation: CULT Uni vault, contribution 1",
+        "txs": 1,
+        "gas": "110054"
+      },
+      {
+        "step": "acquirer rotation: CULT Uni vault, convert 1",
+        "txs": 1,
+        "gas": "1804783"
+      },
+      {
+        "step": "acquirer rotation: CULT Uni vault, contribution 2",
+        "txs": 1,
+        "gas": "43280"
+      },
+      {
+        "step": "acquirer rotation: CULT Uni vault, convert 2",
+        "txs": 1,
+        "gas": "1703068"
+      }
+    ],
+    "deployer": {
+      "txs": 144,
+      "gas": "94063659",
+      "spentAtForkBaseFeeWei": "2911057141350831",
+      "at1GweiEth": "0.094063659",
+      "at30GweiEth": "2.82190977"
+    },
+    "total": "111931835"
+  },
+  "collections": {
+    "coinBurned": "59340544",
+    "creatorGainedEth": "275",
+    "erc1155": "0xA50c25e9c60c52B16443b5b3839736cBEf27C419",
+    "erc1155CreatorPaid": "8000000000000000",
+    "erc1155MintCost": "10000000000000000",
+    "erc1155Withdrawn": "10000000000000000",
+    "erc404": "0xDBf1e372995Ab3537a2dd9A671ecbF4A4787a6cC",
+    "erc404BuyCost": "5050000000000000033",
+    "erc404Hooked": true,
+    "erc404LpLeg": "4000000000000000027",
+    "erc404Preset": "0",
+    "erc404Raise": "5000000000000000033",
+    "instanceEthAfter": "0",
+    "lpLegEthNotPlaced": "343",
+    "moduleCoinResidual": "0",
+    "moduleEthResidual": "0",
+    "poolTookCoin": "9999999999999999940659456",
+    "poolTookEth": "3999999999999999684",
+    "treasuryGainedEth": "50000000000000003",
+    "moduleEthResidualOnChain": "0",
+    "moduleCoinResidualOnChain": "0"
+  },
+  "acquirerRotation": {
+    "previousAcquirer": "0x5524B257A9D5Da64a64159dE9bAd5162A86FF21A",
+    "newAcquirer": "0x858a04949d4950d13b6d2ec7d9b7d04fb7b1cdde",
+    "batchCalls": 12,
+    "vaultsRotated": [
+      {
+        "address": "0x26d20Cd4f439c878077716EC6772cd66781fF0DD",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0xEcbd469251A0270029B6B3881c713a213400352f",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0x1565248780262eF7b2df54a243aa9A098CAB2185",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0x81B3359031F080F7D267593cfBFcd4583c409dc6",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0x0Ea7AFAc3B2A93014e77b1F4A9BD9b780f7E6112",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0xCBeCf38a69eB6E38699088ACB683c768da095409",
+        "type": "ZAMM"
+      },
+      {
+        "address": "0x8Cf70A0feaC1FE776bfbCe80eF92B07A4392Bf21",
+        "type": "ZAMM"
+      },
+      {
+        "address": "0x78E4AB83178Dd10473ba43bd3Bc6A0851148009F",
+        "type": "ZAMM"
+      },
+      {
+        "address": "0xa8f8bD06E101C9cF5b4Ab010c47981F378ff2096",
+        "type": "ZAMM"
+      },
+      {
+        "address": "0x0dA904C02f7Ca964C402E3653242642CA9B51c55",
+        "type": "ZAMM"
+      }
+    ],
+    "factoryDefaults": {
+      "UNI": "0x858a04949D4950D13B6d2ec7D9B7D04fB7b1cDDE",
+      "ZAMM": "0x858a04949D4950D13B6d2ec7D9B7D04fB7b1cDDE"
+    },
+    "cultUniVault": "0x26d20Cd4f439c878077716EC6772cd66781fF0DD",
+    "cultReferencePool": "0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2",
+    "converts": [
+      {
+        "contributionWei": "50000000000000000",
+        "ethPaidToNewAcquirerWei": "500950000000000035",
+        "cultBoughtThroughNewAcquirer": "8733074144020788576704437",
+        "lpUnitsBefore": "0",
+        "lpUnitsAfter": "2077175120309777289120",
+        "pendingEthAfterWei": "6890702062168858",
+        "gasUsed": "1804783"
+      },
+      {
+        "contributionWei": "50000000000000000",
+        "ethPaidToNewAcquirerWei": "28445351031084429",
+        "cultBoughtThroughNewAcquirer": "495306010723834949492044",
+        "lpUnitsBefore": "2077175120309777289120",
+        "lpUnitsAfter": "2194984416950164156051",
+        "pendingEthAfterWei": "424228584740607",
+        "gasUsed": "1703068"
+      }
+    ],
+    "newAcquirerResidual": {
+      "wei": "0",
+      "cult": "0"
+    }
+  }
+}

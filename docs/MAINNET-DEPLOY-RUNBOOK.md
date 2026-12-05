@@ -122,10 +122,18 @@ broadcast into a spike.
 **Record.** Write the run under `contracts/deployments/fork-rehearsal-<date>/`, as the 2026-09-28
 Sepolia rehearsal was.
 
-Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11-17/` (f5fcfa65) and
-`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51), all passing; the
-last is the first since the vault sell-leg and tier changes. None is the freeze run: the rehearsal is
-re-run on the exact commit that will be broadcast.
+Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11-17/` (f5fcfa65),
+`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51) and
+`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17), all passing. The last is the launch gate:
+it is the first with the rotatable acquirer, and the first to rotate it (§6) through the Safe and the
+Timelock and then convert the CULT Uni vault twice. None is the freeze run: the rehearsal is re-run on
+the exact commit that will be broadcast.
+
+**Open: reference pools.** That run found that `DeployMainnet` pins no reference pool, and a Uni or
+ZAMM vault's convert reverts `NoReferencePool()` until the registry's owner pins one for its
+`(target, token)`. The rehearsal pins CULT's through the Timelock before its converts. The other four
+targets have none, so their vaults cannot convert after launch until each is pinned by its own
+governed `setReferencePool` call.
 
 ## 4. Launch day
 
