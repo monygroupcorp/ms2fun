@@ -5,7 +5,8 @@ script substituted and the mainnet-only steps added. Where a step below says "as
 section is the instruction and this page records only what differs. Nothing here is signed before
 the fork rehearsal in §3 passes on the exact commit that will be broadcast.
 
-Written 2026-10-19. The first launch date, Tuesday 2026-11-17, was not taken (§1).
+Written 2026-10-19; §0, §2 and §4 brought current on 2026-12-05. The first launch date, Tuesday
+2026-11-17, was not taken (§1).
 
 ## 0. Starting state
 
@@ -27,8 +28,18 @@ Read on 2026-10-19 against `main` at 8a3f798b and live chain state, with later r
   passes the real Safe as `cfg.safe`, so `DeployCore` constructs no `MockSafe`; governance itself is
   installed by `DeployTimelock` and the handover (Sepolia §5.5, §9). Nothing yet asserts the
   registries' owner after the handover (`contracts/docs/PRE-MAINNET-CHECKLIST.md`, entry 4).
-- Two deploy-time choices remain open in `DeployMainnet`: the alignment-target roster and the
-  tithe pair `hookFeeBips` / `lpFeeRate`. The tithe switch ships OFF either way.
+- ~~Two deploy-time choices remain open in `DeployMainnet`: the alignment-target roster and the
+  tithe pair.~~ Both settled. The roster is five communities (TAC joins after launch, through the
+  Timelock). The tithe ships LIVE at 1% (`hookFeeBips = 100`, `lpFeeRate = 3000`), decided
+  2026-11-10; it is switched on by a governed call after the handover (§4.6), not by the deploy.
+
+Read again on 2026-12-05 at mainnet block 26,565,241:
+
+- The deployer has nonce 0 and a balance of **0 ETH**.
+- The Safe answers `getOwners()` = `[0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6]`,
+  `getThreshold()` = 1, `nonce()` = 0.
+- CreateX has code. The §4.1 salt loop prints `0x` for all twelve addresses: the six proxies and the
+  six registries are unspent.
 
 ## 1. Launch schedule and open decisions
 
@@ -55,9 +66,12 @@ Decisions that gate the date:
 | decision | where it lands |
 | --- | --- |
 | ~~Safe signers and threshold~~ settled: 1-of-1, the project owner as sole signer | address in `DeployMainnet._mainnetConfig` |
-| tithe rate, or "OFF at launch, rate decided before the first enable" | `DeployMainnet._mainnetConfig` |
-| the first curated alignment target | `DeployMainnet` targets array |
+| ~~tithe rate~~ settled 2026-11-10: live at 1% | `DeployMainnet._mainnetConfig`, switched on in §4.6 |
+| ~~the first curated alignment target~~ settled: five communities | `DeployMainnet` targets array |
 | pinning account on a paid plan | the project owner's pinning account |
+| the launch date | this section |
+| who funds the deployer (the funding transfer links that wallet to the deployer on every explorer) | §4.1 |
+| which names serve the mainnet site (`release:point` moves noesis.gwei and noesis.wei together, off Sepolia) | §4.7 |
 
 ## 2. Code required before the rehearsal
 
@@ -67,11 +81,12 @@ On one branch, reviewed under the contracts review gate:
    in `run()` as `DeploySepolia` does.~~ Done.
 2. ~~`cfg.safe` is the real Safe.~~ Done: `test_theGovernanceSafeIsWired` in
    `test/script/MainnetConfigCompleteness.t.sol` pins it to the deployed address.
-3. A post-deploy assertion (in the verify step or `DeployCore`) that every registry's `owner()` is
-   the Timelock, so a skipped handover fails loudly.
-4. The roster entry for the first target.
-5. `PRE-MAINNET-CHECKLIST` entries 1 and 2 struck with their evidence (the site has published; the
-   scheduled deep-invariant job completed on 2026-10-04, 10-11 and 10-18).
+3. ~~A post-deploy assertion that every registry's `owner()` is the Timelock.~~ Done:
+   `MigrateOwnership.s.sol --sig "verify()"` (§4.5), and the rehearsal sweeps every contract the
+   deploy created.
+4. ~~The roster entry for the first target.~~ Done: five targets in `DeployMainnet`.
+5. ~~`PRE-MAINNET-CHECKLIST` entries 1 and 2 struck.~~ Done 2026-11-06. Entries 3 (A-C5) and 4 (the
+   handover) are discharged by the rehearsal and by §4.5 respectively.
 
 ## 3. Fork rehearsal (the gate)
 
@@ -104,21 +119,165 @@ broadcast into a spike.
 **Record.** Write the run under `contracts/deployments/fork-rehearsal-<date>/`, as the 2026-09-28
 Sepolia rehearsal was.
 
-Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3) and `fork-rehearsal-2026-11-17/` (f5fcfa65),
-both passing. Neither is the freeze run: the rehearsal is re-run on the exact commit that will be
-broadcast.
+Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11-17/` (f5fcfa65) and
+`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51), all passing; the
+last is the first since the vault sell-leg and tier changes. None is the freeze run: the rehearsal is
+re-run on the exact commit that will be broadcast.
 
 ## 4. Launch day
 
-As Sepolia §3 (preflight: salts unspent on this chain, deployer nonce 0, balance), §5.1 (broadcast
-with `--slow --verify`), §5.3 (address record, `deployments/mainnet.json`), §5.4 (bindings),
-§5.5 (Timelock and handover, executed the same day), §6 (presets, quoter wiring, families, ownership
-moved). Mainnet has no showcase seed (§5.2 does not apply), and the tithe stays off (§5.6 does not
-apply until the rate is decided and the first graduation has been observed).
+Sepolia §3 to §7 is the sequence; this section is that sequence with every mainnet value filled in,
+so it can be run top to bottom. Everything before §4.2 is read-only. Every broadcast signs from the
+`noesis-deployer` keystore (Sepolia §1.5); no key goes in the environment.
 
-Then §7: `VITE_CHAIN_ID=1`, the art service probed, both targets built from the commit that carries
-the address record, the CAR pinned, an independent gateway fetch, the contenthash set, the footer
-commit checked, one deep link walked.
+Set once, in the shell every step below runs in:
+
+```sh
+cd <repo root>
+export MAINNET_RPC_URL=<an archive mainnet RPC>     # Sepolia §3.3: archive, or the deploy fails partway
+export ETHERSCAN_API_KEY=<key>                       # for --verify; or drop --verify and verify after
+DEPLOYER=$(sed -n 's/.*constant DEPLOYER = \(0x[0-9a-fA-F]\{40\}\);.*/\1/p' contracts/script/SepoliaSalts.sol)
+SAFE=0xBCE7DF8d399F145745C660DecB9ef50CA723d262
+```
+
+### 4.1 Preflight
+
+1. **The tree.** HEAD is the commit the §3 rehearsal passed on, CI is green on it, and
+   `git status --porcelain` is empty.
+2. **The salts are unspent.** Run the loop in Sepolia §3.2 with `RPC=$MAINNET_RPC_URL`. All twelve
+   code fields read `0x`, and the six addresses are the ones `SepoliaSalts.sol` documents.
+3. **The keystore is the deployer.** `cast wallet address --account noesis-deployer` prints `$DEPLOYER`.
+4. **The deployer is funded and the price is sane.**
+
+   ```sh
+   cast nonce   "$DEPLOYER" --rpc-url "$MAINNET_RPC_URL"            # must be 0
+   cast balance "$DEPLOYER" --rpc-url "$MAINNET_RPC_URL" --ether
+   cast gas-price --rpc-url "$MAINNET_RPC_URL"
+   ```
+
+   The deploy is about 92.5M gas (§3). Fund for a 30 gwei spike with margin, about 4.3 ETH, and do
+   not broadcast into a spike. The funding transfer is the one public link between the deployer and
+   another wallet; decide which wallet sends it before the day (§1).
+
+### 4.2 Broadcast
+
+```sh
+cast block-number --rpc-url "$MAINNET_RPC_URL"     # write it down: the log-scan floor for §4.3
+cd contracts
+forge script script/DeployMainnet.s.sol \
+  --rpc-url "$MAINNET_RPC_URL" \
+  --account noesis-deployer --sender "$DEPLOYER" \
+  --broadcast --slow --verify
+cd ..
+```
+
+No `--code-size-limit` flag: mainnet enforces EIP-170 regardless, and the diet gate in CI is what
+proves the contracts fit (Sepolia §3.1). `run()` refuses any sender but `$DEPLOYER` in simulation, so
+a wrong keystore fails before anything is sent. The run writes `contracts/deployments/mainnet.json`.
+There is no showcase seed on mainnet (Sepolia §5.2 does not apply).
+
+### 4.3 Address record and bindings
+
+```sh
+cd app
+pnpm exec tsx scripts/dev-chain/sepolia-config.ts --chain mainnet --deploy-block <block from 4.2>
+cd ../contracts && forge build --skip "*/test/**" "*/script/**" "src/vaults/zamm/**"
+cd ../app && pnpm wagmi:generate
+git diff --exit-code src/generated/contracts.ts      # must be clean; a diff is a stop (Sepolia §5.4)
+cd ..
+```
+
+The first command writes `app/src/config/mainnet-deployment.json` and refuses any address without
+code on chain 1. Commit it with `contracts/deployments/mainnet.json` in one commit naming the block,
+and let CI go green on that commit before §4.7 builds from it.
+
+### 4.4 Timelock
+
+```sh
+cd contracts
+export SAFE_ADDRESS=$SAFE            # do NOT set TIMELOCK_MIN_DELAY: unset is the 24h mainnet delay
+forge script script/DeployTimelock.s.sol --rpc-url "$MAINNET_RPC_URL" \
+  --account noesis-deployer --sender "$DEPLOYER" --broadcast
+export TIMELOCK_ADDRESS=<the address it printed>
+```
+
+### 4.5 Hand ownership to the Timelock
+
+`MigrateOwnership` reads every address from the environment. This exports them from the record
+§4.2 wrote, mapped exactly as the rehearsal maps them; `ZROUTER` stays unset because mainnet reuses
+the canonical router, which the deployer does not own.
+
+```sh
+eval "$(jq -r '
+  def nz: select(. != null and . != "0x0000000000000000000000000000000000000000");
+  .contracts as $c | .factories as $f | [
+    ["PROTOCOL_TREASURY",$c.ProtocolTreasury], ["FEATURED_QUEUE_MANAGER",$c.FeaturedQueueManager],
+    ["QUERY_AGGREGATOR",$c.QueryAggregator], ["GLOBAL_MESSAGE_REGISTRY",$c.GlobalMessageRegistry],
+    ["COMPONENT_REGISTRY",$c.ComponentRegistry], ["ALIGNMENT_REGISTRY",$c.AlignmentRegistry],
+    ["MASTER_REGISTRY",$c.MasterRegistry], ["TARGET_REQUEST_REGISTRY",$c.AlignmentTargetRequestRegistry],
+    ["LAUNCH_MANAGER",$c.LaunchManager], ["CURVE_PARAMS_COMPUTER",$c.CurveParamsComputer],
+    ["ERC404_FACTORY",$f.ERC404], ["DEPLOY_BOND_ESCROW",$c.DeployBondEscrow],
+    ["ERC1155_FACTORY",$f.ERC1155], ["ERC721_FACTORY",$f.ERC721],
+    ["DYNAMIC_PRICING_MODULE",$c.DynamicPricingModule], ["MODULE_MERKLE_GATING",$c.ModuleMerkleGating],
+    ["MODULE_UNIV4_DEPLOYER",$c.ModuleUniV4Deployer], ["MODULE_ZAMM_DEPLOYER",$c.ModuleZAMMDeployer],
+    ["ERC404_STAKING_MODULE",$c.ERC404StakingModule], ["METADATA_RESOLVER_ROUTER",$c.MetadataResolverRouter],
+    ["METADATA_OVERLAY_MODULE",$c.MetadataOverlayModule], ["TOKEN_TIER_BAND_RESOLVER",$c.TokenTierBandResolver],
+    ["UNI_VAULT_FACTORY",$f.UNI], ["AAVE_VAULT_FACTORY",$f.AAVE], ["ZAMM_VAULT_FACTORY",$f.ZAMM],
+    ["UNI_TITHE_HOOK_FACTORY",$c.UniTitheHookFactory]
+  ][] | select(.[1] | nz) | "export \(.[0])=\(.[1])"' deployments/mainnet.json)"
+```
+
+Then the two phases (Sepolia §5.5 explains the roles and the clock):
+
+```sh
+# Phase 1, from the Timelock. Print the batch, propose it through the Safe (app.safe.global,
+# Ethereum, the Safe above), wait out the 24h delay, execute it. Each request is valid for 48h.
+forge script script/MigrateOwnership.s.sol --sig "printRequestBatch()" --rpc-url "$MAINNET_RPC_URL"
+
+# Phase 2, from the deployer, inside the 48h window. Asserts the result before it lands.
+forge script script/MigrateOwnership.s.sol --rpc-url "$MAINNET_RPC_URL" \
+  --account noesis-deployer --sender "$DEPLOYER" --broadcast
+
+# Read it back against the chain, not the simulation (Sepolia §6.6).
+forge script script/MigrateOwnership.s.sol --sig "verify()" --rpc-url "$MAINNET_RPC_URL"
+```
+
+### 4.6 Switch the tithe on
+
+A second governed call, possible only once the Timelock owns `ModuleUniV4Deployer`, so it is a
+second 24h proposal after §4.5. **Every Uni-V4 collection that graduates before it executes keeps no
+alignment hook, for good** (Sepolia §5.6). The first collection is an ERC-1155 open edition, which
+does not graduate, so it can open before this lands; no ERC-404 should be launched until it has.
+
+```sh
+forge script script/EnableAlignmentTithe.s.sol --sig "printEnableBatch()" --rpc-url "$MAINNET_RPC_URL"
+# propose that one call through the Safe, wait 24h, execute it, then:
+forge script script/EnableAlignmentTithe.s.sol --sig "verify()" --rpc-url "$MAINNET_RPC_URL"
+cd ..
+```
+
+### 4.7 Publish the app
+
+From the commit that carries the §4.3 record, with CI green on it. `app/scripts/ipfs-dist/RUNBOOK.md`
+has the detail; Sepolia §7.1.1 and §7.1.2 cover the art service and the upload worker, which for a
+mainnet bundle that offers uploads needs `UPLOAD_CHAIN_ID=1`, a mainnet `UPLOAD_RPC_URL` and the
+mainnet `UPLOAD_REGISTRY`.
+
+```sh
+cd app
+export VITE_ART_SERVICE=https://<art-service-origin>
+export PINATA_JWT=<jwt>                    # this shell only
+pnpm release:mainnet                       # preflight --probe, build:ipfs, record, pin; prints the CID
+curl -sI "https://ipfs.io/ipfs/<cid>/"     # an independent gateway retrieves it, before the chain is touched
+
+export NOESIS_NAMES_ACCOUNT=<keystore account that owns noesis.gwei and noesis.wei>
+pnpm release:point <cid>                   # simulates against mainnet; signs nothing
+pnpm release:point <cid> --broadcast       # one transaction per name; reads both records back
+pnpm release:verify <cid> mainnet          # both names serve the CID; the bundle is chain 1
+```
+
+Then load `https://noesis.gwei.domains/`, check the footer names the commit, and walk one deep link
+(`#/collections`).
 
 ## 5. After launch
 
