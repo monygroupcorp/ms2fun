@@ -5,6 +5,7 @@ import { Test } from "forge-std/Test.sol";
 import { DeployCore } from "../../script/DeployCore.sol";
 import { DeployMainnet } from "../../script/DeployMainnet.s.sol";
 import { MainnetAddresses } from "../../script/MainnetAddresses.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 import { SepoliaSalts } from "../../script/SepoliaSalts.sol";
 
 /// @notice Reads `DeployMainnet`'s own config and asserts that every vault family the protocol ships
@@ -177,15 +178,22 @@ contract MainnetConfigCompletenessTest is Test {
         }
     }
 
-    /// @dev ZAMM's only native-ETH V4 liquidity is a hookless pool at LP fee 320000 / tick spacing
-    ///      3200, neither a tier the quoter searches, so the acquirer has to be told it. The rest of
-    ///      the roster trades on searched tiers and carries no known venue.
+    /// @dev ZAMM's market is the original ZAMM deployment's 1% pool keyed by its Coins ledger entry,
+    ///      which the quoter does not search, so the acquirer has to be told it. The rest of the roster
+    ///      trades where the quoter looks and carries no known venue.
     function test_zammCarriesItsKnownVenue() public view {
         DeployCore.NetworkConfig memory cfg = harness.config();
-        assertEq(cfg.alignmentTargets[4].knownVenue.fee, 320_000, "ZAMM known venue fee");
-        assertEq(cfg.alignmentTargets[4].knownVenue.tickSpacing, 3200, "ZAMM known venue tick spacing");
+        RouteAcquirer.Venue memory v = cfg.alignmentTargets[4].knownVenue;
+        assertEq(uint256(v.kind), uint256(RouteAcquirer.VenueKind.ZAMM_V0), "ZAMM: the original ZAMM deployment");
+        assertEq(v.feeOrHook, 100, "ZAMM: the 1% pool");
+        assertEq(v.coin, MainnetAddresses.COINS, "ZAMM: keyed by the Coins ledger");
+        assertEq(v.coinId, uint256(uint160(cfg.alignmentTargets[4].token)), "ZAMM: under its own address as id");
         for (uint256 i = 0; i < 4; i++) {
-            assertEq(cfg.alignmentTargets[i].knownVenue.fee, 0, "only ZAMM carries a known venue");
+            assertEq(
+                uint256(cfg.alignmentTargets[i].knownVenue.kind),
+                uint256(RouteAcquirer.VenueKind.NONE),
+                "only ZAMM carries a known venue"
+            );
         }
     }
 

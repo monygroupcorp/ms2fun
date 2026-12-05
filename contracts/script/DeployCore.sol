@@ -53,6 +53,9 @@ import { ZAMMLiquidityDeployerModule } from "../src/factories/erc404zamm/ZAMMLiq
 import { MockSafe } from "../test/mocks/MockSafe.sol";
 import { ICreateX, CREATEX } from "../src/shared/CreateXConstants.sol";
 
+/// @notice An alignment target with no known venue: the acquirer finds its pool through the quoter.
+function noKnownVenue() pure returns (RouteAcquirer.Venue memory none) { }
+
 /// @title DeployCore
 /// @notice Single source of truth for protocol deployment across all networks.
 ///         Extend this contract and inject a NetworkConfig to deploy to any network.
@@ -68,10 +71,10 @@ contract DeployCore is Script {
         bool deployUniVault;
         bool deployZAMMVault;
         address communityPayout; // endowment community destination; address(0) = pinned on the registry after deploy
-        // The hookless native-ETH V4 pool the acquirer buys this token through when no quoted route
-        // applies: a pool on a fee or tick spacing outside the tiers the quoter searches. `fee == 0`
-        // is none. Baked into the `RouteAcquirer`; changing it means deploying another and rotating.
-        RouteAcquirer.V4Pool knownVenue;
+        // The native-ETH pool the acquirer buys this token through when no quoted route applies: one
+        // the quoter does not search (see `RouteAcquirer.Venue`). `noKnownVenue()` is none. Baked into
+        // the `RouteAcquirer`; changing it means deploying another and rotating.
+        RouteAcquirer.Venue knownVenue;
     }
 
     struct NetworkConfig {
@@ -708,13 +711,15 @@ contract DeployCore is Script {
     function _knownVenues(NetworkConfig memory cfg) internal pure returns (RouteAcquirer.KnownVenue[] memory venues) {
         uint256 n;
         for (uint256 i; i < cfg.alignmentTargets.length; ++i) {
-            if (cfg.alignmentTargets[i].knownVenue.fee != 0) ++n;
+            if (cfg.alignmentTargets[i].knownVenue.kind != RouteAcquirer.VenueKind.NONE) ++n;
         }
         venues = new RouteAcquirer.KnownVenue[](n);
         n = 0;
         for (uint256 i; i < cfg.alignmentTargets.length; ++i) {
             AlignmentTargetConfig memory t = cfg.alignmentTargets[i];
-            if (t.knownVenue.fee != 0) venues[n++] = RouteAcquirer.KnownVenue({ token: t.token, pool: t.knownVenue });
+            if (t.knownVenue.kind != RouteAcquirer.VenueKind.NONE) {
+                venues[n++] = RouteAcquirer.KnownVenue({ token: t.token, venue: t.knownVenue });
+            }
         }
     }
 

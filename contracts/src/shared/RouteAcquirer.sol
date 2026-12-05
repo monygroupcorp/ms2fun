@@ -170,9 +170,9 @@ interface IVenueQuoter {
 ///        1. `zQuoter.getQuotes` through a hand-decoded `staticcall`, the source word range-checked
 ///           before it becomes an `AMM`. A mapped best route executes; anything the reply cannot
 ///           support (empty route, unmapped or unknown source, oversized fee) goes to step 2.
-///        2. The token's known venue, if this acquirer was built with one: a hookless native-ETH V4
-///           pool outside the tiers the quoter searches, so neither the aggregate nor the sweep can
-///           find it.
+///        2. The token's known venue, if this acquirer was built with one: a native-ETH pool the
+///           quoter does not search, on a V4 fee or tick spacing outside its tiers, or on ZAMM under a
+///           fee or a coin key it does not try, so neither the aggregate nor the sweep can find it.
 ///        3. Only when the aggregate call FAILED (reverts, or answers short of a full head): a sweep
 ///           of the same fourteen single-hop candidates `getQuotes` walks, each in its own
 ///           `staticcall{gas: QUOTE_GAS}`, so one broken pool cannot take the others down with it.
@@ -185,16 +185,33 @@ interface IVenueQuoter {
 ///      `minOut` is enforced as the router `amountLimit` on every leg, so a chosen route that cannot
 ///      meet it reverts; a best route is never silently re-routed to a different pool.
 contract RouteAcquirer is IRouteAcquirer {
-    /// @notice A hookless V4 pool paired with native ETH.
-    struct V4Pool {
-        uint24 fee;
-        int24 tickSpacing;
+    /// @notice Where a known venue's pool lives.
+    /// @dev `ZAMM` and `ZAMM_V0` are the two ZAMM deployments zRouter's `swapVZ` reaches: the current
+    ///      one by a normal deadline, the original hookless one by the `type(uint256).max` sentinel.
+    enum VenueKind {
+        NONE,
+        UNI_V4,
+        ZAMM,
+        ZAMM_V0
     }
 
-    /// @notice A token and the V4 pool this acquirer buys it through when no quoted route applies.
+    /// @notice A native-ETH pool this acquirer buys a token through when no quoted route applies.
+    /// @dev `UNI_V4`: a hookless pool; `feeOrHook` is the LP fee and `tickSpacing` its spacing, and
+    ///      `coin`/`coinId` are zero. `ZAMM`/`ZAMM_V0`: `feeOrHook` is the pool's word, `tickSpacing`
+    ///      is zero, and `coin`/`coinId` are the pool's token1 key: zero for the token's own ERC-20,
+    ///      or the ERC-6909 contract and id a coin is pooled under.
+    struct Venue {
+        VenueKind kind;
+        uint256 feeOrHook;
+        int24 tickSpacing;
+        address coin;
+        uint256 coinId;
+    }
+
+    /// @notice A token and its venue.
     struct KnownVenue {
         address token;
-        V4Pool pool;
+        Venue venue;
     }
 
     error InvalidAddress();
@@ -216,23 +233,32 @@ contract RouteAcquirer is IRouteAcquirer {
     ///      when the aggregate has failed.
     uint256 public constant QUOTE_GAS = 1_000_000;
 
-    /// @notice token -> its known venue; `fee == 0` means none.
-    mapping(address => V4Pool) public knownVenueOf;
+    /// @notice token -> its known venue; `kind == NONE` means none.
+    mapping(address => Venue) public knownVenueOf;
 
-    /// @param knownVenues One pool per token, each a V4 LP fee in (0, 1_000_000] and a tick spacing
-    ///        in [1, 32767], the bounds `PoolManager.initialize` accepts.
+    /// @param knownVenues One venue per token. A V4 pool takes an LP fee in (0, 1_000_000] and a tick
+    ///        spacing in [1, 32767], the bounds `PoolManager.initialize` accepts. A ZAMM pool takes no
+    ///        tick spacing, and a coin id only alongside the contract that issues it.
     constructor(address _zRouter, address _zQuoter, KnownVenue[] memory knownVenues) {
         if (_zRouter == address(0)) revert InvalidAddress();
         zRouter = _zRouter;
         zQuoter = _zQuoter;
 
         for (uint256 i; i < knownVenues.length; ++i) {
-            KnownVenue memory v = knownVenues[i];
-            if (
-                v.token == address(0) || v.pool.fee == 0 || v.pool.fee > 1_000_000 || v.pool.tickSpacing < 1
-                    || v.pool.tickSpacing > type(int16).max || knownVenueOf[v.token].fee != 0
-            ) revert InvalidVenue();
-            knownVenueOf[v.token] = v.pool;
+            KnownVenue memory k = knownVenues[i];
+            Venue memory v = k.venue;
+            if (k.token == address(0) || knownVenueOf[k.token].kind != VenueKind.NONE) revert InvalidVenue();
+            if (v.kind == VenueKind.UNI_V4) {
+                if (
+                    v.feeOrHook == 0 || v.feeOrHook > 1_000_000 || v.tickSpacing < 1 || v.tickSpacing > type(int16).max
+                        || v.coin != address(0) || v.coinId != 0
+                ) revert InvalidVenue();
+            } else if (v.kind == VenueKind.ZAMM || v.kind == VenueKind.ZAMM_V0) {
+                if (v.tickSpacing != 0 || (v.coin == address(0) && v.coinId != 0)) revert InvalidVenue();
+            } else {
+                revert InvalidVenue();
+            }
+            knownVenueOf[k.token] = v;
         }
     }
 
@@ -321,8 +347,8 @@ contract RouteAcquirer is IRouteAcquirer {
             }
         }
 
-        V4Pool memory known = knownVenueOf[tokenOut];
-        if (known.fee != 0) return (true, _swapV4(known.fee, known.tickSpacing, tokenOut, ethAmount, minOut));
+        Venue memory known = knownVenueOf[tokenOut];
+        if (known.kind != VenueKind.NONE) return (true, _swapKnownVenue(known, tokenOut, ethAmount, minOut));
         if (aggregateFailed) return _sweep(tokenOut, ethAmount, minOut);
         return (false, 0);
     }
@@ -449,6 +475,30 @@ contract RouteAcquirer is IRouteAcquirer {
         }
 
         return (true, amountReceived);
+    }
+
+    /// @dev Swap through a known venue, delivered to `msg.sender`. A ZAMM pool keyed by a coin id pays
+    ///      out that id; for a coin whose ERC-20 reads its balance from the same ledger, the ERC-20
+    ///      balance is what rises, and the vault's token-delta check is made against it.
+    function _swapKnownVenue(Venue memory v, address tokenOut, uint256 ethAmount, uint256 minOut)
+        private
+        returns (uint256 amountReceived)
+    {
+        if (v.kind == VenueKind.UNI_V4) {
+            return _swapV4(uint24(v.feeOrHook), v.tickSpacing, tokenOut, ethAmount, minOut);
+        }
+        (, amountReceived) = IBestRouteRouter(zRouter).swapVZ{ value: ethAmount }(
+            msg.sender,
+            false,
+            v.feeOrHook,
+            address(0),
+            v.coin == address(0) ? tokenOut : v.coin,
+            0,
+            v.coinId,
+            ethAmount,
+            minOut,
+            v.kind == VenueKind.ZAMM_V0 ? type(uint256).max : block.timestamp // sentinel selects ZAMM V0
+        );
     }
 
     /// @dev Hookless V4 swap of `ethAmount` native ETH into `tokenOut`, delivered to `msg.sender`.

@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { ValidateSepolia } from "../../script/ValidateSepolia.s.sol";
 import { LaunchPresets } from "../../script/LaunchPresets.sol";
 import { LaunchManager } from "../../src/factories/erc404/LaunchManager.sol";
@@ -15,7 +15,6 @@ import { CurveParamsComputer } from "../../src/factories/erc404/CurveParamsCompu
 import { MetadataOverlayModule } from "../../src/metadata/MetadataOverlayModule.sol";
 import { FreeMintParams } from "../../src/interfaces/IFactoryTypes.sol";
 import { GatingScope } from "../../src/gating/IGatingModule.sol";
-import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @dev Runs the real `ValidateSepolia.run()` body against a locally deployed protocol. Only the
 ///      resolution seams are overridden — which registries to read, and which deployment record to
@@ -99,7 +98,7 @@ contract ValidateSepoliaTest is Test {
             deployUniVault: true,
             deployZAMMVault: false,
             communityPayout: address(0),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;

@@ -34,6 +34,9 @@ library MainnetAddresses {
     ///      a mainnet fork by `test/fork/LaunchDeployerGraduationFork.t.sol`). V0, which does not, is
     ///      0x00000000000008882D72EfA6cCE4B6a40b24C860.
     address internal constant ZAMM_V1 = 0x000000000000040470635EB91b7CE4D132D616eD;
+    /// @dev The ERC-6909 Coins ledger behind coins minted through ZAMM, ZAMM's own token among them: a
+    ///      coin's id is its ERC-20's address, and that ERC-20 reads its balances from this ledger.
+    address internal constant COINS = 0x0000000000009710cd229bF635c4500029651eE8;
 
     // ── zRouter / zQuoter ─────────────────────────────────────────────────────────────────────
     /// @dev The canonical zRouter aggregator singleton, so `DeployCore` reuses it instead of

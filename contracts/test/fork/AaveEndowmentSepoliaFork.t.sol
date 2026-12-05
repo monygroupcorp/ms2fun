@@ -3,12 +3,11 @@ pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
 import { DeploySepolia } from "../../script/DeploySepolia.s.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { IStataToken } from "../../src/vaults/aave/AlignmentEndowmentVault.sol";
 import { IAlignmentVault } from "../../src/interfaces/IAlignmentVault.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { ERC4626_FLOOR_WEI } from "./helpers/Erc4626Rounding.sol";
-import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @dev Exposes the Sepolia network config so the rehearsal deploys against the real ADDRESSES rather
 ///      than a hand-copied approximation of them — which is the whole point of the file, since what it
@@ -162,7 +161,7 @@ contract AaveEndowmentSepoliaForkTest is Test {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: address(0xB0B),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         cfg.alignmentTargets = targets;
 

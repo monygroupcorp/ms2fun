@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import { DeployCore } from "./DeployCore.sol";
+import { DeployCore, noKnownVenue } from "./DeployCore.sol";
 import { MainnetAddresses } from "./MainnetAddresses.sol";
 // The quoter lives in the shared anvil-seed surface rather than here: `forge script` resolves a
 // script by its FILE, and a second concrete contract in this one makes that resolution ambiguous —
@@ -11,7 +11,6 @@ import { AnvilFixedRouteQuoter, ArtistEndowments } from "./SeedAnvilShared.sol";
 // `registerVault`'s check (the vault holds Aave-supplied WETH and never touches this token), and
 // `initialize` refuses address(0). Every surface that names one says FIXTURE.
 import { MockERC20 } from "../test/mocks/MockERC20.sol";
-import { RouteAcquirer } from "../src/shared/RouteAcquirer.sol";
 
 /// @notice Deploys the full protocol to a local Anvil chain.
 ///         Called by deploy.mjs: forge script script/DeployAnvil.s.sol --broadcast
@@ -63,7 +62,7 @@ contract DeployAnvil is DeployCore {
             deployZAMMVault: true,
             // local-only deterministic placeholder community payout (a real deploy passes the actual address)
             communityPayout: address(uint160(uint256(keccak256(abi.encode("ms2.community", MS2_TOKEN))))),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         targets[1] = AlignmentTargetConfig({
             token: CULT_TOKEN,
@@ -76,7 +75,7 @@ contract DeployAnvil is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(uint160(uint256(keccak256(abi.encode("ms2.community", CULT_TOKEN))))),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         // ── The artist endowments ────────────────────────────────────────────────────────────────
         // Each payout is a fixture derived from the artist's slug: reproducible across reseeds,
@@ -89,7 +88,7 @@ contract DeployAnvil is DeployCore {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: ArtistEndowments.payout(ArtistEndowments.PARADILF_SLUG),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         targets[3] = AlignmentTargetConfig({
             token: petravoiceToken,
@@ -99,7 +98,7 @@ contract DeployAnvil is DeployCore {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: ArtistEndowments.payout(ArtistEndowments.PETRAVOICE_SLUG),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
 
         // Use timestamp-derived salts so repeated Anvil restarts don't collide

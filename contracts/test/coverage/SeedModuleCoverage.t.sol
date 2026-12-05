@@ -5,7 +5,7 @@ import { Test } from "forge-std/Test.sol";
 import { Vm } from "forge-std/Vm.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { SeedAnvil } from "../../script/SeedAnvil.s.sol";
 import { SeedAnvilShared, ArtistEndowments, EndowmentSink } from "../../script/SeedAnvilShared.sol";
 import { ERC1155Instance } from "../../src/factories/erc1155/ERC1155Instance.sol";
@@ -1080,7 +1080,7 @@ contract SeedModuleCoverageTest is Test {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         targets[1] = DeployCore.AlignmentTargetConfig({
             token: second,
@@ -1090,7 +1090,7 @@ contract SeedModuleCoverageTest is Test {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         // The two ARTIST targets. Endowment-only — no LP vault, because an endowment has no liquidity
         // leg — and each carries a payout, which the community targets above deliberately leave unset.
@@ -1104,7 +1104,7 @@ contract SeedModuleCoverageTest is Test {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: ArtistEndowments.payout(ArtistEndowments.PARADILF_SLUG),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         targets[3] = DeployCore.AlignmentTargetConfig({
             token: artistTokens[1],
@@ -1114,7 +1114,7 @@ contract SeedModuleCoverageTest is Test {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: ArtistEndowments.payout(ArtistEndowments.PETRAVOICE_SLUG),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;

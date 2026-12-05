@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import { DeployCore } from "./DeployCore.sol";
+import { DeployCore, noKnownVenue } from "./DeployCore.sol";
 import { MainnetAddresses } from "./MainnetAddresses.sol";
 import { SepoliaSalts } from "./SepoliaSalts.sol";
 import { RouteAcquirer } from "../src/shared/RouteAcquirer.sol";
@@ -48,12 +48,11 @@ contract DeployMainnet is DeployCore {
     address internal constant SPX6900_TOKEN = 0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C;
     address internal constant MOG_TOKEN = 0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a;
     address internal constant ZAMM_TOKEN = 0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED;
-    // ZAMM's native-ETH V4 pool: hookless, LP fee 32%, tick spacing 3200, as its `Initialize` event
-    // on the PoolManager records for pool id
-    // 0x8015581ca281e4dbb289e49af8aea3bcfa0ade2d81eab81acdde8543aa8e150e. Neither number is a tier the quoter
-    // searches, so the acquirer is told the pool by name. `RouteAcquirerFork.t.sol` pins it.
-    uint24 internal constant ZAMM_V4_FEE = 320_000;
-    int24 internal constant ZAMM_V4_TICK_SPACING = 3200;
+    // ZAMM trades against native ETH on the original ZAMM deployment (V0), in the 1% pool keyed by
+    // its Coins ledger entry: token1 is the Coins contract and id1 is the token's address, the ledger
+    // the ZAMM ERC-20 reads its balances from. The quoter searches ZAMM by the ERC-20 key, so it
+    // finds no route and the acquirer is told the pool by name. `RouteAcquirerFork.t.sol` pins it.
+    uint256 internal constant ZAMM_V0_FEE_OR_HOOK = 100;
 
     function _mainnetConfig() internal pure returns (NetworkConfig memory cfg) {
         AlignmentTargetConfig[] memory targets = new AlignmentTargetConfig[](5);
@@ -65,7 +64,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         targets[1] = AlignmentTargetConfig({
             token: MS2_TOKEN,
@@ -75,7 +74,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         targets[2] = AlignmentTargetConfig({
             token: SPX6900_TOKEN,
@@ -85,7 +84,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         targets[3] = AlignmentTargetConfig({
             token: MOG_TOKEN,
@@ -95,7 +94,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
         targets[4] = AlignmentTargetConfig({
             token: ZAMM_TOKEN,
@@ -105,7 +104,13 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
-            knownVenue: RouteAcquirer.V4Pool({ fee: ZAMM_V4_FEE, tickSpacing: ZAMM_V4_TICK_SPACING })
+            knownVenue: RouteAcquirer.Venue({
+                kind: RouteAcquirer.VenueKind.ZAMM_V0,
+                feeOrHook: ZAMM_V0_FEE_OR_HOOK,
+                tickSpacing: 0,
+                coin: MainnetAddresses.COINS,
+                coinId: uint256(uint160(ZAMM_TOKEN))
+            })
         });
 
         cfg.chainId = 1;

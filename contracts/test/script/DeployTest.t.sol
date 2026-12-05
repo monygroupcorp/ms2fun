@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 import { MasterRegistryV1 } from "../../src/master/MasterRegistryV1.sol";
@@ -13,7 +13,6 @@ import { QueryAggregator } from "../../src/query/QueryAggregator.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { UniAlignmentVault } from "../../src/vaults/uni/UniAlignmentVault.sol";
 import { LiquidityDeployerModule } from "../../src/factories/erc404/LiquidityDeployerModule.sol";
-import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 contract DeployCoreTest is Test {
     address constant STETH = 0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84;
@@ -47,7 +46,7 @@ contract DeployCoreTest is Test {
             deployUniVault: true,
             deployZAMMVault: false,
             communityPayout: address(0), // not needed in deploy test
-            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;
