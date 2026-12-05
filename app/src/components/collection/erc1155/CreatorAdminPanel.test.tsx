@@ -31,6 +31,11 @@ vi.mock('../../useCollection', () => ({
   useCollection: () => ({ data: { metadataURI: 'ipfs://placeholder' } }),
 }))
 vi.mock('../../useCollectionMetadata', () => ({ useCollectionMetadata: () => undefined }))
+// The claim-fees row simulates its claim as the connected wallet; these cases are about the
+// withdraw row, so the claim is left unblocked.
+vi.mock('../useClaimVaultFeesGate', () => ({
+  useClaimVaultFeesGate: () => ({ blockedReason: undefined, recheck: vi.fn() }),
+}))
 
 vi.mock('../useCollectionChain', () => ({
   useCollectionChainId: () => 1,
