@@ -11,25 +11,21 @@ pragma solidity ^0.8.20;
 ///         Anvil fork brings its own quoter the same way (`AnvilFixedRouteQuoter`).
 ///
 ///         This is a route table, not a price oracle and not a search. It answers ETH -> token with
-///         the venue the seed has put depth into, and compares no venues: each showcase asset has
-///         one seeded pool per vault that acquires it.
+///         the venue the seed has put depth into, and compares no venues.
 ///
-///         The table is keyed by (vault, token) because one asset sits on more than one venue: MS2
-///         is both the Uniswap V4 target and the ZAMM target, held by different vaults that each
-///         floor their convert against their own venue's price authority. A token-only key would
-///         route the ZAMM vault into the Uniswap pool, and the ZAMM leg would never execute.
-///         `BestRouteAcquirer` is inlined into its vault, so `getQuotes` sees the vault as
-///         `msg.sender`; the acquirer asks the same question and decodes the same reply as on
-///         mainnet.
+///         The table is keyed by (acquirer, token): `getQuotes` reads `msg.sender`, which is the
+///         `RouteAcquirer` a vault calls through. One row per token serves every vault family on that
+///         acquirer, as the canonical quoter's answer does on mainnet: acquiring a token does not
+///         depend on the venue a vault LPs into, and each vault floors the result against its own
+///         price authority. An acquirer rotated in starts with an empty table.
 ///
 ///         `amountOut` is a flag, not a price. `RouteAcquirer` reads it only as a non-zero
 ///         "route exists" test; the bound the swap executes against is the vault's own
 ///         oracle-derived floor, which this contract cannot influence.
 ///
-///         An unregistered (vault, token) pair is answered with an empty route, which
+///         An unregistered (acquirer, token) pair is answered with an empty route, which
 ///         `RouteAcquirer` reads as "no viable route" and degrades to the vault's own fixed
-///         leg. Such a vault behaves exactly as with no quoter wired, which is also the right answer
-///         for a vault whose venue the acquirer has no typed leg for.
+///         leg. Such a vault behaves exactly as with no quoter wired.
 contract SepoliaRouteQuoter {
     /// @dev Mirrors the upstream nine-member `zQuoter.AMM` that `RouteAcquirer` decodes against.
     ///      The last four are declared so the ABI this contract presents is the ABI the acquirer
@@ -53,10 +49,10 @@ contract SepoliaRouteQuoter {
         uint256 amountOut;
     }
 
-    /// @notice One row: the venue a single vault acquires a single token on.
+    /// @notice One row: the venue an acquirer buys a single token on.
     /// @dev `set` is stored because every other field has a legitimate zero: `UNI_V2` is source 0
-    ///      and a ZAMM pool may run `feeOrHook == 0`. Absence routes a vault to its own fixed leg, so
-    ///      it must be distinguishable from a zeroed row.
+    ///      and a ZAMM pool may run `feeOrHook == 0`. Absence routes each vault to its own fixed leg,
+    ///      so it must be distinguishable from a zeroed row.
     struct Route {
         AMM source;
         uint256 feeOrHook;
@@ -66,8 +62,8 @@ contract SepoliaRouteQuoter {
     error NotOperator();
     error InvalidRoute();
 
-    event RouteSet(address indexed vault, address indexed token, AMM source, uint256 feeOrHook);
-    event RouteCleared(address indexed vault, address indexed token);
+    event RouteSet(address indexed acquirer, address indexed token, AMM source, uint256 feeOrHook);
+    event RouteCleared(address indexed acquirer, address indexed token);
     event OperatorTransferred(address indexed from, address indexed to);
 
     /// @notice The only account that may write the table. Starts as the deployer and moves with
@@ -76,29 +72,27 @@ contract SepoliaRouteQuoter {
     ///      operator must be transferable to governance.
     address public operator;
 
-    /// @notice vault -> tokenOut -> the route that vault acquires that token through.
+    /// @notice acquirer -> tokenOut -> the route that acquirer buys that token through.
     mapping(address => mapping(address => Route)) public routeOf;
 
     constructor(address _operator) {
         operator = _operator;
     }
 
-    /// @notice Register the venue `vault` acquires `token` through.
-    /// @dev Called by the seed once a vault exists and the pool it will swap in has depth. Register
-    ///      the pool the depth went into: a venue with no depth points converts at an empty pool,
-    ///      where the vault's oracle floor refuses them.
+    /// @notice Register the venue `acquirer` buys `token` through.
+    /// @dev Called by the seed once the pool it names has depth. Register the pool the depth went
+    ///      into: a venue with no depth points converts at an empty pool, where the vault's oracle
+    ///      floor refuses them.
     ///
-    ///      A vault whose venue has no typed leg gets no row. `RouteAcquirer` dispatches to
-    ///      `swapV2/V3/V4/VZ` only; any other venue is reached through the fallback, and an empty
-    ///      route is how a vault says "I cannot route this". The four upstream members this contract
-    ///      quotes but cannot execute are therefore refused, since a stored row for one would only
+    ///      `RouteAcquirer` dispatches to `swapV2/V3/V4/VZ` only. The four upstream members this
+    ///      contract quotes but cannot execute are refused, since a stored row for one would only
     ///      degrade to the fallback and mislead a reader.
     /// @param feeOrHook The source's second word as `RouteAcquirer` will use it: V3/V4 fee in the
     ///        quoter ABI's BPS units (30 -> the fee-3000 / spacing-60 pool), the full ZAMM `feeOrHook`
     ///        word for `ZAMM`, and unused — so required zero — for the two V2 legs.
-    function setRoute(address vault, address token, AMM source, uint256 feeOrHook) external {
+    function setRoute(address acquirer, address token, AMM source, uint256 feeOrHook) external {
         if (msg.sender != operator) revert NotOperator();
-        if (vault == address(0) || token == address(0)) revert InvalidRoute();
+        if (acquirer == address(0) || token == address(0)) revert InvalidRoute();
         if (uint256(source) > uint256(AMM.UNI_V4)) revert InvalidRoute(); // no typed leg
         // The acquirer casts a V3/V4 fee to `uint24(feeOrHook * 100)` and `uint16(feeOrHook)`;
         // anything wider is refused there as a truncation risk, so refuse it at the source rather
@@ -110,22 +104,22 @@ contract SepoliaRouteQuoter {
         // fee stored against one would be a number nothing reads.
         if ((source == AMM.UNI_V2 || source == AMM.SUSHI) && feeOrHook != 0) revert InvalidRoute();
 
-        routeOf[vault][token] = Route({ source: source, feeOrHook: feeOrHook, set: true });
-        emit RouteSet(vault, token, source, feeOrHook);
+        routeOf[acquirer][token] = Route({ source: source, feeOrHook: feeOrHook, set: true });
+        emit RouteSet(acquirer, token, source, feeOrHook);
     }
 
-    /// @notice Drop a row, returning that vault to its own fixed-pool leg for that token.
-    function clearRoute(address vault, address token) external {
+    /// @notice Drop a row, returning every vault on that acquirer to its own fixed-pool leg for that token.
+    function clearRoute(address acquirer, address token) external {
         if (msg.sender != operator) revert NotOperator();
-        delete routeOf[vault][token];
-        emit RouteCleared(vault, token);
+        delete routeOf[acquirer][token];
+        emit RouteCleared(acquirer, token);
     }
 
     /// @notice Hand the table's write permission to another account, the governance Timelock at the
     ///         ownership handover.
     /// @dev Single-step, unlike the two-step `SafeOwnableUUPS` handover: the table is rebuildable
     ///      and a missing row degrades to the vault's fixed-pool leg, so a mis-sent operator costs
-    ///      at most a quoter redeployed and re-pointed with `setZQuoter`. The zero address is
+    ///      at most a quoter redeployed and a new acquirer built on it and rotated in. The zero address is
     ///      refused because it would freeze the table permanently with every existing row live.
     function setOperator(address newOperator) external {
         if (msg.sender != operator) revert NotOperator();
@@ -136,8 +130,7 @@ contract SepoliaRouteQuoter {
 
     /// @notice The `zQuoter.getQuotes` surface `RouteAcquirer` calls.
     /// @dev Native ETH in only (`tokenIn == address(0)`), which is the only shape the acquirer asks.
-    ///      `msg.sender` is the vault: the acquirer is an inlined internal library, so the staticcall
-    ///      leaves the vault's own frame.
+    ///      `msg.sender` is the acquirer.
     function getQuotes(bool, address tokenIn, address tokenOut, uint256 swapAmount)
         external
         view

@@ -128,15 +128,14 @@ abstract contract SeedSepoliaShared is Script {
     // the pool a vault LPs into, the pool its acquire leg swaps through, and the pool the registry
     // curates as its route are all this tier.
     //
-    // `DeploySepolia` also wires a `SepoliaRouteQuoter`, and the seed registers each Uni vault
-    // against this tier once its pool has depth, so the best-route path is live and the showcase
-    // rehearses the code mainnet runs. The tier applies to the Uni vaults only: MS2 on ZAMM sits in
-    // a vault with its own pool and price authority, which is why the quoter keys rows by the
-    // asking vault (see `SepoliaRouteQuoter`).
+    // `DeploySepolia` also wires a `SepoliaRouteQuoter`, and the seed registers each token against
+    // this tier once its pool has depth, so the best-route path is live and the showcase rehearses
+    // the code mainnet runs. The row is keyed by the acquirer, so MS2's ZAMM vault buys through the
+    // same pool and LPs into its own (see `SepoliaRouteQuoter`).
 
     uint24 internal constant POOL_FEE = 3000;
     int24 internal constant POOL_TICK_SPACING = 60;
-    /// @dev `POOL_FEE` in the quoter ABI's BPS units — what a Uni vault's `SepoliaRouteQuoter` row
+    /// @dev `POOL_FEE` in the quoter ABI's BPS units — what a token's `SepoliaRouteQuoter` row
     ///      stores. `RouteAcquirer` multiplies it back by 100 for the pool fee and maps it to the
     ///      paired tick spacing (30 -> 60); deriving it keeps the quoted pool and the seeded pool
     ///      the same pool.
