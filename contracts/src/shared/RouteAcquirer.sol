@@ -98,8 +98,11 @@ contract RouteAcquirer is IRouteAcquirer {
     /// @dev `RouteAcquirerFork.t.sol` (`test_quoteGas_fitsTheCap`) measures every candidate of a
     ///      0.05 ETH ETH->CULT quote against the canonical mainnet zQuoter and requires each healthy
     ///      one to fit under this cap, and the broken V4 1% candidate to fail inside it rather than by
-    ///      consuming it. A candidate that would need more scores zero. Fourteen candidates bound the
-    ///      sweep at 14M gas in the worst case, and the sweep runs only when the aggregate has failed.
+    ///      consuming it. Measured there: the dearest healthy candidate, V3 0.3%, spends about 426k;
+    ///      the broken V4 1% candidate reverts after about 17k. The cap leaves the dearest healthy
+    ///      quote more than twice its measured cost. A candidate that would need more scores zero.
+    ///      Fourteen candidates bound the sweep at 14M gas in the worst case, and the sweep runs only
+    ///      when the aggregate has failed.
     uint256 public constant QUOTE_GAS = 1_000_000;
 
     constructor(address _zRouter, address _zQuoter) {
