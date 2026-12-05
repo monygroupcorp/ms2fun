@@ -43,6 +43,7 @@ import { useClaimVaultFeesGate } from '../useClaimVaultFeesGate'
 import { collectionToDataUri } from '../../../lib/metadata'
 import { ArtPointerNotice } from '../ArtPointerNotice'
 import { formatPrice } from '../../../lib/format'
+import { splitAmount, VAULT_MIN_CONTRIBUTION_WEI } from '../../../lib/revenueSplit'
 import {
   buildAllowlistFromPaste,
   buildAllowlistFromUri,
@@ -119,6 +120,15 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
   const parsed = amount.trim() === '' ? withdrawable : parseAmount(amount)
   const canSubmit = parsed !== undefined && parsed > 0n
 
+  // Same split the contract applies (RevenueSplitLib.split, mirrored in revenueSplit.ts): the vault
+  // cut is 19% of the withdrawn amount. Below the vault's MIN_CONTRIBUTION floor, `withdraw()` still
+  // succeeds — the vault's revert is caught and the cut is stashed in `pendingVaultCut` — but a
+  // retry of that stash reverts the same way until held cuts add up past the floor. Told here, from
+  // the same `parsed` amount the submit button is about to send, not a separate guess.
+  const vaultCut = parsed !== undefined ? splitAmount(parsed).vault : undefined
+  const cutUnderVaultMinimum =
+    vaultCut !== undefined && vaultCut > 0n && vaultCut < VAULT_MIN_CONTRIBUTION_WEI
+
   function handleWithdraw(): void {
     if (parsed === undefined || parsed <= 0n) return
     tx.send({
@@ -155,6 +165,13 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
           unit="ETH"
           ariaLabel="withdraw amount in ETH"
         />
+      )}
+      {tx.state !== 'success' && cutUnderVaultMinimum && vaultCut !== undefined && (
+        <p className={styles.notice} data-testid="erc1155-withdraw-vault-cut-notice">
+          this withdrawal&rsquo;s vault cut ({formatPrice(vaultCut)}) is under the vault&rsquo;s{' '}
+          {formatPrice(VAULT_MIN_CONTRIBUTION_WEI)} minimum — it will be held for retry, and retry
+          won&rsquo;t succeed until held cuts add up past the minimum.
+        </p>
       )}
       <TxButton
         state={tx.state}
