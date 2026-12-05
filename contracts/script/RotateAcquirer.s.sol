@@ -33,7 +33,8 @@ interface IAcquiringVault {
 ///                               first if the repair is a different route.
 ///        `printRotationBatch()` read-only; prints the batch, the Timelock `propose` calldata the Safe
 ///                               signs when `TIMELOCK_ADDRESS` is set, and writes the batch as JSON to
-///                               `ROTATION_BATCH_OUT` when that is set.
+///                               `ROTATION_BATCH_OUT` when that is set
+///                               (a path under `deployments/`, the one directory forge may write).
 ///        `verify()`             read-only; fails unless both factories and every vault read back the
 ///                               new acquirer.
 ///

@@ -447,7 +447,8 @@ async function rotateAcquirer(
     throw new Error('the second acquirer is the first')
   console.log(`✓ second RouteAcquirer at ${next} (the deploy's is ${previous})`)
 
-  const batchPath = resolve(BROADCAST_DIR, 'rotation-batch.json')
+  // Under the record directory: forge may write only below `deployments/`. Removed once read.
+  const batchPath = resolve(recordDir, 'rotation-batch.json')
   const rotateEnv = {
     ...forgeEnv,
     DEPLOY_RECORD: recordPath,
