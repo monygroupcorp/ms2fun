@@ -20,6 +20,7 @@ import { ZAMMAlignmentVaultFactory } from "../src/vaults/zamm/ZAMMAlignmentVault
 import { AlignmentEndowmentVaultFactory } from "../src/vaults/aave/AlignmentEndowmentVaultFactory.sol";
 import { IStataToken } from "../src/vaults/aave/AlignmentEndowmentVault.sol";
 import { UniswapVaultPriceValidator } from "../src/peripherals/UniswapVaultPriceValidator.sol";
+import { RouteAcquirer } from "../src/shared/RouteAcquirer.sol";
 import { IVaultPriceValidator } from "../src/interfaces/IVaultPriceValidator.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { Currency } from "v4-core/types/Currency.sol";
@@ -186,6 +187,7 @@ contract DeployCore is Script {
     address public safe;
     zRouter public zrouter;
     UniswapVaultPriceValidator public priceValidator;
+    RouteAcquirer public routeAcquirer;
 
     // Vault factories
     UniAlignmentVaultFactory public uniVaultFactory;
@@ -366,6 +368,9 @@ contract DeployCore is Script {
             cfg.weth, cfg.v3Factory, cfg.v4PoolManager, cfg.priceDeviationBps, cfg.twapSeconds
         );
 
+        // One acquirer shared by both vault families; the factories wire it into every vault they deploy.
+        routeAcquirer = new RouteAcquirer(address(zrouter), cfg.zQuoter);
+
         uniVaultFactory = new UniAlignmentVaultFactory(
             cfg.weth,
             cfg.v4PoolManager,
@@ -375,7 +380,7 @@ contract DeployCore is Script {
             address(treasury),
             IVaultPriceValidator(address(priceValidator)),
             alignmentRegistry,
-            cfg.zQuoter // best-route quoter (address(0) = fixed-pool fallback only); OPERATOR INPUT
+            address(routeAcquirer)
         );
 
         if (cfg.zamm != address(0)) {
@@ -386,7 +391,7 @@ contract DeployCore is Script {
                 address(treasury),
                 IVaultPriceValidator(address(priceValidator)),
                 alignmentRegistry,
-                cfg.zQuoter // best-route quoter (address(0) = ZAMM fixed-pool fallback); OPERATOR INPUT
+                address(routeAcquirer)
             );
         }
 

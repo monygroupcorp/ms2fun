@@ -19,6 +19,7 @@ import { IHooks } from "v4-core/interfaces/IHooks.sol";
 import { CANONICAL_ZROUTER } from "../VaultUniGraduationFork.t.sol";
 import { AnvilFixedRouteQuoter, AnvilV4DepthSeeder, IUniswapV3PoolMinimal } from "script/SeedAnvilShared.sol";
 import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
+import { RouteAcquirer } from "src/shared/RouteAcquirer.sol";
 
 /**
  * @title VaultSellLegFork
@@ -106,7 +107,7 @@ contract VaultSellLegForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
-            quoter
+            address(new RouteAcquirer(address(router), quoter))
         );
         uni = UniAlignmentVault(
             payable(uniFactory.deployVault(
@@ -131,7 +132,7 @@ contract VaultSellLegForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
-            quoter
+            address(new RouteAcquirer(address(router), quoter))
         );
         zv = ZAMMAlignmentVault(
             payable(zammFactory.deployVault(

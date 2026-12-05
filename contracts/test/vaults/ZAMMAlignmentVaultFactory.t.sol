@@ -12,6 +12,7 @@ import { MockEXECToken } from "../mocks/MockEXECToken.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 import { Ownable } from "solady/auth/Ownable.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 contract ZAMMAlignmentVaultFactoryTest is Test {
     ZAMMAlignmentVaultFactory public factory;
@@ -29,6 +30,8 @@ contract ZAMMAlignmentVaultFactoryTest is Test {
     IZAMM.PoolKey public poolKey;
 
     event VaultDeployed(address indexed vault, address indexed alignmentToken);
+    event DefaultAcquirerUpdated(address indexed acquirer);
+    event AcquirerUpdated(address indexed acquirer);
 
     function _nextSalt() internal returns (bytes32) {
         _saltCounter++;
@@ -51,7 +54,7 @@ contract ZAMMAlignmentVaultFactoryTest is Test {
             treasury,
             IVaultPriceValidator(address(0)), // floor-mechanics covered elsewhere; deploy test only
             registry,
-            address(0)
+            address(new RouteAcquirer(address(mockZRouter), address(0)))
         );
     }
 
@@ -138,5 +141,97 @@ contract ZAMMAlignmentVaultFactoryTest is Test {
             factory.computeVaultAddress(address(0xA11CE), salt) != factory.computeVaultAddress(address(0xBAD), salt),
             "same salt must map to different address per creator"
         );
+    }
+
+    // ── Acquirer rotation ───────────────────────────────────────────────
+
+    function _deploy() internal returns (address) {
+        return factory.deployVault(_nextSalt(), address(alignmentToken), TARGET_ID, poolKey);
+    }
+
+    function _otherFactory() internal returns (ZAMMAlignmentVaultFactory) {
+        return new ZAMMAlignmentVaultFactory(
+            address(mockZamm),
+            address(mockZRouter),
+            WETH_STUB,
+            treasury,
+            IVaultPriceValidator(address(0)),
+            registry,
+            address(new RouteAcquirer(address(mockZRouter), address(0)))
+        );
+    }
+
+    function test_deployVault_wiresDefaultAcquirer() public {
+        address vault = _deploy();
+        assertTrue(factory.defaultAcquirer() != address(0), "factory always carries an acquirer");
+        assertEq(
+            address(ZAMMAlignmentVault(payable(vault)).acquirer()),
+            factory.defaultAcquirer(),
+            "new vault gets the default"
+        );
+    }
+
+    function test_setDefaultAcquirer_appliesToNewVaultsOnly() public {
+        address before = _deploy();
+        address oldAcq = factory.defaultAcquirer();
+        address newAcq = address(new RouteAcquirer(address(mockZRouter), address(0)));
+
+        vm.expectEmit(true, false, false, false, address(factory));
+        emit DefaultAcquirerUpdated(newAcq);
+        factory.setDefaultAcquirer(newAcq);
+
+        assertEq(factory.defaultAcquirer(), newAcq);
+        assertEq(address(ZAMMAlignmentVault(payable(before)).acquirer()), oldAcq, "existing vault keeps its acquirer");
+        assertEq(
+            address(ZAMMAlignmentVault(payable(_deploy())).acquirer()),
+            newAcq,
+            "vault deployed after gets the new default"
+        );
+    }
+
+    function test_setVaultAcquirer_ownerRotates() public {
+        address vault = _deploy();
+        address newAcq = address(new RouteAcquirer(address(mockZRouter), address(0)));
+
+        vm.expectEmit(true, false, false, false, vault);
+        emit AcquirerUpdated(newAcq);
+        factory.setVaultAcquirer(vault, newAcq);
+
+        assertEq(address(ZAMMAlignmentVault(payable(vault)).acquirer()), newAcq);
+    }
+
+    function test_setVaultAcquirer_nonOwnerReverts() public {
+        address vault = _deploy();
+        vm.prank(makeAddr("outsider"));
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        factory.setVaultAcquirer(vault, address(0xACC));
+    }
+
+    function test_setDefaultAcquirer_nonOwnerReverts() public {
+        vm.prank(makeAddr("outsider"));
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        factory.setDefaultAcquirer(address(0xACC));
+    }
+
+    function test_vaultSetAcquirer_directCallReverts() public {
+        // The factory owns the vault; nobody else, the factory's own owner included, reaches the setter.
+        address vault = _deploy();
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        ZAMMAlignmentVault(payable(vault)).setAcquirer(address(0xACC));
+    }
+
+    function test_setVaultAcquirer_vaultFromAnotherFactoryReverts() public {
+        ZAMMAlignmentVaultFactory other = _otherFactory();
+        address foreign = _deploy();
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        other.setVaultAcquirer(foreign, address(0xACC));
+    }
+
+    function test_zeroAcquirerReverts() public {
+        address vault = _deploy();
+        vm.expectRevert(ZAMMAlignmentVault.InvalidAddress.selector);
+        factory.setVaultAcquirer(vault, address(0));
+        vm.expectRevert(ZAMMAlignmentVaultFactory.InvalidAddress.selector);
+        factory.setDefaultAcquirer(address(0));
     }
 }

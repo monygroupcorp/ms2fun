@@ -14,6 +14,7 @@ import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 import { Ownable } from "solady/auth/Ownable.sol";
 import { LibClone } from "solady/utils/LibClone.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 contract UniAlignmentVaultFactoryTest is Test {
     UniAlignmentVaultFactory public factory;
@@ -33,6 +34,8 @@ contract UniAlignmentVaultFactoryTest is Test {
     address constant TREASURY = address(0xFEE);
 
     event VaultDeployed(address indexed vault, address indexed alignmentToken);
+    event DefaultAcquirerUpdated(address indexed acquirer);
+    event AcquirerUpdated(address indexed acquirer);
 
     function _nextSalt() internal returns (bytes32) {
         _saltCounter++;
@@ -62,7 +65,7 @@ contract UniAlignmentVaultFactoryTest is Test {
             TREASURY,
             IVaultPriceValidator(address(mockPriceValidator)),
             IAlignmentRegistry(address(mockRegistry)),
-            address(0)
+            address(new RouteAcquirer(address(mockZRouter), address(0)))
         );
     }
 
@@ -260,5 +263,99 @@ contract UniAlignmentVaultFactoryTest is Test {
         vm.prank(address(0xBAD));
         vm.expectRevert(Ownable.Unauthorized.selector);
         factory.setVaultDustDistributionThreshold(vault, 1e6);
+    }
+
+    // ── Acquirer rotation ───────────────────────────────────────────────
+
+    function _deploy() internal returns (address) {
+        return factory.deployVault(_nextSalt(), address(alignmentToken), TARGET_ID, IVaultPriceValidator(address(0)));
+    }
+
+    function _otherFactory() internal returns (UniAlignmentVaultFactory) {
+        return new UniAlignmentVaultFactory(
+            mockWeth,
+            mockPoolManager,
+            address(mockZRouter),
+            3000,
+            60,
+            TREASURY,
+            IVaultPriceValidator(address(mockPriceValidator)),
+            IAlignmentRegistry(address(mockRegistry)),
+            address(new RouteAcquirer(address(mockZRouter), address(0)))
+        );
+    }
+
+    function test_deployVault_wiresDefaultAcquirer() public {
+        address vault = _deploy();
+        assertTrue(factory.defaultAcquirer() != address(0), "factory always carries an acquirer");
+        assertEq(
+            address(UniAlignmentVault(payable(vault)).acquirer()),
+            factory.defaultAcquirer(),
+            "new vault gets the default"
+        );
+    }
+
+    function test_setDefaultAcquirer_appliesToNewVaultsOnly() public {
+        address before = _deploy();
+        address oldAcq = factory.defaultAcquirer();
+        address newAcq = address(new RouteAcquirer(address(mockZRouter), address(0)));
+
+        vm.expectEmit(true, false, false, false, address(factory));
+        emit DefaultAcquirerUpdated(newAcq);
+        factory.setDefaultAcquirer(newAcq);
+
+        assertEq(factory.defaultAcquirer(), newAcq);
+        assertEq(address(UniAlignmentVault(payable(before)).acquirer()), oldAcq, "existing vault keeps its acquirer");
+        assertEq(
+            address(UniAlignmentVault(payable(_deploy())).acquirer()),
+            newAcq,
+            "vault deployed after gets the new default"
+        );
+    }
+
+    function test_setVaultAcquirer_ownerRotates() public {
+        address vault = _deploy();
+        address newAcq = address(new RouteAcquirer(address(mockZRouter), address(0)));
+
+        vm.expectEmit(true, false, false, false, vault);
+        emit AcquirerUpdated(newAcq);
+        factory.setVaultAcquirer(vault, newAcq);
+
+        assertEq(address(UniAlignmentVault(payable(vault)).acquirer()), newAcq);
+    }
+
+    function test_setVaultAcquirer_nonOwnerReverts() public {
+        address vault = _deploy();
+        vm.prank(makeAddr("outsider"));
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        factory.setVaultAcquirer(vault, address(0xACC));
+    }
+
+    function test_setDefaultAcquirer_nonOwnerReverts() public {
+        vm.prank(makeAddr("outsider"));
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        factory.setDefaultAcquirer(address(0xACC));
+    }
+
+    function test_vaultSetAcquirer_directCallReverts() public {
+        // The factory owns the vault; nobody else, the factory's own owner included, reaches the setter.
+        address vault = _deploy();
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        UniAlignmentVault(payable(vault)).setAcquirer(address(0xACC));
+    }
+
+    function test_setVaultAcquirer_vaultFromAnotherFactoryReverts() public {
+        UniAlignmentVaultFactory other = _otherFactory();
+        address foreign = _deploy();
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        other.setVaultAcquirer(foreign, address(0xACC));
+    }
+
+    function test_zeroAcquirerReverts() public {
+        address vault = _deploy();
+        vm.expectRevert(UniAlignmentVault.InvalidAddress.selector);
+        factory.setVaultAcquirer(vault, address(0));
+        vm.expectRevert(UniAlignmentVaultFactory.InvalidAddress.selector);
+        factory.setDefaultAcquirer(address(0));
     }
 }

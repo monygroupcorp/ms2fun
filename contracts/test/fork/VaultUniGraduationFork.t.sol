@@ -19,6 +19,7 @@ import { IHooks } from "v4-core/interfaces/IHooks.sol";
 import { StateLibrary } from "v4-core/libraries/StateLibrary.sol";
 import { TickMath } from "v4-core/libraries/TickMath.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import { RouteAcquirer } from "src/shared/RouteAcquirer.sol";
 
 // The canonical mainnet zRouter singleton that production pins (mirrors `DeployMainnet.ZROUTER`,
 // which `DeployCore` casts to the local `zRouter` type rather than deploying a copy). Declared once
@@ -97,7 +98,7 @@ contract VaultUniGraduationForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(priceValidator)),
             IAlignmentRegistry(address(registry)),
-            address(0)
+            address(new RouteAcquirer(address(router), address(0)))
         );
         vault = UniAlignmentVault(
             payable(factory.deployVault(
