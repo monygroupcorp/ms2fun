@@ -46,9 +46,9 @@ import { RouteAcquirer } from "src/shared/RouteAcquirer.sol";
  *           on its own, so the deep V3 pool is found and used. A demo-sized 0.05 ETH first convert
  *           and a second convert after it both complete, and both buy through the V3 1% pool
  *           (`test_uni_demoSizedFirstConvert_succeeds`, `test_uni_secondConvert_succeeds`).
- *         - ZAMM is the one family genuinely short of liquidity: no venue the sweep tries holds a
- *           route, and the fallback is the vault's own fee-30 ZAMM pool, which holds no reserves at
- *           all (`test_zamm_firstConvert_reverts`). No routing fix reaches a pool that holds nothing.
+ *         - The ZAMM vault reaches the same pool: its first convert buys through the V3 1% pool and
+ *           seeds the vault's own fee-30 ZAMM pool, which held no reserves before
+ *           (`test_zamm_firstConvert_buysThroughV3AndSeedsItsPool`).
  *
  * @dev Fork-gated: `ForkTestBase.loadAddresses()` skips without `--fork-url`.
  *      Run: forge test --mp test/fork/vaults/VaultAcquireLegFork.t.sol --fork-url $MAINNET_RPC_URL -vv
@@ -247,16 +247,22 @@ contract VaultAcquireLegForkTest is ForkTestBase {
 
         assertGt(uni.totalLPUnits(), lpAfterFirst, "second convert adds to the LP position");
         assertLt(IERC20Like(CULT).balanceOf(CULT_REFERENCE), deepPoolCult, "CULT bought from the deep V3 pool");
-        assertEq(uni.totalPendingETH(), 0, "pending ETH consumed by the second convert");
+        // What stays pending is the LP add's rounding residual, re-credited for the next convert.
+        assertLt(uni.totalPendingETH(), 0.05 ether / 100, "nearly all of the second contribution deployed");
     }
 
-    function test_zamm_firstConvert_reverts() public {
+    /// @notice The ZAMM vault buys its CULT the same way, through the deep V3 pool, and its first
+    ///         convert seeds the vault's own fee-30 ZAMM pool, which held nothing before.
+    function test_zamm_firstConvert_buysThroughV3AndSeedsItsPool() public {
         _contribute(address(zv), 0.01 ether);
-        // No usable route anywhere: no venue quotes one, and the fixed fallback IS the vault's own
-        // fee-30 ZAMM pool, which holds no reserves at all — the swap against it reverts
-        // InsufficientOutputAmount(), which zRouter's own swapVZ leg bubbles up as SwapExactInFail().
-        vm.expectRevert(zRouter.SwapExactInFail.selector);
+        uint256 deepPoolCult = IERC20Like(CULT).balanceOf(CULT_REFERENCE);
+
         zv.convertAndAddLiquidity(1, 0, 0);
+
+        assertLt(IERC20Like(CULT).balanceOf(CULT_REFERENCE), deepPoolCult, "CULT bought from the deep V3 pool");
+        assertGt(zv.totalContributions(), 0, "the contribution converted");
+        assertGt(zv.lpBalance(), 0, "the vault holds LP in its own ZAMM pool");
+        assertEq(zv.pendingContribution(alice), 0, "nothing left pending for the contributor");
     }
 }
 
