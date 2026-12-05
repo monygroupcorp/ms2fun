@@ -14,6 +14,9 @@
  *      `DeployMainnet` header), unless `--no-tithe`;
  *   7. `ForkRehearsalCollections`: one ERC-1155 created, minted once and withdrawn; one ERC-404
  *      bought out and graduated, with the liquidity module's residual (A-C5) measured;
+ *   8. the acquirer rotation (`RotateAcquirer`): a second `RouteAcquirer` deployed, every launch Uni
+ *      and ZAMM vault and both factory defaults moved onto it through the same governed path, read
+ *      back with `verify()`, and the CULT Uni vault converting 0.05 ETH twice through it;
  *
  * and writes the record to `contracts/deployments/fork-rehearsal-<date>/`. Any failed step exits
  * non-zero, and so does any registry whose owner is not the Timelock.
@@ -40,7 +43,10 @@
  *
  * Run (from `app/`; reads MAINNET_RPC_URL from the environment or the repo-root .env, never prints it):
  *
- *   pnpm chain:rehearse:mainnet [--port 8547] [--fork-block <n>] [--no-tithe] [--overwrite] [--keep-fork]
+ *   pnpm chain:rehearse:mainnet [--port 8547] [--fork-block <n>] [--no-tithe] [--name <suffix>]
+ *                               [--overwrite] [--keep-fork]
+ *
+ * `--name` appends `-<suffix>` to the record directory, for a second run on the same day.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -50,6 +56,7 @@ import {
   createPublicClient,
   createTestClient,
   createWalletClient,
+  decodeEventLog,
   defineChain,
   encodeAbiParameters,
   encodeFunctionData,
@@ -115,7 +122,19 @@ const forkBlock = option('fork-block')
 const titheOn = !flag('no-tithe')
 const keepFork = flag('keep-fork')
 const date = new Date().toISOString().slice(0, 10)
-const recordDir = resolve(contractsDir, `deployments/fork-rehearsal-${date}`)
+const recordName = option('name')
+if (recordName !== undefined && !/^[a-z0-9-]+$/.test(recordName))
+  throw new Error(`--name ${recordName}: lowercase letters, digits and dashes only`)
+const recordDir = resolve(
+  contractsDir,
+  `deployments/fork-rehearsal-${date}${recordName ? `-${recordName}` : ''}`,
+)
+
+/** The CULT Uni vault converts this twice on the rotated acquirer: the demo-sized contribution. */
+const ROTATION_CONVERT_ETH = parseEther('0.05')
+const CULT = '0x0000000000c5dc95539589fbD24BE07c6C14eCa4' as Address
+/** CULT's deep WETH/CULT Uniswap V3 1% pool, the reference `VaultAcquireLegFork` pins for it. */
+const CULT_REFERENCE_POOL = '0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2' as Address
 
 const chain = defineChain({
   id: 1,
@@ -199,12 +218,13 @@ function ledger(step: string, log: BroadcastLog): void {
   console.log(`  ⛽ ${step}: ${log.receipts.length} tx, ${gas} gas`)
 }
 
-async function send(step: string, from: Address, to: Address, data: Hex): Promise<void> {
-  const hash = await walletClient.sendTransaction({ account: from, to, data, chain })
+async function send(step: string, from: Address, to: Address, data: Hex, value = 0n, gas?: bigint) {
+  const hash = await walletClient.sendTransaction({ account: from, to, data, value, gas, chain })
   const receipt = await publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error(`${step}: transaction ${hash} reverted`)
   gasLedger.push({ step, txs: 1, gas: receipt.gasUsed })
   console.log(`  ⛽ ${step}: 1 tx, ${receipt.gasUsed} gas`)
+  return receipt
 }
 
 /** Propose a batch as the Safe, cross the Timelock's delay, execute it from the open executor role. */
@@ -354,7 +374,8 @@ interface DeployRecord {
   deployer: Address
   contracts: Record<string, Address>
   factories: Record<string, Address>
-  vaults: { address: Address; type: string }[]
+  /** A JSON string in the record, not an array: `DeployCore._writeDeploymentJson` builds it by hand. */
+  vaults: string
 }
 
 /** The six CREATE3 registries, by the record's names. */
@@ -372,6 +393,238 @@ async function ownerOf(address: Address): Promise<Address | undefined> {
     return await publicClient.readContract({ address, abi: ownableAbi, functionName: 'owner' })
   } catch {
     return undefined
+  }
+}
+
+const vaultAbi = parseAbi([
+  'function acquirer() view returns (address)',
+  'function convertAndAddLiquidity(uint256 minOutTarget) returns (uint256)',
+  'function totalLPUnits() view returns (uint256)',
+  'function totalPendingETH() view returns (uint256)',
+  'event LiquidityAdded(uint256 ethSwapped, uint256 tokenReceived, uint256 lpPositionValue, uint256 sharesIssued)',
+])
+
+interface CallFrame {
+  from: string
+  to?: string
+  value?: string
+  calls?: CallFrame[]
+}
+
+/** Every call `from` made to `to`, anywhere in the trace. */
+function callsTo(frame: CallFrame, from: Address, to: Address): CallFrame[] {
+  const here =
+    frame.from.toLowerCase() === from.toLowerCase() && frame.to?.toLowerCase() === to.toLowerCase()
+      ? [frame]
+      : []
+  return [...here, ...(frame.calls ?? []).flatMap((c) => callsTo(c, from, to))]
+}
+const factoryAbi = parseAbi(['function defaultAcquirer() view returns (address)'])
+const erc20Abi = parseAbi(['function balanceOf(address) view returns (uint256)'])
+
+/**
+ * The repair a routing defect gets after launch: a second acquirer, and one governed batch that moves
+ * every vault onto it. The batch is the one `RotateAcquirer.printRotationBatch()` writes, the
+ * same calls the runbook has the Safe propose, and `verify()` reads the result back. Then the CULT Uni
+ * vault, the case the first acquirer was built for, converts 0.05 ETH twice through the new one.
+ */
+async function rotateAcquirer(
+  record: DeployRecord,
+  safe: Address,
+  timelock: Address,
+  deployer: Address,
+) {
+  const recordPath = resolve(recordDir, 'mainnet.json')
+  const previous = record.contracts.RouteAcquirer
+  if (!previous || BigInt(previous) === 0n) throw new Error('the record names no RouteAcquirer')
+
+  broadcast('script/RotateAcquirer.s.sol', deployer, ['--sig', 'deployAcquirer()'])
+  const deployLog = broadcastLog('RotateAcquirer.s.sol', 'deployAcquirer()')
+  ledger('acquirer rotation: deploy the second acquirer', deployLog)
+  const next = deployLog.receipts.find((r) => r.contractAddress)?.contractAddress as
+    | Address
+    | undefined
+  if (!next) throw new Error('RotateAcquirer.deployAcquirer() created no contract')
+  if (next.toLowerCase() === previous.toLowerCase())
+    throw new Error('the second acquirer is the first')
+  console.log(`✓ second RouteAcquirer at ${next} (the deploy's is ${previous})`)
+
+  // Under the record directory: forge may write only below `deployments/`. Removed once read.
+  const batchPath = resolve(recordDir, 'rotation-batch.json')
+  const rotateEnv = {
+    ...forgeEnv,
+    DEPLOY_RECORD: recordPath,
+    NEW_ACQUIRER: next,
+    TIMELOCK_ADDRESS: timelock,
+    ROTATION_BATCH_OUT: batchPath,
+  }
+  forge(
+    ['script', 'script/RotateAcquirer.s.sol', '--sig', 'printRotationBatch()', '--rpc-url', rpcUrl],
+    rotateEnv,
+  )
+  const calls = JSON.parse(readFileSync(batchPath, 'utf8')) as { to: Address; data: Hex }[]
+  rmSync(batchPath)
+  await governed('acquirer rotation', safe, timelock, calls)
+  forge(
+    ['script', 'script/RotateAcquirer.s.sol', '--sig', 'verify()', '--rpc-url', rpcUrl],
+    rotateEnv,
+  )
+
+  // Read back here as well as in verify(): every vault in the record, by family.
+  const vaults = JSON.parse(record.vaults) as {
+    address: Address
+    type: string
+    alignmentToken: Address
+    targetId: number
+  }[]
+  const acquiring = vaults.filter((v) => v.type === 'UNIv4' || v.type === 'ZAMM')
+  for (const v of acquiring) {
+    const held = await publicClient.readContract({
+      address: v.address,
+      abi: vaultAbi,
+      functionName: 'acquirer',
+    })
+    if (held.toLowerCase() !== next.toLowerCase())
+      throw new Error(`vault ${v.address} (${v.type}) acquires through ${held}, not ${next}`)
+  }
+  const defaults: Record<string, Address> = {}
+  for (const name of ['UNI', 'ZAMM']) {
+    defaults[name] = await publicClient.readContract({
+      address: record.factories[name],
+      abi: factoryAbi,
+      functionName: 'defaultAcquirer',
+    })
+    if (defaults[name].toLowerCase() !== next.toLowerCase())
+      throw new Error(`the ${name} factory's default acquirer is ${defaults[name]}, not ${next}`)
+  }
+  console.log(
+    `✓ ${acquiring.length} vaults and both factory defaults acquire through ${next}, read back off the chain`,
+  )
+
+  const cultVault = acquiring.find(
+    (v) => v.type === 'UNIv4' && v.alignmentToken.toLowerCase() === CULT.toLowerCase(),
+  )
+  if (!cultVault) throw new Error('the record has no CULT Uni vault')
+
+  // A vault's convert reads its price floor off the target's reference pool and reverts
+  // `NoReferencePool` while none is pinned. `DeployMainnet` pins none, so the registry's owner, the
+  // Timelock, has to; the rehearsal pins CULT's the same governed way before the converts.
+  await governed('CULT reference pool pinned', safe, timelock, [
+    {
+      to: record.contracts.AlignmentRegistry,
+      data: encodeFunctionData({
+        abi: parseAbi([
+          'function setReferencePool(uint256 targetId, address token, (address pool, uint8 kind, uint32 twapWindow) ref)',
+        ]),
+        functionName: 'setReferencePool',
+        args: [
+          BigInt(cultVault.targetId),
+          CULT,
+          { pool: CULT_REFERENCE_POOL, kind: 0, twapWindow: 0 },
+        ],
+      }),
+    },
+  ])
+  console.log(`✓ CULT's reference pool pinned to ${CULT_REFERENCE_POOL} through the Timelock`)
+  const converts: Record<string, string>[] = []
+  for (const n of [1, 2]) {
+    const lpBefore = await publicClient.readContract({
+      address: cultVault.address,
+      abi: vaultAbi,
+      functionName: 'totalLPUnits',
+    })
+    await send(
+      `acquirer rotation: CULT Uni vault, contribution ${n}`,
+      BUYER,
+      cultVault.address,
+      '0x',
+      ROTATION_CONVERT_ETH,
+    )
+    const convertData = encodeFunctionData({
+      abi: vaultAbi,
+      functionName: 'convertAndAddLiquidity',
+      args: [1n],
+    })
+    // Half again over the estimate: anvil's estimate for a convert that collects fees and re-adds
+    // liquidity has been seen to land under what the reentrancy guard's last SSTORE needs.
+    const estimate = await publicClient.estimateGas({
+      account: EXECUTOR,
+      to: cultVault.address,
+      data: convertData,
+    })
+    const receipt = await send(
+      `acquirer rotation: CULT Uni vault, convert ${n}`,
+      EXECUTOR,
+      cultVault.address,
+      convertData,
+      0n,
+      (estimate * 3n) / 2n,
+    )
+    // The swap's tokens go from the pool straight to the vault, so the route is read off the call
+    // trace (the vault called the new acquirer, with value) and the amount off `LiquidityAdded`.
+    const trace = await publicClient.request({
+      method: 'debug_traceTransaction' as never,
+      params: [receipt.transactionHash, { tracer: 'callTracer' }] as never,
+    })
+    const acquireCalls = callsTo(trace as CallFrame, cultVault.address, next)
+    if (acquireCalls.length !== 1 || BigInt(acquireCalls[0]?.value ?? '0x0') === 0n)
+      throw new Error(`convert ${n}: the vault did not pay the new acquirer exactly once`)
+    const added = receipt.logs
+      .filter((l) => l.address.toLowerCase() === cultVault.address.toLowerCase())
+      .flatMap((l) => {
+        try {
+          return [decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics })]
+        } catch {
+          return []
+        }
+      })
+      .find((e) => e.eventName === 'LiquidityAdded')
+    if (!added) throw new Error(`convert ${n}: no LiquidityAdded`)
+    const bought = added.args.tokenReceived
+    if (bought === 0n) throw new Error(`convert ${n}: the convert bought no CULT`)
+    const lpAfter = await publicClient.readContract({
+      address: cultVault.address,
+      abi: vaultAbi,
+      functionName: 'totalLPUnits',
+    })
+    if (lpAfter <= lpBefore) throw new Error(`convert ${n}: the vault's LP did not grow`)
+    const pending = await publicClient.readContract({
+      address: cultVault.address,
+      abi: vaultAbi,
+      functionName: 'totalPendingETH',
+    })
+    converts.push({
+      contributionWei: ROTATION_CONVERT_ETH.toString(),
+      ethPaidToNewAcquirerWei: BigInt(acquireCalls[0]?.value ?? '0x0').toString(),
+      cultBoughtThroughNewAcquirer: bought.toString(),
+      lpUnitsBefore: lpBefore.toString(),
+      lpUnitsAfter: lpAfter.toString(),
+      pendingEthAfterWei: pending.toString(),
+      gasUsed: receipt.gasUsed.toString(),
+    })
+    console.log(`✓ convert ${n}: ${formatEther(bought)} CULT bought through ${next}, LP grew`)
+  }
+  const leftEth = await publicClient.getBalance({ address: next })
+  const leftCult = await publicClient.readContract({
+    address: CULT,
+    abi: erc20Abi,
+    functionName: 'balanceOf',
+    args: [next],
+  })
+  if (leftEth !== 0n || leftCult !== 0n)
+    throw new Error(`the new acquirer holds ${leftEth} wei and ${leftCult} CULT after the converts`)
+  console.log('✓ the new acquirer holds no ETH and no CULT after both converts')
+
+  return {
+    previousAcquirer: previous,
+    newAcquirer: next,
+    batchCalls: calls.length,
+    vaultsRotated: acquiring.map((v) => ({ address: v.address, type: v.type })),
+    factoryDefaults: defaults,
+    cultUniVault: cultVault.address,
+    cultReferencePool: CULT_REFERENCE_POOL,
+    converts,
+    newAcquirerResidual: { wei: leftEth.toString(), cult: leftCult.toString() },
   }
 }
 
@@ -682,6 +935,9 @@ async function main(): Promise<void> {
       `✓ A-C5 read back off the chain: the module holds ${chainEth} wei and ${chainCoin} coin`,
     )
 
+    // ── 8. The acquirer rotation ──
+    const acquirerRotation = await rotateAcquirer(record, safe, timelock, deployer)
+
     // ── The record ──
     const deployerSpent = DEPLOYER_FUNDING - (await publicClient.getBalance({ address: deployer }))
     const deployerSteps = ['DeployMainnet', 'DeployTimelock', 'MigrateOwnership phase 2']
@@ -725,6 +981,7 @@ async function main(): Promise<void> {
         total: gasLedger.reduce((s, g) => s + g.gas, 0n).toString(),
       },
       collections,
+      acquirerRotation,
     }
     writeFileSync(resolve(recordDir, 'rehearsal.json'), `${JSON.stringify(rehearsal, null, 2)}\n`)
     rmSync(statePath)

@@ -43,7 +43,7 @@ channels cannot overwrite each other's and orphan a fork.
 ## Mainnet fork rehearsal
 
 ```bash
-pnpm chain:rehearse:mainnet [--port 8547] [--fork-block <n>] [--no-tithe] [--overwrite] [--keep-fork]
+pnpm chain:rehearse:mainnet [--port 8547] [--fork-block <n>] [--no-tithe] [--name <suffix>] [--overwrite] [--keep-fork]
 ```
 
 This is the gate in `docs/MAINNET-DEPLOY-RUNBOOK.md` §3, and it is not the dev loop above.
@@ -53,8 +53,11 @@ scripts in launch-day order: `DeployMainnet` from the vanity deployer, `DeployTi
 by the deployer, then `verify()`. Then it sweeps every contract the deploy created for one still owned
 by the deployer, switches the tithe on through the same governed path, and runs
 `ForkRehearsalCollections`: one ERC-1155 created, minted and withdrawn, and one ERC-404 bought out and
-graduated with the liquidity module's residual measured. The record is written to
-`contracts/deployments/fork-rehearsal-<date>/`, and the fork is stopped.
+graduated with the liquidity module's residual measured. Last it rotates the acquirer (runbook §6):
+`RotateAcquirer` deploys a second `RouteAcquirer`, the Safe and the Timelock move every Uni and ZAMM
+vault and both factory defaults onto it, and the CULT Uni vault converts 0.05 ETH twice through it.
+The record is written to `contracts/deployments/fork-rehearsal-<date>/` (`-<suffix>` appended under
+`--name`), and the fork is stopped.
 
 What it fakes is stated in the script's header. Nothing is signed: the deployer, the Safe and the
 collection wallets are impersonated. The 24h Timelock delay and the bonding open time are warped.
