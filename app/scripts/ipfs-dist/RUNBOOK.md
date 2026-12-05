@@ -27,21 +27,22 @@ resolves to the one document that is actually pinned. The same reasoning is why 
 under a path-prefixed gateway URL (`/ipfs/<cid>/…`) a root-anchored asset URL leaves the pin
 entirely. `scripts/ipfs-dist/smoke.ts` asserts both against the emitted bytes on every ipfs build.
 
-## Sepolia: one command
+## One command per chain
 
-For a Sepolia release, steps 1 and 2 below are one command, and the check after step 3 is another:
+Steps 1 and 2 below are one command, and the check after step 3 is another. The chain is named by
+the command, never inferred from the shell:
 
 ```
 cd app
 export VITE_ART_SERVICE=https://<your-art-service>
 export PINATA_JWT=…   # in your shell only; omit it to build and record without pinning
-pnpm release:sepolia
+pnpm release:sepolia  # or: pnpm release:mainnet
 ```
 
-It refuses a `VITE_CHAIN_ID` other than 11155111, a dirty tree, and a HEAD that is not
-`origin/main`; runs `publish:preflight --probe` and `build:ipfs`; copies the CAR to
+It refuses a `VITE_CHAIN_ID` other than the chain it was named for (11155111 or 1), a dirty tree,
+and a HEAD that is not `origin/main`; runs `publish:preflight --probe` and `build:ipfs`; copies the CAR to
 `releases/noesis_v<N>.car` beside a `noesis_v<N>.json` record (commit, CID, art service, CAR
-sha256); and with `PINATA_JWT` set pins the CAR to Pinata under the same name, failing unless Pinata
+sha256, chain id); and with `PINATA_JWT` set pins the CAR to Pinata under the same name, failing unless Pinata
 reports the CAR's root. `releases/` is git-ignored: the record is the operator's, the pin is the
 copy that matters.
 
@@ -67,13 +68,29 @@ uses, while two plain calls need nothing deployed.
 Then:
 
 ```
-pnpm release:verify <cid>
+pnpm release:verify <cid> sepolia     # or: pnpm release:verify <cid> mainnet
 ```
 
 It polls noesis.gwei.domains and noesis.wei.domains until both serve `<cid>`, then fails unless the
-served `index.html` equals the local build, the scripts it loads bake `VITE_CHAIN_ID` 11155111 and
-the Sepolia master registry, and a gateway other than the names' and the pinning host's retrieves
-the CID.
+served `index.html` equals the local build, the scripts it loads bake the named chain's
+`VITE_CHAIN_ID` and that chain's master registry (read from `src/config/<chain>-deployment.json`),
+and a gateway other than the names' and the pinning host's retrieves the CID.
+
+### Mainnet differences
+
+- **It refuses to build until the chain has a record.** `build:ipfs` runs `assert-chain-set.ts`,
+  which refuses a `src/config/mainnet-deployment.json` that still carries zero addresses or the
+  epoch `generatedAt`. That file is written on launch day by `scripts/dev-chain/sepolia-config.ts
+--chain mainnet` (`docs/MAINNET-DEPLOY-RUNBOOK.md` §4), so a mainnet site cannot be pinned before
+  the protocol it points at exists.
+- **The names serve one chain at a time.** `release:point` repoints noesis.gwei and noesis.wei
+  together. Pointing them at a mainnet CID takes the Sepolia site off those names; the Sepolia CID
+  stays pinned and reachable at any gateway as `/ipfs/<cid>/`.
+- **The release numbers are shared.** Both chains count `noesis_v<N>` in one sequence, so a mainnet
+  release never reuses a Sepolia number; the record's `chainId` says which chain a release is for.
+- **The art service's upload worker is per chain.** Its `UPLOAD_CHAIN_ID`, `UPLOAD_RPC_URL` and
+  `UPLOAD_REGISTRY` name one chain (`docs/SEPOLIA-DEPLOY-RUNBOOK.md` §7.1.2); a mainnet bundle that
+  offers uploads needs a worker configured for chain 1.
 
 ## Steps
 

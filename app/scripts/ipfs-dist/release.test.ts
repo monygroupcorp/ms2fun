@@ -7,6 +7,7 @@ import { expect, test } from 'vitest'
 import {
   assertReleasable,
   listPinnedReleases,
+  releaseChainId,
   nextReleaseNumber,
   pinCar,
   releaseName,
@@ -23,32 +24,49 @@ const CLEAN: TreeState = {
 }
 const ROOT = 'bafybeihugaojt3phztxwtjabp6rsi6wiuvg3lut2yfdgom33mqhl3vpvp4'
 
-test('a clean tree at origin/main with no chain override is releasable', () => {
-  expect(assertReleasable(CLEAN)).toEqual([])
-  expect(
-    assertReleasable({ ...CLEAN, chainIdEnv: '11155111', buildCommitEnv: 'a91d1847' }),
-  ).toEqual([])
+const SEPOLIA = 11155111
+const MAINNET = 1
+
+test('the command names its chain, and only Sepolia and mainnet are releases', () => {
+  expect(releaseChainId('sepolia')).toBe(SEPOLIA)
+  expect(releaseChainId('mainnet')).toBe(MAINNET)
+  expect(releaseChainId(undefined)).toMatch(/name the chain to release/)
+  expect(releaseChainId('local')).toMatch(/name the chain to release/)
+  expect(releaseChainId('toString')).toMatch(/name the chain to release/)
 })
 
-test('mainnet and every other chain are refused, not overridden', () => {
-  const [mainnet] = assertReleasable({ ...CLEAN, chainIdEnv: '1' })
-  expect(mainnet).toMatch(/VITE_CHAIN_ID is 1; .*never mainnet/)
-  expect(assertReleasable({ ...CLEAN, chainIdEnv: '1337' })).toHaveLength(1)
+test('a clean tree at origin/main with no chain override is releasable', () => {
+  expect(assertReleasable(CLEAN, SEPOLIA)).toEqual([])
+  expect(assertReleasable(CLEAN, MAINNET)).toEqual([])
+  expect(
+    assertReleasable({ ...CLEAN, chainIdEnv: '11155111', buildCommitEnv: 'a91d1847' }, SEPOLIA),
+  ).toEqual([])
+  expect(assertReleasable({ ...CLEAN, chainIdEnv: '1' }, MAINNET)).toEqual([])
+})
+
+test('a shell set for another chain is refused, not overridden', () => {
+  expect(assertReleasable({ ...CLEAN, chainIdEnv: '1' }, SEPOLIA)).toEqual([
+    'VITE_CHAIN_ID is 1; this release is for chain 11155111',
+  ])
+  expect(assertReleasable({ ...CLEAN, chainIdEnv: '11155111' }, MAINNET)).toEqual([
+    'VITE_CHAIN_ID is 11155111; this release is for chain 1',
+  ])
+  expect(assertReleasable({ ...CLEAN, chainIdEnv: '1337' }, SEPOLIA)).toHaveLength(1)
 })
 
 test('a dirty tree is refused', () => {
-  expect(assertReleasable({ ...CLEAN, porcelain: ' M app/src/App.tsx\n' })).toEqual([
+  expect(assertReleasable({ ...CLEAN, porcelain: ' M app/src/App.tsx\n' }, SEPOLIA)).toEqual([
     'the working tree has uncommitted changes; a pin must name a commit',
   ])
 })
 
 test('a HEAD that is not origin/main is refused', () => {
-  const [reason] = assertReleasable({ ...CLEAN, originMain: 'ce191f31'.padEnd(40, '0') })
+  const [reason] = assertReleasable({ ...CLEAN, originMain: 'ce191f31'.padEnd(40, '0') }, SEPOLIA)
   expect(reason).toBe('HEAD a91d1847 is not origin/main ce191f31')
 })
 
 test('a build-commit override that does not name HEAD is refused', () => {
-  expect(assertReleasable({ ...CLEAN, buildCommitEnv: 'deadbeef' })).toHaveLength(1)
+  expect(assertReleasable({ ...CLEAN, buildCommitEnv: 'deadbeef' }, SEPOLIA)).toHaveLength(1)
 })
 
 test('the release number follows the highest one seen locally or on Pinata', () => {

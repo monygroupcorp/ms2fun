@@ -236,7 +236,7 @@ test('admin console: one write per handed-over registry, all through the real UI
       'E2E Admin-Console Target',
       'submitted for the admin console @fork walk',
       'ipfs://meta',
-      [{ token: REQ_TOKEN, symbol: 'E2EAC', info: 'e2e asset' }],
+      [{ token: REQ_TOKEN, symbol: 'E2EAC', info: 'e2e asset', metadataURI: '' }],
     ],
     value: deposit,
     chain: forkChain,
