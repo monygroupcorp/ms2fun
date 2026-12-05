@@ -12,6 +12,7 @@ import { MetadataOverlayModule } from "../../src/metadata/MetadataOverlayModule.
 import { TokenTierBandResolver } from "../../src/metadata/TokenTierBandResolver.sol";
 import { FreeMintParams } from "../../src/interfaces/IFactoryTypes.sol";
 import { GatingScope } from "../../src/gating/IGatingModule.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @notice Regression guard. `DeployCore` must wire
 ///         `masterRegistry.setComponentRegistry(componentRegistry)` — without it
@@ -50,7 +51,8 @@ contract DeployComponentRegistryWiringTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
         });
 
         cfg.chainId = 1337;

@@ -98,7 +98,7 @@ contract VaultUniGraduationForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(priceValidator)),
             IAlignmentRegistry(address(registry)),
-            address(new RouteAcquirer(address(router), address(0)))
+            address(new RouteAcquirer(address(router), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         vault = UniAlignmentVault(
             payable(factory.deployVault(

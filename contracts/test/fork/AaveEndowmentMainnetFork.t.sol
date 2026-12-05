@@ -9,6 +9,7 @@ import { IStataToken } from "../../src/vaults/aave/AlignmentEndowmentVault.sol";
 import { IAlignmentVault } from "../../src/interfaces/IAlignmentVault.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { ERC4626_FLOOR_WEI } from "./helpers/Erc4626Rounding.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @dev Exposes the mainnet network config so the rehearsal deploys the real thing rather than a
 ///      hand-copied approximation of it. The salts are replaced by the caller: the shipped set is
@@ -159,7 +160,8 @@ contract AaveEndowmentMainnetForkTest is Test {
             description: "Fixture target, fork rehearsal only.",
             deployUniVault: false,
             deployZAMMVault: false,
-            communityPayout: address(0xB0B)
+            communityPayout: address(0xB0B),
+            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
         });
         cfg.alignmentTargets = targets;
 

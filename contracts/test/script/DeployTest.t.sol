@@ -13,6 +13,7 @@ import { QueryAggregator } from "../../src/query/QueryAggregator.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { UniAlignmentVault } from "../../src/vaults/uni/UniAlignmentVault.sol";
 import { LiquidityDeployerModule } from "../../src/factories/erc404/LiquidityDeployerModule.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 contract DeployCoreTest is Test {
     address constant STETH = 0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84;
@@ -45,7 +46,8 @@ contract DeployCoreTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: false,
-            communityPayout: address(0) // not needed in deploy test
+            communityPayout: address(0), // not needed in deploy test
+            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
         });
 
         cfg.chainId = 1337;

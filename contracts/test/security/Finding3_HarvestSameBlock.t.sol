@@ -55,7 +55,9 @@ contract Finding3_ZAMMHarvestSameBlockTest is Test {
             IAlignmentRegistry(address(registry)),
             1
         );
-        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
+        vault.setAcquirer(
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
+        );
 
         // Seed: contribute + convert
         vm.deal(alice, 100 ether);

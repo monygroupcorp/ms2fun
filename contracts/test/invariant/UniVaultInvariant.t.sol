@@ -58,7 +58,9 @@ contract UniVaultInvariantTest is StdInvariant, Test {
             TARGET_ID,
             treasury
         );
-        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
+        vault.setAcquirer(
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
+        );
 
         PoolKey memory mockPoolKey = PoolKey({
             currency0: Currency.wrap(address(0)),

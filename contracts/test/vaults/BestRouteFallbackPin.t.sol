@@ -129,7 +129,7 @@ contract BestRouteFallbackPinTest is Test {
             address(0xFEE) // protocol treasury (1% yield-cut destination, fixed at initialize)
         );
         // The acquirer carries no quoter (address(0)) → fallback-only.
-        vault.setAcquirer(address(new RouteAcquirer(address(router), address(0))));
+        vault.setAcquirer(address(new RouteAcquirer(address(router), address(0), new RouteAcquirer.KnownVenue[](0))));
 
         vault.setV4PoolKey(
             PoolKey({

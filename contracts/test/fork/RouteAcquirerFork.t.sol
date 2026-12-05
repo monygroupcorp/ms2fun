@@ -5,6 +5,13 @@ import "forge-std/console2.sol";
 import { ForkTestBase } from "./helpers/ForkTestBase.sol";
 import { RouteAcquirer, IVenueQuoter, IBestRouteQuoter } from "src/shared/RouteAcquirer.sol";
 import { MainnetAddresses } from "script/MainnetAddresses.sol";
+import { DeployMainnet } from "script/DeployMainnet.s.sol";
+import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
+import { IHooks } from "v4-core/interfaces/IHooks.sol";
+import { PoolKey } from "v4-core/types/PoolKey.sol";
+import { PoolId, PoolIdLibrary } from "v4-core/types/PoolId.sol";
+import { Currency } from "v4-core/types/Currency.sol";
+import { StateLibrary } from "v4-core/libraries/StateLibrary.sol";
 
 /**
  * @title RouteAcquirerFork
@@ -16,6 +23,9 @@ import { MainnetAddresses } from "script/MainnetAddresses.sol";
  *      Run: forge test --mp test/fork/RouteAcquirerFork.t.sol --fork-url $MAINNET_RPC_URL -vv
  */
 contract RouteAcquirerForkTest is ForkTestBase {
+    using PoolIdLibrary for PoolKey;
+    using StateLibrary for IPoolManager;
+
     address constant CULT = 0x0000000000c5dc95539589fbD24BE07c6C14eCa4;
     address constant MS2 = 0x98Ed411B8cf8536657c660Db8aA55D9D4bAAf820;
     address constant SPX6900 = 0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C;
@@ -32,7 +42,8 @@ contract RouteAcquirerForkTest is ForkTestBase {
     function setUp() public {
         loadAddresses();
         require(MainnetAddresses.ZQUOTER.code.length > 0, "canonical zQuoter has no code at this fork block");
-        acquirer = new RouteAcquirer(MainnetAddresses.ZROUTER, MainnetAddresses.ZQUOTER);
+        acquirer =
+            new RouteAcquirer(MainnetAddresses.ZROUTER, MainnetAddresses.ZQUOTER, new RouteAcquirer.KnownVenue[](0));
         vm.deal(address(this), 10 ether);
     }
 
@@ -82,6 +93,52 @@ contract RouteAcquirerForkTest is ForkTestBase {
         uint256 before = _bal(CULT);
         acquirer.acquireVZ{ value: DEMO }(CULT, (quoted * 95) / 100, 30);
         assertEq(_bal(CULT) - before, quoted, "ZAMM entry also takes the V3 1% pool");
+    }
+
+    /// @notice ZAMM's native-ETH V4 liquidity sits at LP fee 320000 / tick spacing 3200, a pool no
+    ///         searched tier reaches, so the aggregate answers with no route and the sweep never runs.
+    ///         Built with `DeployMainnet`'s known venues, the acquirer buys through that pool: its
+    ///         price moves by exactly this buy, and both vault families' entries reach it.
+    function test_zamm_buysThroughItsKnownVenue() public {
+        RouteAcquirer wired = new RouteAcquirer(
+            MainnetAddresses.ZROUTER, MainnetAddresses.ZQUOTER, new MainnetKnownVenues().knownVenues()
+        );
+        uint256 restingBefore = address(wired).balance; // deltas: the deployment address may hold dust
+        (uint24 fee, int24 tickSpacing) = wired.knownVenueOf(ZAMM_TOKEN);
+        assertEq(fee, 320_000, "DeployMainnet names ZAMM's pool fee");
+        assertEq(tickSpacing, 3200, "DeployMainnet names ZAMM's pool tick spacing");
+
+        (bool ok, bytes memory reply) = MainnetAddresses.ZQUOTER
+            .staticcall(abi.encodeCall(IBestRouteQuoter.getQuotes, (false, address(0), ZAMM_TOKEN, DEMO)));
+        assertTrue(ok && reply.length >= 0xa0, "precondition: the aggregate answers for ZAMM");
+        (,,, uint256 aggregateOut) = abi.decode(reply, (uint256, uint256, uint256, uint256));
+        assertEq(aggregateOut, 0, "precondition: the aggregate finds no ZAMM route on the searched tiers");
+
+        IPoolManager pm = IPoolManager(MainnetAddresses.V4_POOL_MANAGER);
+        PoolId known = PoolKey({
+                currency0: Currency.wrap(address(0)),
+                currency1: Currency.wrap(ZAMM_TOKEN),
+                fee: fee,
+                tickSpacing: tickSpacing,
+                hooks: IHooks(address(0))
+            }).toId();
+        assertGt(pm.getLiquidity(known), 0, "the known pool holds in-range liquidity");
+        (uint160 priceBefore,,,) = pm.getSlot0(known);
+
+        uint256 before = _bal(ZAMM_TOKEN);
+        uint256 got = wired.acquireV4{ value: DEMO }(ZAMM_TOKEN, 1, UNI_FEE, UNI_TICK);
+        assertGt(got, 0, "the Uni entry bought ZAMM");
+        assertEq(_bal(ZAMM_TOKEN) - before, got, "the router's report is what arrived");
+        (uint160 priceAfter,,,) = pm.getSlot0(known);
+        assertLt(priceAfter, priceBefore, "ETH went into the known pool: its ETH price of ZAMM fell");
+
+        before = _bal(ZAMM_TOKEN);
+        got = wired.acquireVZ{ value: DEMO }(ZAMM_TOKEN, 1, 30);
+        assertEq(_bal(ZAMM_TOKEN) - before, got, "the ZAMM entry bought ZAMM");
+        (uint160 priceAgain,,,) = pm.getSlot0(known);
+        assertLt(priceAgain, priceAfter, "and through the same pool");
+        assertEq(address(wired).balance, restingBefore, "no ETH rests in the acquirer");
+        console2.log("ZAMM 0.05 ETH via known venue (Uni, then ZAMM entry):", got);
     }
 
     /// @notice Evidence for `QUOTE_GAS`: the gas each of the fourteen sweep candidates spends on a
@@ -164,4 +221,11 @@ contract RouteAcquirerForkTest is ForkTestBase {
 
 interface IERC20Bal {
     function balanceOf(address) external view returns (uint256);
+}
+
+/// @dev `DeployMainnet`'s known venues, exactly as `DeployCore` hands them to the `RouteAcquirer`.
+contract MainnetKnownVenues is DeployMainnet {
+    function knownVenues() external pure returns (RouteAcquirer.KnownVenue[] memory) {
+        return _knownVenues(_mainnetConfig());
+    }
 }

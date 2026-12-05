@@ -92,7 +92,9 @@ contract UniAlignmentVaultTest is Test {
             TARGET_ID,
             TREASURY
         );
-        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
+        vault.setAcquirer(
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
+        );
 
         // Set V4 pool key for conversion tests (using native ETH)
         PoolKey memory mockPoolKey = PoolKey({
@@ -149,7 +151,7 @@ contract UniAlignmentVaultTest is Test {
             TARGET_ID,
             TREASURY
         );
-        v.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
+        v.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0))));
     }
 
     function test_Initialize_RevertsOnInvalidWETH() public {

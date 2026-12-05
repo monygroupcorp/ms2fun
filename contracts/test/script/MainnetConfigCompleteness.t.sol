@@ -47,8 +47,8 @@ contract MainnetConfigCompletenessTest is Test {
 
     /// @dev `NetworkConfig.zQuoter`'s own doc: "EVERY DEPLOYMENT WIRES A QUOTER. address(0) IS A TEST
     ///      SHAPE, NOT A DEPLOYMENT OPTION." Unset ships multi-venue acquisition silently off, and
-    ///      `deploy()` only warns — the vault takes the quoter as a constructor immutable, so it is
-    ///      not repairable afterwards.
+    ///      `deploy()` only warns — the quoter is an immutable of the `RouteAcquirer`, so repairing it
+    ///      takes a new acquirer and a governed rotation of every vault.
     function test_bestRouteAcquisitionIsWired() public view {
         assertTrue(harness.config().zQuoter != address(0), "cfg.zQuoter unset disables best-route acquisition");
     }
@@ -174,6 +174,18 @@ contract MainnetConfigCompletenessTest is Test {
         for (uint256 i = 0; i < cfg.alignmentTargets.length; i++) {
             assertTrue(cfg.alignmentTargets[i].deployUniVault, "every roster entry opens the Uni venue");
             assertEq(cfg.alignmentTargets[i].communityPayout, address(0), "payout is pinned post-deploy, not here");
+        }
+    }
+
+    /// @dev ZAMM's only native-ETH V4 liquidity is a hookless pool at LP fee 320000 / tick spacing
+    ///      3200, neither a tier the quoter searches, so the acquirer has to be told it. The rest of
+    ///      the roster trades on searched tiers and carries no known venue.
+    function test_zammCarriesItsKnownVenue() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        assertEq(cfg.alignmentTargets[4].knownVenue.fee, 320_000, "ZAMM known venue fee");
+        assertEq(cfg.alignmentTargets[4].knownVenue.tickSpacing, 3200, "ZAMM known venue tick spacing");
+        for (uint256 i = 0; i < 4; i++) {
+            assertEq(cfg.alignmentTargets[i].knownVenue.fee, 0, "only ZAMM carries a known venue");
         }
     }
 

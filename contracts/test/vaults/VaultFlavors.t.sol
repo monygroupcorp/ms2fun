@@ -56,7 +56,8 @@ contract VaultFlavorsTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: true,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
         });
 
         cfg.chainId = 1337;
@@ -128,7 +129,7 @@ contract VaultFlavorsTest is Test {
             address(2),
             IVaultPriceValidator(address(3)),
             IAlignmentRegistry(address(0)),
-            address(new RouteAcquirer(address(1), address(0)))
+            address(new RouteAcquirer(address(1), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
 
         IZAMM.PoolKey memory zero; // token1 == address(0) → unwired
@@ -154,7 +155,7 @@ contract VaultFlavorsTest is Test {
             address(2),
             IVaultPriceValidator(address(3)),
             IAlignmentRegistry(address(0)),
-            address(new RouteAcquirer(address(1), address(0)))
+            address(new RouteAcquirer(address(1), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         IZAMM.PoolKey memory zero;
         address vault = f.deployVault(bytes32(uint256(0xF1B)), STUB_LINK, 1, zero);

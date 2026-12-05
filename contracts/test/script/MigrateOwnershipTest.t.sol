@@ -18,6 +18,7 @@ import { UniTitheHookFactory } from "../../src/factories/erc404/hooks/UniTitheHo
 import { UniAlignmentV4Hook } from "../../src/factories/erc404/hooks/UniAlignmentV4Hook.sol";
 import { MockComponentModule } from "../mocks/MockComponentModule.sol";
 import { SepoliaRouteQuoter } from "../../script/SepoliaRouteQuoter.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @dev Test-only subclass exposing MigrateOwnership's env-driven categorization and its migration
 ///      body so both can be exercised as the real script code.
@@ -579,20 +580,20 @@ contract MigrateOwnershipTest is Test {
 
         assertEq(routeQuoter.operator(), timelock, "the route table is the Timelock's");
 
-        address vault = makeAddr("someVault");
+        address acquirer = makeAddr("someAcquirer");
         address token = makeAddr("someToken");
 
         vm.prank(deployer);
         vm.expectRevert(SepoliaRouteQuoter.NotOperator.selector);
-        routeQuoter.setRoute(vault, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
+        routeQuoter.setRoute(acquirer, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
 
         vm.prank(deployer);
         vm.expectRevert(SepoliaRouteQuoter.NotOperator.selector);
-        routeQuoter.clearRoute(vault, token);
+        routeQuoter.clearRoute(acquirer, token);
 
         vm.prank(timelock);
-        routeQuoter.setRoute(vault, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
-        (SepoliaRouteQuoter.AMM source,, bool set) = routeQuoter.routeOf(vault, token);
+        routeQuoter.setRoute(acquirer, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
+        (SepoliaRouteQuoter.AMM source,, bool set) = routeQuoter.routeOf(acquirer, token);
         assertTrue(set, "the governed call lands from the new operator");
         assertEq(uint256(source), uint256(SepoliaRouteQuoter.AMM.UNI_V4), "and stores what it was given");
     }
@@ -719,7 +720,8 @@ contract MigrateOwnershipTest is Test {
             description: "Test alignment target",
             deployUniVault: true,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
         });
 
         cfg.chainId = 1337;

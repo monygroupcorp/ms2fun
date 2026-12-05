@@ -123,7 +123,7 @@ contract UniVaultShareAccountingTest is Test {
             TARGET_ID,
             TREASURY
         );
-        address acquirer = address(new RouteAcquirer(address(router), address(0)));
+        address acquirer = address(new RouteAcquirer(address(router), address(0), new RouteAcquirer.KnownVenue[](0)));
         vm.prank(owner);
         vault.setAcquirer(acquirer);
 

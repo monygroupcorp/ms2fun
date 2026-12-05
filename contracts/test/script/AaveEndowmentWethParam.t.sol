@@ -7,6 +7,7 @@ import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 import { AlignmentEndowmentVault } from "../../src/vaults/aave/AlignmentEndowmentVault.sol";
 import { ZAMMAlignmentVault } from "../../src/vaults/zamm/ZAMMAlignmentVault.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @title AaveEndowmentWethParamTest
 /// @notice Covers `NetworkConfig.aaveWeth` — the WETH the Aave endowment family wraps into before it
@@ -129,7 +130,8 @@ contract AaveEndowmentWethParamTest is Test {
             description: "Test alignment target",
             deployUniVault: false,
             deployZAMMVault: true,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: RouteAcquirer.V4Pool({ fee: 0, tickSpacing: 0 })
         });
 
         cfg.chainId = 1337;
