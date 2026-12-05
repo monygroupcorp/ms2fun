@@ -133,6 +133,8 @@ const recordDir = resolve(
 /** The CULT Uni vault converts this twice on the rotated acquirer: the demo-sized contribution. */
 const ROTATION_CONVERT_ETH = parseEther('0.05')
 const CULT = '0x0000000000c5dc95539589fbD24BE07c6C14eCa4' as Address
+/** CULT's deep WETH/CULT Uniswap V3 1% pool, the reference `VaultAcquireLegFork` pins for it. */
+const CULT_REFERENCE_POOL = '0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2' as Address
 
 const chain = defineChain({
   id: 1,
@@ -216,8 +218,8 @@ function ledger(step: string, log: BroadcastLog): void {
   console.log(`  ⛽ ${step}: ${log.receipts.length} tx, ${gas} gas`)
 }
 
-async function send(step: string, from: Address, to: Address, data: Hex, value = 0n) {
-  const hash = await walletClient.sendTransaction({ account: from, to, data, value, chain })
+async function send(step: string, from: Address, to: Address, data: Hex, value = 0n, gas?: bigint) {
+  const hash = await walletClient.sendTransaction({ account: from, to, data, value, gas, chain })
   const receipt = await publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error(`${step}: transaction ${hash} reverted`)
   gasLedger.push({ step, txs: 1, gas: receipt.gasUsed })
@@ -473,6 +475,7 @@ async function rotateAcquirer(
     address: Address
     type: string
     alignmentToken: Address
+    targetId: number
   }[]
   const acquiring = vaults.filter((v) => v.type === 'UNIv4' || v.type === 'ZAMM')
   for (const v of acquiring) {
@@ -502,6 +505,27 @@ async function rotateAcquirer(
     (v) => v.type === 'UNIv4' && v.alignmentToken.toLowerCase() === CULT.toLowerCase(),
   )
   if (!cultVault) throw new Error('the record has no CULT Uni vault')
+
+  // A vault's convert reads its price floor off the target's reference pool and reverts
+  // `NoReferencePool` while none is pinned. `DeployMainnet` pins none, so the registry's owner, the
+  // Timelock, has to; the rehearsal pins CULT's the same governed way before the converts.
+  await governed('CULT reference pool pinned', safe, timelock, [
+    {
+      to: record.contracts.AlignmentRegistry,
+      data: encodeFunctionData({
+        abi: parseAbi([
+          'function setReferencePool(uint256 targetId, address token, (address pool, uint8 kind, uint32 twapWindow) ref)',
+        ]),
+        functionName: 'setReferencePool',
+        args: [
+          BigInt(cultVault.targetId),
+          CULT,
+          { pool: CULT_REFERENCE_POOL, kind: 0, twapWindow: 0 },
+        ],
+      }),
+    },
+  ])
+  console.log(`✓ CULT's reference pool pinned to ${CULT_REFERENCE_POOL} through the Timelock`)
   const converts: Record<string, string>[] = []
   for (const n of [1, 2]) {
     const lpBefore = await publicClient.readContract({
@@ -516,15 +540,25 @@ async function rotateAcquirer(
       '0x',
       ROTATION_CONVERT_ETH,
     )
+    const convertData = encodeFunctionData({
+      abi: vaultAbi,
+      functionName: 'convertAndAddLiquidity',
+      args: [1n],
+    })
+    // Half again over the estimate: anvil's estimate for a convert that collects fees and re-adds
+    // liquidity has been seen to land under what the reentrancy guard's last SSTORE needs.
+    const estimate = await publicClient.estimateGas({
+      account: EXECUTOR,
+      to: cultVault.address,
+      data: convertData,
+    })
     const receipt = await send(
       `acquirer rotation: CULT Uni vault, convert ${n}`,
       EXECUTOR,
       cultVault.address,
-      encodeFunctionData({
-        abi: vaultAbi,
-        functionName: 'convertAndAddLiquidity',
-        args: [1n],
-      }),
+      convertData,
+      0n,
+      (estimate * 3n) / 2n,
     )
     // The swap's tokens go from the pool straight to the vault, so the route is read off the call
     // trace (the vault called the new acquirer, with value) and the amount off `LiquidityAdded`.
@@ -588,6 +622,7 @@ async function rotateAcquirer(
     vaultsRotated: acquiring.map((v) => ({ address: v.address, type: v.type })),
     factoryDefaults: defaults,
     cultUniVault: cultVault.address,
+    cultReferencePool: CULT_REFERENCE_POOL,
     converts,
     newAcquirerResidual: { wei: leftEth.toString(), cult: leftCult.toString() },
   }
