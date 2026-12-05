@@ -18,46 +18,37 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
 import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
 import { MainnetAddresses } from "script/MainnetAddresses.sol";
+import { RouteAcquirer } from "src/shared/RouteAcquirer.sol";
 
 /**
  * @title VaultAcquireLegFork
- * @notice Exit #1 of noesis/mainnet-vault-cannot-acquire-cult: CULT's first and second
- *         `convertAndAddLiquidity`, wired exactly as `DeployMainnet`/`DeployCore` wire it on mainnet
- *         today (canonical `zQuoter`; Uni factory fee/tickSpacing read straight from
- *         `DeployCore._uniVaultFee`/`_uniVaultTickSpacing`, 10000/200). No route pin, no depth seed:
- *         every pool this file touches is read as mainnet actually holds it.
+ * @notice CULT's first and second `convertAndAddLiquidity`, wired exactly as `DeployMainnet`/
+ *         `DeployCore` wire it on mainnet (canonical `zQuoter` behind one `RouteAcquirer`; Uni factory
+ *         fee/tickSpacing read straight from `DeployCore._uniVaultFee`/`_uniVaultTickSpacing`,
+ *         10000/200). No route pin, no depth seed: every pool this file touches is read as mainnet
+ *         actually holds it.
  *
  *         CULT is NOT thin on mainnet. The Uniswap V3 1% pool at `CULT_REFERENCE`
  *         (0xC4ce...926f2) — the exact pool the alignment registry already pins as CULT's price
- *         reference — holds over 1,090 WETH and prices a 3 ETH buy within ~0.6% of its 0.1 ETH
- *         price (`test_deepV3Pool_hasLowPriceImpactAtDemoSizes`). The problem is that the vault
- *         cannot REACH that pool when it needs to:
+ *         reference — holds over 1,000 WETH and prices a 3 ETH buy within ~2% of its 0.1 ETH
+ *         price (`test_deepV3Pool_hasLowPriceImpactAtDemoSizes`). What used to stop the vault was
+ *         reaching it:
  *
  *         - The canonical `zQuoter.getQuotes(ETH, CULT, ...)` reverts outright above ~0.001 ETH — a
  *           bug in the shared, third-party quoter's own V4 tick-walk (NOT the V3 leg, which quotes
  *           the deep pool fine on its own). That one bad V4 candidate kills the whole aggregate call
- *           before `_pickBest` ever runs, so the vault loses the V3 route it would otherwise have
- *           picked (`test_canonicalQuoter_revertsForCult_butV3LegAloneQuotesFine`).
- *         - `BestRouteAcquirer`'s FIXED fallback — engaged whenever the quoter call reverts — only
- *           knows how to retry via V4 (`swapV4`, hardcoded). It has no V3 leg, so it swaps against
- *           the vault's OWN V4 pool (10000/200) instead — a pool that is real but comparatively thin:
- *           a 0.025 ETH buy moves its price ~25% off the reference. The vault's own 5% oracle floor
- *           (benchmarked against the DEEP V3 pool, correctly) then refuses the fill.
- *         - Proof the fix is routing, not liquidity: the EXACT SAME 0.025 ETH swapped through the
- *           deep V3 pool instead delivers enough CULT to comfortably clear that same floor
- *           (`test_sameSwapThroughDeepV3Pool_wouldClearTheFloor`). `UniAlignmentVault` even carries a
- *           `v3PreferredFee` field (default 3000) that looks built for exactly this — a V3 fallback
- *           leg — but nothing in `_doSwapAndLP`/`BestRouteAcquirer` ever reads it.
- *         - A small-enough contribution (demo-sized but not "withdraw 0.001 ETH" sized) still clears
- *           the V4-only path's floor on a FIRST convert; the SECOND convert at the same size does
- *           not, because `calculateSwapProportion`'s real (non-stale-tick) path offers more ETH once
- *           the first convert stamps nonzero ticks, adding enough price impact to trip the floor
- *           again (`test_uni_smallContribution_firstConvertSucceeds`,
- *           `test_uni_secondConvert_stillReverts`).
- *         - ZAMM is the one family genuinely short of liquidity: the quoter finds no route (ZAMM's
- *           own fee-30 CULT pool quotes zero, cleanly), and the fallback IS that same fee-30 pool,
- *           which holds no reserves at all (`test_zamm_firstConvert_reverts`). No routing fix reaches
- *           a pool that holds nothing.
+ *           (`test_canonicalQuoter_revertsForCult_butV3LegAloneQuotesFine`).
+ *         - Without a way past that, acquisition fell back to the vault's OWN V4 pool (10000/200),
+ *           which is real but comparatively thin, and the vault's 5% oracle floor (benchmarked
+ *           against the deep V3 pool, correctly) refused the fill. The same swap through the deep V3
+ *           pool clears that floor (`test_sameSwapThroughDeepV3Pool_wouldClearTheFloor`).
+ *         - `RouteAcquirer` answers a failed aggregate with a per-venue sweep, each candidate quoted
+ *           on its own, so the deep V3 pool is found and used. A demo-sized 0.05 ETH first convert
+ *           and a second convert after it both complete, and both buy through the V3 1% pool
+ *           (`test_uni_demoSizedFirstConvert_succeeds`, `test_uni_secondConvert_succeeds`).
+ *         - The ZAMM vault reaches the same pool: its first convert buys through the V3 1% pool and
+ *           seeds the vault's own fee-30 ZAMM pool, which held no reserves before
+ *           (`test_zamm_firstConvert_buysThroughV3AndSeedsItsPool`).
  *
  * @dev Fork-gated: `ForkTestBase.loadAddresses()` skips without `--fork-url`.
  *      Run: forge test --mp test/fork/vaults/VaultAcquireLegFork.t.sol --fork-url $MAINNET_RPC_URL -vv
@@ -113,7 +104,7 @@ contract VaultAcquireLegForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
-            quoter
+            address(new RouteAcquirer(address(router), quoter))
         );
         uni = UniAlignmentVault(
             payable(uniFactory.deployVault(
@@ -138,7 +129,7 @@ contract VaultAcquireLegForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
-            quoter
+            address(new RouteAcquirer(address(router), quoter))
         );
         zv = ZAMMAlignmentVault(
             payable(zammFactory.deployVault(
@@ -156,8 +147,8 @@ contract VaultAcquireLegForkTest is ForkTestBase {
         require(ok, "contribution failed");
     }
 
-    /// @notice CULT's deep pool really is deep: holds over 1,090 WETH, and a 3 ETH buy prices within
-    ///         ~1% of a 0.1 ETH buy. Not the pool the vault's fallback can reach.
+    /// @notice CULT's deep pool really is deep: holds over 1,000 WETH, and a 3 ETH buy prices within
+    ///         ~2% of a 0.1 ETH buy.
     function test_deepV3Pool_hasLowPriceImpactAtDemoSizes() public {
         assertGt(IERC20Like(WETH).balanceOf(CULT_REFERENCE), 1000 ether, "CULT's V3 1% pool holds real depth");
 
@@ -196,7 +187,7 @@ contract VaultAcquireLegForkTest is ForkTestBase {
         assertGt(v3Out, 0, "and it must find real output on the deep pool");
     }
 
-    /// @notice Proof the fix is routing: the exact 0.025 ETH swap the vault's V4-only fallback fails
+    /// @notice Proof the defect is routing: the exact 0.025 ETH swap the vault's V4-only fallback fails
     ///         on clears the vault's own floor easily when sent through the deep V3 pool instead.
     function test_sameSwapThroughDeepV3Pool_wouldClearTheFloor() public {
         uint256 v4Out = _quote(POOL_FEE, false, 0.025 ether); // what the V4-only fallback got (see below)
@@ -220,42 +211,58 @@ contract VaultAcquireLegForkTest is ForkTestBase {
         out = IERC20Like(CULT).balanceOf(address(this)) - before;
     }
 
-    /// @notice A demo-sized contribution (0.05 ETH) moves CULT's V4 pool price far enough from the
-    ///         canonical TWAP reference that the vault's own 5% oracle floor correctly refuses the
-    ///         fill — because the fallback cannot reach the deep pool, not because CULT lacks depth.
-    function test_uni_demoSizedFirstConvert_revertsSlippage() public {
+    /// @notice A demo-sized contribution (0.05 ETH) converts on the first try, and the CULT comes
+    ///         out of the deep V3 1% pool, not the vault's own thin V4 pool.
+    function test_uni_demoSizedFirstConvert_succeeds() public {
         _contribute(address(uni), 0.05 ether);
-        vm.expectRevert(zRouter.Slippage.selector);
+        uint256 deepPoolCult = IERC20Like(CULT).balanceOf(CULT_REFERENCE);
+
         uni.convertAndAddLiquidity(1);
+
+        assertGt(uni.totalLPUnits(), 0, "first convert must book a live LP position");
+        assertLt(IERC20Like(CULT).balanceOf(CULT_REFERENCE), deepPoolCult, "CULT bought from the deep V3 pool");
+        assertEq(address(uni.acquirer()).balance, 0, "acquirer holds no ETH after the convert");
+        assertEq(IERC20Like(CULT).balanceOf(address(uni.acquirer())), 0, "acquirer holds no CULT after the convert");
     }
 
-    /// @notice A small-enough contribution DOES clear the V4-only path's floor and completes end to end.
+    /// @notice A small contribution completes end to end too.
     function test_uni_smallContribution_firstConvertSucceeds() public {
         _contribute(address(uni), 0.004 ether);
         uni.convertAndAddLiquidity(1);
         assertGt(uni.totalLPUnits(), 0, "first convert must book a live LP position");
     }
 
-    /// @notice The same small size fails on the SECOND convert: `calculateSwapProportion`'s real
-    ///         (non-stale-tick) path offers more ETH to the swap once the first convert stamps
-    ///         nonzero ticks, and that added price impact trips the V4-only path's floor again.
-    function test_uni_secondConvert_stillReverts() public {
-        _contribute(address(uni), 0.004 ether);
+    /// @notice The SECOND convert succeeds as well. Once the first convert stamps nonzero ticks,
+    ///         `calculateSwapProportion` offers more ETH to the swap; through the deep V3 pool that
+    ///         larger buy still clears the oracle floor.
+    function test_uni_secondConvert_succeeds() public {
+        _contribute(address(uni), 0.05 ether);
         uni.convertAndAddLiquidity(1);
-        assertGt(uni.totalLPUnits(), 0, "first convert succeeds");
+        uint256 lpAfterFirst = uni.totalLPUnits();
+        assertGt(lpAfterFirst, 0, "first convert succeeds");
 
-        _contribute(address(uni), 0.004 ether);
-        vm.expectRevert(zRouter.Slippage.selector);
+        _contribute(address(uni), 0.05 ether);
+        uint256 deepPoolCult = IERC20Like(CULT).balanceOf(CULT_REFERENCE);
         uni.convertAndAddLiquidity(1);
+
+        assertGt(uni.totalLPUnits(), lpAfterFirst, "second convert adds to the LP position");
+        assertLt(IERC20Like(CULT).balanceOf(CULT_REFERENCE), deepPoolCult, "CULT bought from the deep V3 pool");
+        // What stays pending is the LP add's rounding residual, re-credited for the next convert.
+        assertLt(uni.totalPendingETH(), 0.05 ether / 100, "nearly all of the second contribution deployed");
     }
 
-    function test_zamm_firstConvert_reverts() public {
+    /// @notice The ZAMM vault buys its CULT the same way, through the deep V3 pool, and its first
+    ///         convert seeds the vault's own fee-30 ZAMM pool, which held nothing before.
+    function test_zamm_firstConvert_buysThroughV3AndSeedsItsPool() public {
         _contribute(address(zv), 0.01 ether);
-        // No usable route anywhere: the quoter finds none, and the fixed fallback IS the vault's own
-        // fee-30 ZAMM pool, which holds no reserves at all — the swap against it reverts
-        // InsufficientOutputAmount(), which zRouter's own swapVZ leg bubbles up as SwapExactInFail().
-        vm.expectRevert(zRouter.SwapExactInFail.selector);
+        uint256 deepPoolCult = IERC20Like(CULT).balanceOf(CULT_REFERENCE);
+
         zv.convertAndAddLiquidity(1, 0, 0);
+
+        assertLt(IERC20Like(CULT).balanceOf(CULT_REFERENCE), deepPoolCult, "CULT bought from the deep V3 pool");
+        assertGt(zv.totalContributions(), 0, "the contribution converted");
+        assertGt(zv.lpBalance(), 0, "the vault holds LP in its own ZAMM pool");
+        assertEq(zv.pendingContribution(alice), 0, "nothing left pending for the contributor");
     }
 }
 

@@ -3,8 +3,7 @@ pragma solidity ^0.8.20;
 
 import "forge-std/console2.sol";
 import { ForkTestBase } from "./helpers/ForkTestBase.sol";
-import { RouteAcquirer, IVenueQuoter } from "src/shared/RouteAcquirer.sol";
-import { IBestRouteQuoter } from "src/shared/libraries/BestRouteAcquirer.sol";
+import { RouteAcquirer, IVenueQuoter, IBestRouteQuoter } from "src/shared/RouteAcquirer.sol";
 import { MainnetAddresses } from "script/MainnetAddresses.sol";
 
 /**

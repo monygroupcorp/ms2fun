@@ -48,7 +48,7 @@ something reds the build instead of passing quietly.
 **Status: controlled.** Verified at the two allowance sites, `UniAlignmentVault._convertVaultFeesToEth`
 (`contracts/src/vaults/uni/UniAlignmentVault.sol:568`) and `ZAMMAlignmentVault._removeFeeLP`
 (`contracts/src/vaults/zamm/ZAMMAlignmentVault.sol:472`): both approve exactly the amount their own
-swap consumes, in the same call. The `BestRouteAcquirer` legs pay native ETH and grant no allowance
+swap consumes, in the same call. The `RouteAcquirer` legs pay native ETH and grant no allowance
 at all.
 
 **Not covered by the mitigation.** The gate is lexical. It reads an approval and the swap that

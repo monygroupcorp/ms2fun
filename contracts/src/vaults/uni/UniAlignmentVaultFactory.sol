@@ -26,11 +26,14 @@ contract UniAlignmentVaultFactory is SafeOwnable {
     address public immutable zRouter;
     uint24 public immutable zRouterFee;
     int24 public immutable zRouterTickSpacing;
-    /// @notice zQuoter wired into every deployed vault for best-route acquisition. When
-    ///         address(0), vaults acquire via the fixed zRouterFee/zRouterTickSpacing pool only.
-    address public immutable zQuoter;
+    /// @notice Acquirer wired into every vault deployed from now on. Storage, not immutable: the owner
+    ///         rotates it with `setDefaultAcquirer`, and existing vaults with `setVaultAcquirer`.
+    address public defaultAcquirer;
 
     event VaultDeployed(address indexed vault, address indexed alignmentToken);
+    event DefaultAcquirerUpdated(address indexed acquirer);
+
+    error InvalidAddress();
 
     constructor(
         // slither-disable-next-line missing-zero-check
@@ -44,9 +47,9 @@ contract UniAlignmentVaultFactory is SafeOwnable {
         address _protocolTreasury,
         IVaultPriceValidator _defaultPriceValidator,
         IAlignmentRegistry _alignmentRegistry,
-        // slither-disable-next-line missing-zero-check
-        address _zQuoter
+        address _defaultAcquirer
     ) {
+        if (_defaultAcquirer == address(0)) revert InvalidAddress();
         _initializeOwner(msg.sender);
         weth = _weth;
         poolManager = _poolManager;
@@ -56,7 +59,7 @@ contract UniAlignmentVaultFactory is SafeOwnable {
         protocolTreasury = _protocolTreasury;
         defaultPriceValidator = _defaultPriceValidator;
         alignmentRegistry = _alignmentRegistry;
-        zQuoter = _zQuoter;
+        defaultAcquirer = _defaultAcquirer;
         vaultImplementation = address(new UniAlignmentVault());
     }
 
@@ -75,6 +78,24 @@ contract UniAlignmentVaultFactory is SafeOwnable {
     /// @param validator The price validator to set on the vault
     function setVaultPriceValidator(address vault, address validator) external onlyOwner {
         UniAlignmentVault(payable(vault)).setPriceValidator(validator);
+    }
+
+    /// @notice Set the acquirer every vault deployed from now on is wired with.
+    /// @dev Existing vaults keep theirs until rotated with `setVaultAcquirer`.
+    /// @param acquirer The acquirer contract; never zero
+    function setDefaultAcquirer(address acquirer) external onlyOwner {
+        if (acquirer == address(0)) revert InvalidAddress();
+        defaultAcquirer = acquirer;
+        emit DefaultAcquirerUpdated(acquirer);
+    }
+
+    /// @notice Rotate the acquirer on a vault deployed by this factory.
+    /// @dev The factory owns every vault it deploys, so the vault's onlyOwner setAcquirer is only
+    ///      reachable here. A routing defect is repaired by deploying a new acquirer and rotating to it.
+    /// @param vault Address of the vault (must have been deployed by this factory)
+    /// @param acquirer The acquirer to set on the vault; never zero
+    function setVaultAcquirer(address vault, address acquirer) external onlyOwner {
+        UniAlignmentVault(payable(vault)).setAcquirer(acquirer);
     }
 
     /// @notice Set the maximum allowed price deviation on a vault deployed by this factory.
@@ -135,9 +156,8 @@ contract UniAlignmentVaultFactory is SafeOwnable {
                 protocolTreasury
             );
 
-        // The factory is the vault owner, so it wires zQuoter after initialize. address(0) leaves the
-        // vault on fixed-pool acquisition.
-        if (zQuoter != address(0)) UniAlignmentVault(payable(vault)).setZQuoter(zQuoter);
+        // The factory is the vault owner, so it wires the acquirer after initialize.
+        UniAlignmentVault(payable(vault)).setAcquirer(defaultAcquirer);
 
         emit VaultDeployed(vault, alignmentToken);
     }

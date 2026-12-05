@@ -12,6 +12,7 @@ import { MockEXECToken } from "../mocks/MockEXECToken.sol";
 import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
 import { MockVaultPriceValidator } from "../mocks/MockVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegistry.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 contract Finding3_ZAMMHarvestSameBlockTest is Test {
     ZAMMAlignmentVault public vault;
@@ -54,6 +55,7 @@ contract Finding3_ZAMMHarvestSameBlockTest is Test {
             IAlignmentRegistry(address(registry)),
             1
         );
+        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
 
         // Seed: contribute + convert
         vm.deal(alice, 100 ether);

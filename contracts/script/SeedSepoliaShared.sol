@@ -124,7 +124,7 @@ abstract contract SeedSepoliaShared is Script {
     // ─────────────────────────── Venue pool shape ───────────────────────────
     //
     // One fee tier for the Uniswap vaults. `DeployCore` builds every Uni vault's pool key from
-    // `zrouterFee`/`zrouterTickSpacing`, and `BestRouteAcquirer` falls back to the same pair, so
+    // `zrouterFee`/`zrouterTickSpacing`, and `RouteAcquirer` falls back to the same pair, so
     // the pool a vault LPs into, the pool its acquire leg swaps through, and the pool the registry
     // curates as its route are all this tier.
     //
@@ -137,7 +137,7 @@ abstract contract SeedSepoliaShared is Script {
     uint24 internal constant POOL_FEE = 3000;
     int24 internal constant POOL_TICK_SPACING = 60;
     /// @dev `POOL_FEE` in the quoter ABI's BPS units — what a Uni vault's `SepoliaRouteQuoter` row
-    ///      stores. `BestRouteAcquirer` multiplies it back by 100 for the pool fee and maps it to the
+    ///      stores. `RouteAcquirer` multiplies it back by 100 for the pool fee and maps it to the
     ///      paired tick spacing (30 -> 60); deriving it keeps the quoted pool and the seeded pool
     ///      the same pool.
     uint256 internal constant POOL_FEE_BPS = uint256(POOL_FEE) / 100;
@@ -1900,7 +1900,7 @@ abstract contract SeedSepoliaShared is Script {
 
     /// @dev The native-ETH/token V4 key every Uni alignment vault in this seed LPs into and acquires
     ///      through. Native ETH is currency0 (address(0) sorts below every token address), and the
-    ///      tier is the one `DeployCore` builds vault keys from, which `BestRouteAcquirer` also falls
+    ///      tier is the one `DeployCore` builds vault keys from, which `RouteAcquirer` also falls
     ///      back to when no quoter is wired. One pool, named by all three legs.
     function _uniVenueKey(address token) internal pure returns (PoolKey memory) {
         return PoolKey({

@@ -16,6 +16,8 @@ import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
 import { LibClone } from "solady/utils/LibClone.sol";
 import { Ownable } from "solady/auth/Ownable.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
+import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
 
 /**
  * @title UniAlignmentVaultTest
@@ -90,6 +92,7 @@ contract UniAlignmentVaultTest is Test {
             TARGET_ID,
             TREASURY
         );
+        vault.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
 
         // Set V4 pool key for conversion tests (using native ETH)
         PoolKey memory mockPoolKey = PoolKey({
@@ -146,6 +149,7 @@ contract UniAlignmentVaultTest is Test {
             TARGET_ID,
             TREASURY
         );
+        v.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0))));
     }
 
     function test_Initialize_RevertsOnInvalidWETH() public {
@@ -391,26 +395,24 @@ contract UniAlignmentVaultTest is Test {
         assertTrue(lpValue > 0, "LP value should be positive");
     }
 
-    /// @notice Regression: the real zRouter refunds leftover ETH to the vault during the swap, which
-    ///         lands in receive() while convertAndAddLiquidity holds the reentrancy guard. receive()
-    ///         must silently accept it — otherwise the refund reverts (Reentrancy) and the real
-    ///         zRouter's SafeTransferLib bubbles ETHTransferFailed, bricking the entire conversion.
-    ///         Fails under the pre-fix vault (receive() unconditionally tracked → nonReentrant revert).
-    function test_ConvertAndAddLiquidity_acceptsZRouterDustRefund() public {
-        mockZRouter.setRefundWei(0.0003 ether); // mimic real zRouter returning swap dust to the vault
+    /// @notice The router returns a leg's leftover ETH to its caller, which is the acquirer, not the
+    ///         vault. The acquirer has no `receive()`, so change on the acquire leg fails the convert
+    ///         as a whole: nothing reaches the vault's `receive()` under the guard, and the pending ETH
+    ///         stays booked for the next attempt rather than going missing.
+    function test_ConvertAndAddLiquidity_acquireLegChangeFailsTheConvert() public {
+        mockZRouter.setRefundWei(0.0003 ether);
 
         vm.prank(alice);
         (bool s1,) = address(vault).call{ value: 10 ether }("");
         assertTrue(s1);
+        uint256 ethBefore = address(vault).balance;
 
-        // Completing at all is the fix: under the pre-fix vault the dust refund reverts here.
         vm.prank(dave);
-        uint256 lpValue = vault.convertAndAddLiquidity(1);
+        vm.expectRevert(SafeTransferLib.ETHTransferFailed.selector);
+        vault.convertAndAddLiquidity(1);
 
-        assertGt(lpValue, 0, "conversion must complete despite the dust refund");
-        assertGt(vault.benefactorShares(alice), 0, "alice earns shares");
-        // The refund was silently accepted, NOT mis-tracked as a fresh benefactor contribution.
-        assertEq(vault.totalPendingETH(), 0, "refund not mis-tracked as a new pending contribution");
+        assertEq(address(vault).balance, ethBefore, "vault ETH unchanged");
+        assertEq(vault.totalPendingETH(), 10 ether, "contribution still pending");
         assertEq(vault.benefactorTotalETH(address(mockZRouter)), 0, "router not credited as a benefactor");
     }
 

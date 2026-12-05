@@ -19,6 +19,7 @@ import { MockEXECToken } from "../mocks/MockEXECToken.sol";
 import { MockZRouter } from "../mocks/MockZRouter.sol";
 import { MockVaultPriceValidator } from "../mocks/MockVaultPriceValidator.sol";
 import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @notice Vault whose `_addToLpPosition` reproduces the REAL v4 sizing rule instead of the
 ///         "ETH leg always fully absorbed" shortcut that `TestableUniAlignmentVault` takes.
@@ -122,6 +123,9 @@ contract UniVaultShareAccountingTest is Test {
             TARGET_ID,
             TREASURY
         );
+        address acquirer = address(new RouteAcquirer(address(router), address(0)));
+        vm.prank(owner);
+        vault.setAcquirer(acquirer);
 
         vm.prank(owner);
         vault.setV4PoolKey(

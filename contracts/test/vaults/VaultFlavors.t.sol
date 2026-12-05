@@ -13,6 +13,7 @@ import { ZAMMAlignmentVaultFactory } from "../../src/vaults/zamm/ZAMMAlignmentVa
 import { UniAlignmentVault } from "../../src/vaults/uni/UniAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../src/interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegistry.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @title VaultFlavorsTest
 /// @notice Coverage for the vault-flavors promotion (Yield + LP families): all four vault families
@@ -127,7 +128,7 @@ contract VaultFlavorsTest is Test {
             address(2),
             IVaultPriceValidator(address(3)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(1), address(0)))
         );
 
         IZAMM.PoolKey memory zero; // token1 == address(0) → unwired
@@ -153,7 +154,7 @@ contract VaultFlavorsTest is Test {
             address(2),
             IVaultPriceValidator(address(3)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(1), address(0)))
         );
         IZAMM.PoolKey memory zero;
         address vault = f.deployVault(bytes32(uint256(0xF1B)), STUB_LINK, 1, zero);
@@ -168,17 +169,20 @@ contract VaultFlavorsTest is Test {
     // ── F1: best-route enablement wiring ────────────────────────────────────
 
     /// @dev The finding-1 regression: the default deploy config carries no zQuoter (`cfg.zQuoter == 0`),
-    ///      so every deployed vault ships best-route DISABLED (fixed-pool fallback only). This pins that
-    ///      the multi-venue purchase capability is off by default — the state that silently shipped.
+    ///      so the acquirer every vault is wired to runs best-route DISABLED (fixed-pool fallback only).
+    ///      This pins that the multi-venue purchase capability is off by default — the state that
+    ///      silently shipped — and that both families share the one acquirer DeployCore deploys.
     function test_bestRouteDisabledByDefault() public view {
-        assertEq(UniAlignmentVault(payable(s.uniVaults(0))).zQuoter(), address(0), "uni: quoter unset by default");
-        assertEq(ZAMMAlignmentVault(payable(s.zammVaults(0))).zQuoter(), address(0), "zamm: quoter unset by default");
+        address acq = address(s.routeAcquirer());
+        assertEq(address(UniAlignmentVault(payable(s.uniVaults(0))).acquirer()), acq, "uni: wired to the acquirer");
+        assertEq(address(ZAMMAlignmentVault(payable(s.zammVaults(0))).acquirer()), acq, "zamm: wired to the acquirer");
+        assertEq(RouteAcquirer(acq).zQuoter(), address(0), "quoter unset by default");
     }
 
-    /// @dev Setting `cfg.zQuoter` to a real quoter must thread it through DeployCore into both LP vault
-    ///      factories and onto every deployed vault at deploy time — best-route ENABLED, no post-deploy
-    ///      `setZQuoter` admin action required. This is the load-bearing F1 fix (the deploy scripts passed
-    ///      `address(0)` at every site).
+    /// @dev Setting `cfg.zQuoter` to a real quoter must thread it through DeployCore into the acquirer
+    ///      both LP vault factories wire onto every deployed vault at deploy time — best-route ENABLED,
+    ///      no post-deploy admin action required. This is the load-bearing F1 fix (the deploy scripts
+    ///      passed `address(0)` at every site).
     function test_bestRouteEnabledWhenConfigWiresQuoter() public {
         DeployCore s2 = new DeployCore();
         DeployCore.NetworkConfig memory cfg = _allFamiliesConfig();
@@ -192,12 +196,12 @@ contract VaultFlavorsTest is Test {
         cfg.saltComponentReg = bytes32(uint256(16));
         s2.deploy(address(s2), cfg);
 
-        assertEq(UniAlignmentVault(payable(s2.uniVaults(0))).zQuoter(), STUB_QUOTER, "uni: quoter wired at deploy");
-        assertEq(ZAMMAlignmentVault(payable(s2.zammVaults(0))).zQuoter(), STUB_QUOTER, "zamm: quoter wired at deploy");
+        assertEq(_vaultQuoter(s2.uniVaults(0)), STUB_QUOTER, "uni: quoter wired at deploy");
+        assertEq(_vaultQuoter(s2.zammVaults(0)), STUB_QUOTER, "zamm: quoter wired at deploy");
     }
 
     function _vaultQuoter(address vault) internal view returns (address) {
-        (, bytes memory ret) = vault.staticcall(abi.encodeWithSignature("zQuoter()"));
-        return abi.decode(ret, (address));
+        (, bytes memory ret) = vault.staticcall(abi.encodeWithSignature("acquirer()"));
+        return RouteAcquirer(abi.decode(ret, (address))).zQuoter();
     }
 }

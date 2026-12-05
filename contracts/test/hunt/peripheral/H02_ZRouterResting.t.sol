@@ -73,7 +73,7 @@ contract StubZAMM {
  *         resting value there is first-come-first-served by design, for every caller, not a defect this
  *         fork introduced or can regress. `_requireOwnBalance` is this fork's own addition on top of
  *         that baseline, and `wrap(0)` is a gap in it, not in the router this protocol actually runs on.
- *         Separately, nothing this protocol's own code calls (`BestRouteAcquirer.sol`) ever leaves value
+ *         Separately, nothing this protocol's own code calls (`RouteAcquirer.sol`) ever leaves value
  *         resting: every call is a single exact-in typed leg with `to == address(this)` (the vault),
  *         never a `multicall`, `deposit`, or `wrap`. The protocol is never the victim this claim needs.
  *         Disposition: confirmed against the fork, accepted-class for mainnet — the fork is testnet-only

@@ -68,7 +68,7 @@ interface IPieceURI {
 ///         A vault's ETH -> alignment-token acquisition tier comes from the factory's
 ///         `zRouterFee`/`zRouterTickSpacing` immutables, which are network-wide and carry no setter,
 ///         so a single target whose deepest pool sits elsewhere cannot be routed there by
-///         configuration. `BestRouteAcquirer` has the seam for it: a non-zero quoter picks the venue,
+///         configuration. `RouteAcquirer` has the seam for it: a non-zero quoter picks the venue,
 ///         and only an unset/reverting/empty quote degrades to the fixed tier. This contract fills
 ///         that seam for one token.
 ///
@@ -82,17 +82,17 @@ interface IPieceURI {
 ///         valid without the other.
 ///
 ///         The answer is scoped to one token. Every other `(tokenIn, tokenOut)` pair, including the
-///         other alignment target's, gets an empty route, which `BestRouteAcquirer` reads as "no
+///         other alignment target's, gets an empty route, which `RouteAcquirer` reads as "no
 ///         viable route" and falls back to the vault's fixed pool. Wiring this quoter changes the
 ///         acquisition path of exactly one token and leaves every other vault identical to a
 ///         deployment with no quoter.
 ///
-///         `amountOut` is a flag, not a price. `BestRouteAcquirer` consumes it only as a non-zero
+///         `amountOut` is a flag, not a price. `RouteAcquirer` consumes it only as a non-zero
 ///         "route exists" test; the slippage bound the swap executes against is the vault's own
 ///         oracle-derived floor (`_floorTokenOut`, from the DAO-pinned reference pool), which this
 ///         contract cannot influence.
 contract AnvilFixedRouteQuoter {
-    /// @dev Must match `BestRouteAcquirer.IBestRouteQuoter.AMM` ordering for ABI decoding.
+    /// @dev Must match `IBestRouteQuoter.AMM` (RouteAcquirer.sol) ordering for ABI decoding.
     enum AMM {
         UNI_V2,
         SUSHI,
@@ -127,7 +127,7 @@ contract AnvilFixedRouteQuoter {
         if (tokenIn != address(0) || tokenOut != pinnedToken || swapAmount == 0) {
             return (best, new Quote[](0));
         }
-        // `PINNED_FEE_BPS` = 100 -> `BestRouteAcquirer` executes `swapV4(fee 10000, tickSpacing 200)`:
+        // `PINNED_FEE_BPS` = 100 -> `RouteAcquirer` executes `swapV4(fee 10000, tickSpacing 200)`:
         // it multiplies the bps by 100 for the pool fee and maps 100 bps -> spacing 200. That is the
         // exact pool the registry curates and the depth seed fills.
         best = Quote({ source: AMM.UNI_V4, feeBps: PINNED_FEE_BPS, amountIn: swapAmount, amountOut: 1 });

@@ -38,10 +38,10 @@ contract SlitherSuppressionCensusTest is Test {
 
     /// @dev Number of `.sol` files discovered under `src`. Asserted so that a file — and therefore a
     ///      possible suppression — cannot be added or moved outside the census unnoticed.
-    uint256 internal constant EXPECTED_SOL_FILES = 90;
+    uint256 internal constant EXPECTED_SOL_FILES = 89;
 
     /// @dev Total `missing-zero-check` directives across `src`.
-    uint256 internal constant EXPECTED_TOTAL = 14;
+    uint256 internal constant EXPECTED_TOTAL = 13;
 
     function _expected() internal pure returns (string[] memory paths, uint256[] memory counts) {
         paths = new string[](6);
@@ -58,7 +58,7 @@ contract SlitherSuppressionCensusTest is Test {
         paths[4] = "src/vaults/aave/AlignmentEndowmentVaultFactory.sol";
         counts[4] = 4;
         paths[5] = "src/vaults/uni/UniAlignmentVaultFactory.sol";
-        counts[5] = 4;
+        counts[5] = 3;
     }
 
     // ── The census ────────────────────────────────────────────────────────

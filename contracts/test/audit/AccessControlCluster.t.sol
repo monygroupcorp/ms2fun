@@ -20,6 +20,7 @@ import { MockEXECToken } from "../mocks/MockEXECToken.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @notice Findings B/L-2 (role renounce), C/D (seizable implementations), E/L-4 (the treasury setter
 ///         no address could call), F/L-3 (renounce on the vault factories).
@@ -157,7 +158,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(0x5555), address(0)))
         );
         address impl = f.vaultImplementation();
 
@@ -224,7 +225,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(0x2222), address(0)))
         );
     }
 
@@ -306,7 +307,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(0x5555), address(0)))
         );
     }
 
@@ -319,7 +320,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(0x2222), address(0)))
         );
         AlignmentEndowmentVaultFactory aave = new AlignmentEndowmentVaultFactory(
             address(0xE7), address(0x57A7A), address(0xFEE), address(0x4444), IAlignmentRegistry(address(0))

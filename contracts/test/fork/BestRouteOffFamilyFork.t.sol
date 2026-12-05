@@ -15,6 +15,7 @@ import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
+import { RouteAcquirer } from "src/shared/RouteAcquirer.sol";
 
 /**
  * @title BestRouteOffFamilyFork
@@ -27,7 +28,7 @@ import { IHooks } from "v4-core/interfaces/IHooks.sol";
  *
  * @dev Operator input, NOT hardcoded in this test:
  *        - ZQUOTER_ADDRESS  — the canonical zQuoter of the zRouter/zQuoter suite whose AMM enum
- *                             `BestRouteAcquirer.IBestRouteQuoter` mirrors (`zQuoterBase` on mainnet).
+ *                             `RouteAcquirer`'s `IBestRouteQuoter` mirrors (`zQuoterBase` on mainnet).
  *        - OFF_FAMILY_TOKEN — a token whose deepest ETH liquidity is on a non-V4 (off-family) venue.
  *      Both are read from the environment; the test skips cleanly when either is absent, exactly as
  *      it skips without `--fork-url`. It NEVER hardcodes a route address and NEVER fails the standard
@@ -48,8 +49,8 @@ contract BestRouteOffFamilyForkTest is ForkTestBase {
     address offFamilyToken; // operator-supplied off-family token (OFF_FAMILY_TOKEN)
 
     zRouter router;
-    UniAlignmentVault vaultBest; // wired WITH the real zQuoter → best-route enabled
-    UniAlignmentVault vaultCtrl; // wired with zQuoter == address(0) → fixed-pool fallback only
+    UniAlignmentVault vaultBest; // acquirer WITH the real zQuoter → best-route enabled
+    UniAlignmentVault vaultCtrl; // acquirer with zQuoter == address(0) → fixed-pool fallback only
     address alice;
 
     function setUp() public {
@@ -110,7 +111,7 @@ contract BestRouteOffFamilyForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(priceValidator)),
             IAlignmentRegistry(address(registry)),
-            quoter // factory forwards to vault.setZQuoter on create when != address(0)
+            address(new RouteAcquirer(address(router), quoter))
         );
         vault = UniAlignmentVault(
             payable(factory.deployVault(salt, offFamilyToken, TARGET_ID, IVaultPriceValidator(address(0))))
@@ -133,9 +134,9 @@ contract BestRouteOffFamilyForkTest is ForkTestBase {
     /// the fixed-pool-only control (zQuoter == 0) cannot beat it — it reverts (family venue can't fill)
     /// or books no more LP. This is the "acquired-out reflects the deeper (off-family) venue" pin.
     function test_offFamilyToken_routesThroughBestRoute() public {
-        // Precondition: the two vaults differ ONLY in quoter wiring.
-        assertEq(vaultBest.zQuoter(), zQuoter, "best vault wired to the real quoter");
-        assertEq(vaultCtrl.zQuoter(), address(0), "control vault is fixed-pool-only");
+        // Precondition: the two vaults differ ONLY in their acquirer's quoter.
+        assertEq(RouteAcquirer(address(vaultBest.acquirer())).zQuoter(), zQuoter, "best vault wired to the real quoter");
+        assertEq(RouteAcquirer(address(vaultCtrl.acquirer())).zQuoter(), address(0), "control vault is fixed-pool-only");
 
         vm.deal(alice, 20 ether);
 

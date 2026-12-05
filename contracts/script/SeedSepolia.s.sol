@@ -404,7 +404,7 @@ contract SeedSepolia is SeedSepoliaShared {
 
         // This vault's own best-route row, registered once the pool holds two-sided reserves, as for
         // the V4 rows. It names the pool the vault LPs into and falls back to, so it changes which
-        // code reaches that pool, not where anything trades: `BestRouteAcquirer`'s typed `swapVZ`
+        // code reaches that pool, not where anything trades: `RouteAcquirer`'s typed `swapVZ`
         // leg instead of the fallback around it. That leg is one of the two this showcase exercises.
         vm.startBroadcast();
         SepoliaRouteQuoter(d.zQuoter).setRoute(h.ms2ZammVault, h.ms2Token, SepoliaRouteQuoter.AMM.ZAMM, d.zammFeeOrHook);

@@ -14,13 +14,14 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
 import { LibClone } from "solady/utils/LibClone.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @notice zRouter stand-in for the FIXED-POOL fallback leg only. Mirrors MockZRouter.swapV4's
 ///         ETH->token behavior (mint tokenOut at outRatio, enforce amountLimit == minOut) and ALSO
 ///         records the deadline / fee / tickSpacing the vault passed. This is the observable that
-///         distinguishes the two acquisition paths inside BestRouteAcquirer.acquireViaV4:
+///         distinguishes the two acquisition paths inside RouteAcquirer.acquireV4:
 ///           - fixed-pool fallback leg: deadline == type(uint256).max, fee/tick == the vault's
-///             configured zRouterFee / zRouterTickSpacing (see UniAlignmentVault._acquire).
+///             configured zRouterFee / zRouterTickSpacing (see UniAlignmentVault._doSwapAndLP).
 ///           - best-route leg (only reachable when zQuoter != 0): deadline == block.timestamp.
 ///         So `lastDeadline == type(uint256).max` proves best-route was NOT engaged.
 contract RecordingFallbackRouter {
@@ -65,7 +66,7 @@ contract RecordingFallbackRouter {
 
 /// @title BestRouteFallbackPin
 /// @notice Regression pin for swap-path finding 1, VAULT level: a vault configured
-///         with `zQuoter == address(0)` must still acquire its alignment token via the fixed-pool
+///         with an acquirer whose `zQuoter == address(0)` must still acquire its alignment token via the fixed-pool
 ///         fallback and complete a convert (no revert, best-route NOT engaged). This is the half of
 ///         the best-route enablement pin that RUNS in the standard gate (the off-family real-route
 ///         half is the RPC-gated fork test in test/fork/BestRouteOffFamilyFork.t.sol).
@@ -127,7 +128,8 @@ contract BestRouteFallbackPinTest is Test {
             TARGET_ID,
             address(0xFEE) // protocol treasury (1% yield-cut destination, fixed at initialize)
         );
-        // NOTE: setZQuoter is deliberately NEVER called → vault.zQuoter() stays address(0) (fallback-only).
+        // The acquirer carries no quoter (address(0)) → fallback-only.
+        vault.setAcquirer(address(new RouteAcquirer(address(router), address(0))));
 
         vault.setV4PoolKey(
             PoolKey({
@@ -148,7 +150,11 @@ contract BestRouteFallbackPinTest is Test {
     /// The pin: with `zQuoter == address(0)` the vault converts SUCCESSFULLY via the fixed-pool
     /// fallback — shares + LP booked — and best-route was NOT engaged (fixed-leg deadline sentinel).
     function test_zQuoterUnset_convertsViaFixedPoolFallback() public {
-        assertEq(vault.zQuoter(), address(0), "precondition: quoter unset -> fallback-only config");
+        assertEq(
+            RouteAcquirer(address(vault.acquirer())).zQuoter(),
+            address(0),
+            "precondition: quoter unset -> fallback-only config"
+        );
 
         vm.prank(alice);
         (bool ok,) = address(vault).call{ value: 10 ether }("");
