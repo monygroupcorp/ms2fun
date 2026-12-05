@@ -20,7 +20,7 @@
  * `amount * 19` can multiply without approaching uint256 overflow (2^128).
  */
 import { describe, expect, test } from 'vitest'
-import { splitAmount } from './revenueSplit'
+import { splitAmount, strandsVaultCut } from './revenueSplit'
 
 const VECTORS: { amount: bigint; protocol: bigint; vault: bigint; remainder: bigint }[] = [
   { amount: 0n, protocol: 0n, vault: 0n, remainder: 0n },
@@ -60,5 +60,33 @@ describe('splitAmount — pinned against RevenueSplitLib.split', () => {
       const s = splitAmount(v.amount)
       expect(s.protocol + s.vault + s.remainder).toBe(v.amount)
     }
+  })
+})
+
+describe('strandsVaultCut — flags a vault cut the liquidity vaults would reject outright', () => {
+  test('too small to round up to any vault cut at all — nothing is sent, so nothing strands', () => {
+    expect(strandsVaultCut(0n)).toBe(false)
+    expect(strandsVaultCut(5n)).toBe(false) // floor(5*19/100) = 0
+  })
+
+  test('a realistic small withdraw (0.0052 ETH) rounds its 19% cut just under the 0.001 ETH floor', () => {
+    // 5_200_000_000_000_000n * 19 / 100 = 988_000_000_000_000n (0.000988 ETH)
+    expect(strandsVaultCut(5_200_000_000_000_000n)).toBe(true)
+  })
+
+  test('0.0053 ETH clears the floor — the ~0.0053 ETH boundary the goal names', () => {
+    // 5_300_000_000_000_000n * 19 / 100 = 1_007_000_000_000_000n (0.001007 ETH)
+    expect(strandsVaultCut(5_300_000_000_000_000n)).toBe(false)
+  })
+
+  test('one wei under the floor strands; exactly at the floor does not', () => {
+    // amount=5_263_157_894_736_843n -> vault floors to exactly 1_000_000_000_000_000n (0.001 ETH)
+    expect(strandsVaultCut(5_263_157_894_736_843n)).toBe(false)
+    // one wei less of amount -> vault floors to 999_999_999_999_999n, one wei under the floor
+    expect(strandsVaultCut(5_263_157_894_736_842n)).toBe(true)
+  })
+
+  test('a large withdraw clears the floor by a wide margin', () => {
+    expect(strandsVaultCut(1_000_000_000_000_000_000n)).toBe(false) // 1 ETH
   })
 })

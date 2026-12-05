@@ -39,3 +39,9 @@ export function splitAmount(amount: bigint): RevenueSplit {
   const vault = (amount * VAULT_BPS) / BPS_DENOM
   return { protocol, vault, remainder: amount - protocol - vault }
 }
+
+/** True when `amount`'s 19% vault cut would be held for retry rather than delivered outright. */
+export function strandsVaultCut(amount: bigint): boolean {
+  const { vault } = splitAmount(amount)
+  return vault > 0n && vault < VAULT_MIN_CONTRIBUTION_WEI
+}
