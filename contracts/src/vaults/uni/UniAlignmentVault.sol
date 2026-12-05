@@ -18,7 +18,7 @@ import { TickMath } from "v4-core/libraries/TickMath.sol";
 import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../master/interfaces/IAlignmentRegistry.sol";
-import { BestRouteAcquirer } from "../../shared/libraries/BestRouteAcquirer.sol";
+import { IRouteAcquirer } from "../../shared/RouteAcquirer.sol";
 import { SmartTransferLib } from "../../libraries/SmartTransferLib.sol";
 
 interface IzRouterV4 {
@@ -88,6 +88,8 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     /// @dev withdrawTargetFees: the registry has no per-target alignment sink pinned
     ///      (`getCommunityPayout == address(0)`). Accrual still happens; only the push is gated.
     error TargetSinkNotSet();
+    error InsufficientOutput();
+    error AcquirerEthMismatch();
 
     // ── Anti-DoS constants ────────────────────────────────────────────────
     uint256 public constant MIN_CONTRIBUTION = 0.001 ether;
@@ -178,9 +180,9 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     uint24 public zRouterFee;
     int24 public zRouterTickSpacing;
 
-    // zQuoter for on-chain best-route acquisition (owner-set, address(0) = fixed-pool fallback only).
-    // The fixed zRouterFee/zRouterTickSpacing pool is the fallback.
-    address public zQuoter;
+    // ETH -> alignment-token acquisition leg (owner-set, never zero once deployed by the factory).
+    // The fixed zRouterFee/zRouterTickSpacing pool is the fallback it is handed on every call.
+    IRouteAcquirer public acquirer;
 
     // Peripherals (set once at initialize, owner can update)
     IVaultPriceValidator public priceValidator;
@@ -212,7 +214,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     event TargetFeesWithdrawn(uint256 amount);
 
     event V4PoolKeyUpdated(bytes32 indexed poolId);
-    event ZQuoterUpdated(address indexed zQuoter);
+    event AcquirerUpdated(address indexed acquirer);
     event PriceValidatorUpdated(address indexed validator);
     event MaxPriceDeviationUpdated(uint256 newBps);
     event DustDistributionThresholdUpdated(uint256 newThreshold);
@@ -409,12 +411,17 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         private
         returns (SwapLPResult memory r)
     {
-        // Pick the deepest pool via on-chain zQuoter and dispatch to the matching typed zRouter leg,
-        // falling back to the fixed zRouterFee/zRouterTickSpacing swapV4 pool when zQuoter is unset or
-        // empty. minOutTarget (the oracle floor) is enforced by the router.
-        r.targetTokenReceived = BestRouteAcquirer.acquireViaV4(
-            zRouter, zQuoter, alignmentToken, ethToSwap, minOutTarget, zRouterFee, zRouterTickSpacing, type(uint256).max
-        );
+        // The acquirer picks the route, falling back to the fixed zRouterFee/zRouterTickSpacing swapV4
+        // pool. It is not trusted: the vault measures its own token delta against the oracle floor and
+        // its own ETH balance against the exact spend, so a bad acquirer can fail a convert but never
+        // take or strand the vault's ETH. A refund would otherwise vanish from the books, since
+        // `receive()` does not credit ETH that arrives under the reentrancy guard.
+        uint256 tokenBefore = SafeTransferLib.balanceOf(alignmentToken, address(this));
+        uint256 ethBefore = address(this).balance;
+        acquirer.acquireV4{ value: ethToSwap }(alignmentToken, minOutTarget, zRouterFee, zRouterTickSpacing);
+        r.targetTokenReceived = SafeTransferLib.balanceOf(alignmentToken, address(this)) - tokenBefore;
+        if (r.targetTokenReceived < minOutTarget) revert InsufficientOutput();
+        if (address(this).balance != ethBefore - ethToSwap) revert AcquirerEthMismatch();
 
         uint256 ethRemaining = ethToAdd - ethToSwap;
         (uint256 amount0, uint256 amount1) = Currency.unwrap(v4PoolKey.currency0) == alignmentToken
@@ -999,16 +1006,16 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         emit V4PoolKeyUpdated(keccak256(abi.encode(newPoolKey)));
     }
 
-    /// @notice Set the on-chain zQuoter used for best-route acquisition (owner = deploying factory).
-    /// @dev address(0) disables best-route selection, leaving only the fixed zRouterFee/
-    ///      zRouterTickSpacing swapV4 fallback (mirrors the priceValidator "inert when zero" pattern).
-    ///      Only the acquire (ETH->alignment token) leg consults it; the vault-fee token->ETH swap is
-    ///      does not use it. `minOut` is always the vault's own oracle floor, so a mis-set quoter can
-    ///      never widen slippage; the worst case is degrading to the fixed pool.
-    /// @param newZQuoter zQuoter address, or address(0) to use fixed-pool acquisition only
-    function setZQuoter(address newZQuoter) external onlyOwner {
-        zQuoter = newZQuoter;
-        emit ZQuoterUpdated(newZQuoter);
+    /// @notice Set the acquirer that buys the alignment token on convert (owner = deploying factory,
+    ///         reached through `setVaultAcquirer`).
+    /// @dev Only the acquire (ETH->alignment token) leg calls it; the vault-fee token->ETH swap does
+    ///      not. `minOut` is always the vault's own oracle floor, and the vault checks its token delta
+    ///      and ETH spend itself, so a mis-set acquirer can fail a convert but never widen slippage.
+    /// @param newAcquirer The acquirer contract; never zero
+    function setAcquirer(address newAcquirer) external onlyOwner {
+        if (newAcquirer == address(0)) revert InvalidAddress();
+        acquirer = IRouteAcquirer(newAcquirer);
+        emit AcquirerUpdated(newAcquirer);
     }
 
     /// @notice Wire the independent price validator used to floor swaps and read the reference TWAP.

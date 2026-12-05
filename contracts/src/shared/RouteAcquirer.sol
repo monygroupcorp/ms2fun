@@ -1,7 +1,101 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import { IBestRouteQuoter, IBestRouteRouter } from "./libraries/BestRouteAcquirer.sol";
+/// @notice On-chain best-route quote surface (zQuoter.getQuotes). Enum order MUST match the
+///         upstream quoter's `AMM` for the source word to mean what we think it means; the names
+///         and order here are the nine-member mainnet `zQuoter.AMM`, of which only the first five
+///         are single-hop AMM sources `RouteAcquirer` knows how to execute. The other four are quoted
+///         but deliberately unmapped, and degrade to the calling vault's fixed-pool fallback — no route is
+///         ever dispatched through the generic `snwap`/`snwapMulti` executor (arbitrary-target +
+///         arbitrary-calldata = drain surface).
+///
+///         Mirroring an upstream enum is not enough on its own, so `RouteAcquirer` range-checks the
+///         source word before it becomes an `AMM`: upstream ships new immutable versions rather than
+///         editing in place, so an unseen member is routine and must not revert an acquisition.
+///
+///         The declared return type below is the shape documentation and the selector source. It is
+///         NOT what the reply is decoded through — `RouteAcquirer` decodes the head by hand.
+///
+///         THESE NAMES ARE MAINNET'S AND ARE NOT PORTABLE ACROSS CHAINS. Base's quoter is not merely
+///         a differently-sized `AMM` — it puts AERO at index 1, where this enum reads SUSHI, so a
+///         Base deployment must re-derive the mapping rather than reuse it. The range check keeps an
+///         unknown index safe; it cannot keep a *reused* index honest.
+interface IBestRouteQuoter {
+    enum AMM {
+        UNI_V2,
+        SUSHI,
+        ZAMM,
+        UNI_V3,
+        UNI_V4,
+        CURVE,
+        LIDO,
+        WETH_WRAP,
+        V4_HOOKED
+    }
+
+    struct Quote {
+        AMM source;
+        uint256 feeBps;
+        uint256 amountIn;
+        uint256 amountOut;
+    }
+
+    function getQuotes(bool exactOut, address tokenIn, address tokenOut, uint256 swapAmount)
+        external
+        view
+        returns (Quote memory best, Quote[] memory quotes);
+}
+
+/// @notice Typed zRouter legs only. Deliberately excludes `snwap`/`snwapMulti`: those send tokens to
+///         an arbitrary executor and run arbitrary calldata (LiFi/Transit-class drain surface). The
+///         acquirer maps a quoted source to exactly one of these, so it never widens the call surface.
+interface IBestRouteRouter {
+    function swapV2(
+        address to,
+        bool exactOut,
+        address tokenIn,
+        address tokenOut,
+        uint256 swapAmount,
+        uint256 amountLimit,
+        uint256 deadline
+    ) external payable returns (uint256 amountIn, uint256 amountOut);
+
+    function swapV3(
+        address to,
+        bool exactOut,
+        uint24 swapFee,
+        address tokenIn,
+        address tokenOut,
+        uint256 swapAmount,
+        uint256 amountLimit,
+        uint256 deadline
+    ) external payable returns (uint256 amountIn, uint256 amountOut);
+
+    function swapV4(
+        address to,
+        bool exactOut,
+        uint24 swapFee,
+        int24 tickSpace,
+        address tokenIn,
+        address tokenOut,
+        uint256 swapAmount,
+        uint256 amountLimit,
+        uint256 deadline
+    ) external payable returns (uint256 amountIn, uint256 amountOut);
+
+    function swapVZ(
+        address to,
+        bool exactOut,
+        uint256 feeOrHook,
+        address tokenIn,
+        address tokenOut,
+        uint256 idIn,
+        uint256 idOut,
+        uint256 swapAmount,
+        uint256 amountLimit,
+        uint256 deadline
+    ) external payable returns (uint256 amountIn, uint256 amountOut);
+}
 
 /// @notice The acquisition leg an alignment vault calls to turn ETH into its alignment token. A vault
 ///         holds the address of one of these, and its factory owner can point it at another, so a

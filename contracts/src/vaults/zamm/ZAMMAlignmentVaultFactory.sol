@@ -25,11 +25,14 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     /// @notice Registry wired into every deployed vault; source of the DAO-pinned canonical
     ///         ReferencePool the vault's anti-sandwich floor reads (mirrors UniAlignmentVaultFactory).
     IAlignmentRegistry public immutable alignmentRegistry;
-    /// @notice zQuoter wired into every deployed vault for best-route acquisition. When
-    ///         address(0), vaults acquire via the fixed _poolKey.feeOrHook pool only.
-    address public immutable zQuoter;
+    /// @notice Acquirer wired into every vault deployed from now on. Storage, not immutable: the owner
+    ///         rotates it with `setDefaultAcquirer`, and existing vaults with `setVaultAcquirer`.
+    address public defaultAcquirer;
 
     event VaultDeployed(address indexed vault, address indexed alignmentToken);
+    event DefaultAcquirerUpdated(address indexed acquirer);
+
+    error InvalidAddress();
 
     constructor(
         address _zamm,
@@ -38,15 +41,16 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
         address _protocolTreasury,
         IVaultPriceValidator _defaultPriceValidator,
         IAlignmentRegistry _alignmentRegistry,
-        address _zQuoter
+        address _defaultAcquirer
     ) {
+        if (_defaultAcquirer == address(0)) revert InvalidAddress();
         zamm = _zamm;
         zRouter = _zRouter;
         weth = _weth;
         protocolTreasury = _protocolTreasury;
         defaultPriceValidator = _defaultPriceValidator;
         alignmentRegistry = _alignmentRegistry;
-        zQuoter = _zQuoter;
+        defaultAcquirer = _defaultAcquirer;
         vaultImplementation = address(new ZAMMAlignmentVault());
         _initializeOwner(msg.sender);
     }
@@ -86,9 +90,8 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
                 alignmentTargetId
             );
 
-        // The factory is the vault owner, so it wires zQuoter after initialize. address(0) leaves the
-        // vault on fixed-pool acquisition.
-        if (zQuoter != address(0)) ZAMMAlignmentVault(payable(vault)).setZQuoter(zQuoter);
+        // The factory is the vault owner, so it wires the acquirer after initialize.
+        ZAMMAlignmentVault(payable(vault)).setAcquirer(defaultAcquirer);
 
         emit VaultDeployed(vault, alignmentToken);
     }
@@ -121,6 +124,24 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     /// @param treasury The protocol treasury to set on the vault
     function setVaultProtocolTreasury(address vault, address treasury) external onlyOwner {
         ZAMMAlignmentVault(payable(vault)).setProtocolTreasury(treasury);
+    }
+
+    /// @notice Set the acquirer every vault deployed from now on is wired with.
+    /// @dev Existing vaults keep theirs until rotated with `setVaultAcquirer`.
+    /// @param acquirer The acquirer contract; never zero
+    function setDefaultAcquirer(address acquirer) external onlyOwner {
+        if (acquirer == address(0)) revert InvalidAddress();
+        defaultAcquirer = acquirer;
+        emit DefaultAcquirerUpdated(acquirer);
+    }
+
+    /// @notice Rotate the acquirer on a vault deployed by this factory.
+    /// @dev The factory owns every vault it deploys, so the vault's onlyOwner setAcquirer is only
+    ///      reachable here. A routing defect is repaired by deploying a new acquirer and rotating to it.
+    /// @param vault Address of the vault (must have been deployed by this factory)
+    /// @param acquirer The acquirer to set on the vault; never zero
+    function setVaultAcquirer(address vault, address acquirer) external onlyOwner {
+        ZAMMAlignmentVault(payable(vault)).setAcquirer(acquirer);
     }
 
     /// @notice Set the maximum allowed price deviation on a vault deployed by this factory.

@@ -10,7 +10,7 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../master/interfaces/IAlignmentRegistry.sol";
-import { BestRouteAcquirer } from "../../shared/libraries/BestRouteAcquirer.sol";
+import { IRouteAcquirer } from "../../shared/RouteAcquirer.sol";
 import { SmartTransferLib } from "../../libraries/SmartTransferLib.sol";
 
 /// @notice Minimal ZAMM interface (mirrors ZAMM.sol ABI without requiring its compiler version)
@@ -85,6 +85,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     error NotDelegate();
     error ZeroContributions();
     error InsufficientOutput();
+    error AcquirerEthMismatch();
     error TransferFailed();
     error ExceedsMaxBps();
     /// @dev Init: a required address argument (the WETH fallback rail) was the zero address.
@@ -111,7 +112,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     event Harvested(uint256 totalFees, uint256 benefactorFees, uint256 protocolFees, uint256 targetFees);
     event DelegateSet(address indexed benefactor, address indexed delegate);
     event PriceValidatorUpdated(address indexed validator);
-    event ZQuoterUpdated(address indexed zQuoter);
+    event AcquirerUpdated(address indexed acquirer);
     event MaxPriceDeviationUpdated(uint256 newBps);
     event ProtocolTreasuryUpdated(address indexed oldTreasury, address indexed newTreasury);
     event ProtocolFeesWithdrawn(uint256 amount);
@@ -125,9 +126,9 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     IZAMM.PoolKey internal _poolKey;
     uint256 public poolId;
 
-    // zQuoter for on-chain best-route acquisition (owner-set, address(0) = fixed-pool only).
+    // ETH -> alignment-token acquisition leg (owner-set, never zero once deployed by the factory).
     // The factory wires it after deploy; the fixed _poolKey.feeOrHook ZAMM pool is the fallback.
-    address public zQuoter;
+    IRouteAcquirer public acquirer;
 
     // ── Protocol economics — the 80/19/1 alignment split ──
     address public protocolTreasury;
@@ -436,12 +437,17 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         uint256 minEth,
         uint256 minToken
     ) private returns (SwapLPResult memory r) {
-        // Picks the deepest pool via on-chain zQuoter and dispatches to the matching typed zRouter
-        // leg; uses the fixed _poolKey.feeOrHook swapVZ pool when zQuoter is unset/empty. minTokenOut
-        // (the oracle floor) is enforced by the router.
-        r.tokenBought = BestRouteAcquirer.acquireViaVZ(
-            zRouter, zQuoter, alignmentToken, ethToSwap, minTokenOut, _poolKey.feeOrHook, block.timestamp + 15 minutes
-        );
+        // The acquirer picks the route, falling back to the fixed _poolKey.feeOrHook swapVZ pool. It is
+        // not trusted: the vault measures its own token delta against the oracle floor and its own ETH
+        // balance against the exact spend, so a bad acquirer can fail a convert but never take or
+        // strand the vault's ETH. A refund would otherwise vanish from the books, since `receive()`
+        // does not track ETH that arrives under the reentrancy guard.
+        uint256 tokenBefore = IERC20(alignmentToken).balanceOf(address(this));
+        uint256 ethBefore = address(this).balance;
+        acquirer.acquireVZ{ value: ethToSwap }(alignmentToken, minTokenOut, _poolKey.feeOrHook);
+        r.tokenBought = IERC20(alignmentToken).balanceOf(address(this)) - tokenBefore;
+        if (r.tokenBought < minTokenOut) revert InsufficientOutput();
+        if (address(this).balance != ethBefore - ethToSwap) revert AcquirerEthMismatch();
 
         IERC20(alignmentToken).forceApprove(zamm, r.tokenBought);
         (r.ethUsed, r.tokenUsed, r.lp) = IZAMM(zamm).addLiquidity{ value: ethForLP }(
@@ -633,16 +639,17 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit PriceValidatorUpdated(validator);
     }
 
-    /// @notice Set the on-chain zQuoter used for best-route acquisition (owner = deploying factory).
-    /// @dev address(0) disables best-route selection, leaving only the fixed _poolKey.feeOrHook swapVZ
-    ///      pool. Only the acquire (ETH->alignment token) leg consults it; the harvest token->ETH swap
-    ///      always uses the fixed pool.
-    ///      minTokenOut is always the vault's own oracle floor, so a mis-set quoter can never widen
-    ///      slippage — the worst case is degrading to the fixed pool.
-    /// @param newZQuoter zQuoter address, or address(0) to use fixed-pool acquisition only
-    function setZQuoter(address newZQuoter) external onlyOwner {
-        zQuoter = newZQuoter;
-        emit ZQuoterUpdated(newZQuoter);
+    /// @notice Set the acquirer that buys the alignment token on convert (owner = deploying factory,
+    ///         reached through `setVaultAcquirer`).
+    /// @dev Only the acquire (ETH->alignment token) leg calls it; the harvest token->ETH swap always
+    ///      uses the fixed pool. minTokenOut is always the vault's own oracle floor, and the vault
+    ///      checks its token delta and ETH spend itself, so a mis-set acquirer can fail a convert but
+    ///      never widen slippage.
+    /// @param newAcquirer The acquirer contract; never zero
+    function setAcquirer(address newAcquirer) external onlyOwner {
+        if (newAcquirer == address(0)) revert InvalidAddress();
+        acquirer = IRouteAcquirer(newAcquirer);
+        emit AcquirerUpdated(newAcquirer);
     }
 
     function setMaxPriceDeviationBps(uint256 bps) external onlyOwner {
