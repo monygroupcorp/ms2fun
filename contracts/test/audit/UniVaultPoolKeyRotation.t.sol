@@ -19,6 +19,7 @@ import { MockEXECToken } from "../mocks/MockEXECToken.sol";
 import { MockZRouter } from "../mocks/MockZRouter.sol";
 import { MockVaultPriceValidator } from "../mocks/MockVaultPriceValidator.sol";
 import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /**
  * @title UniVaultPoolKeyRotationTest
@@ -150,6 +151,9 @@ contract UniVaultPoolKeyRotationTest is Test {
             TARGET_ID,
             TREASURY
         );
+        address acquirer = address(new RouteAcquirer(address(router), address(0)));
+        vm.prank(owner);
+        v.setAcquirer(acquirer);
     }
 
     function _contribute(address who, uint256 amt) internal {

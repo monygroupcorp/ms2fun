@@ -12,6 +12,7 @@ import { IAlignmentRegistry } from "src/master/interfaces/IAlignmentRegistry.sol
 import { Currency } from "v4-core/types/Currency.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
+import { RouteAcquirer } from "src/shared/RouteAcquirer.sol";
 
 /**
  * @title VaultUniswapIntegration
@@ -73,6 +74,9 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
             TARGET_ID,
             TREASURY
         );
+        address acquirer = address(new RouteAcquirer(ZROUTER, address(0)));
+        vm.prank(owner);
+        vault.setAcquirer(acquirer);
 
         // Set V4 pool key - H-02: Hook requires native ETH (address(0)), not WETH
         vm.prank(owner);
