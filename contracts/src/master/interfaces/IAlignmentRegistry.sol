@@ -44,14 +44,36 @@ interface IAlignmentRegistry {
     /// @dev The anti-sandwich vault floor reads this pool's own on-chain oracle TWAP, which an attacker
     ///      cannot move intra-transaction. The other side of the pair is always the injected WETH (the floor
     ///      denominates in ETH), enforced by the setter. `kind` selects the venue's oracle read.
-    ///      - kind 0: a Uniswap V3 pool; TWAP via `IUniswapV3Pool.observe`.
-    ///      `kind` is a field so another oracle family can be added without migrating stored routes or the
-    ///      setter's ABI; kind 0 is the only value the registry accepts.
+    ///      - kind 0: a Uniswap V3 token/WETH pool; TWAP via `IUniswapV3Pool.observe`.
+    ///      - kind 2: a hookless Uniswap V4 pool pairing the token with ANOTHER target's token. `pool` is
+    ///        the registry's `V4PriceCheckpoint`, the TWAP is that contract's record of the pool, and the
+    ///        price reaches ETH through the pair token's own kind-0 reference. The pool and the pair are in
+    ///        the {V4ReferenceLeg} beside it. Pinned only through `setV4Reference`.
+    ///      Kind 1 is unassigned. `kind` is a field so another oracle family can be added without migrating
+    ///      stored routes or the setter's ABI.
     struct ReferencePool {
-        address pool; // kind 0: Uniswap V3 pool
-        uint8 kind; // 0 = Uniswap V3 observe(). The only accepted value.
+        address pool; // kind 0: Uniswap V3 pool; kind 2: the V4PriceCheckpoint
+        uint8 kind; // 0 = Uniswap V3 observe(), 2 = V4 checkpoint composed through a pair target.
         uint32 twapWindow; // seconds. 0 means "use the registry default" on input only: `setReferencePool`
         // resolves it and stores the window it proved the pool over, so a value read back is never 0.
+    }
+
+    /// @notice Input to `setV4Reference`: the hookless V4 pool pairing a token with `pairToken`, and the
+    ///         target `pairToken` is pinned under. The pool's currencies are the two tokens, sorted.
+    struct V4Reference {
+        address pairToken;
+        uint256 pairTargetId;
+        uint24 fee;
+        int24 tickSpacing;
+        uint32 twapWindow; // seconds; 0 means the registry default, resolved and stored
+    }
+
+    /// @notice What a kind-2 reference prices through: the V4 pool, and the pair whose own reference carries
+    ///         the price to ETH. Read live, so re-pinning the pair re-prices every token composed through it.
+    struct V4ReferenceLeg {
+        bytes32 poolId;
+        address pairToken;
+        uint256 pairTargetId;
     }
 
     // Events
@@ -67,6 +89,9 @@ interface IAlignmentRegistry {
     event CommunityPayoutRotated(uint256 indexed targetId, address indexed from, address indexed to);
     event AcquireRouteSet(uint256 indexed targetId, address indexed token, Venue venue);
     event ReferencePoolSet(uint256 indexed targetId, address indexed token, address pool, uint8 kind);
+    event V4ReferenceSet(
+        uint256 indexed targetId, address indexed token, bytes32 poolId, uint256 pairTargetId, address pairToken
+    );
 
     // Alignment Target Functions
     function registerAlignmentTarget(
@@ -108,4 +133,6 @@ interface IAlignmentRegistry {
     // Reference Pool (owner-pinned deep price-authority pool for a target's token; anti-sandwich floor authority)
     function setReferencePool(uint256 targetId, address token, ReferencePool calldata ref) external;
     function getReferencePool(uint256 targetId, address token) external view returns (ReferencePool memory);
+    function setV4Reference(uint256 targetId, address token, V4Reference calldata ref) external;
+    function getV4ReferenceLeg(uint256 targetId, address token) external view returns (V4ReferenceLeg memory);
 }

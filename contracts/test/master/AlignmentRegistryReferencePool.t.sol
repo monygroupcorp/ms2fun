@@ -83,7 +83,7 @@ contract AlignmentRegistryReferencePoolTest is Test {
 
     function setUp() public {
         uniFactory = new MockUniV3RefFactory();
-        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(uniFactory));
+        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(uniFactory), address(0));
         address proxy = LibClone.deployERC1967(address(impl));
         registry = AlignmentRegistryV1(proxy);
         registry.initialize(daoOwner);
@@ -310,7 +310,7 @@ contract AlignmentRegistryReferencePoolTest is Test {
      * where nobody configured it, which is the fail-open shape this whole change exists to remove.
      */
     function test_SetReferencePool_UnavailableKindIsRefusedNotWaved() public {
-        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(0));
+        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(0), address(0));
         AlignmentRegistryV1 bare = AlignmentRegistryV1(LibClone.deployERC1967(address(impl)));
         bare.initialize(daoOwner);
 

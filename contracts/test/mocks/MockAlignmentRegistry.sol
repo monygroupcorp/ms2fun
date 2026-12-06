@@ -9,6 +9,7 @@ contract MockAlignmentRegistry is IAlignmentRegistry {
     mapping(uint256 => mapping(address => bool)) public tokenInTarget;
     mapping(uint256 => mapping(address => AcquireRoute)) internal acquireRoutes;
     mapping(uint256 => mapping(address => ReferencePool)) internal referencePools;
+    mapping(uint256 => mapping(address => V4ReferenceLeg)) internal v4ReferenceLegs;
     mapping(uint256 => address) internal communityPayouts;
     /// @notice Mirrors AlignmentRegistryV1's public `tokenToTargetIds` (reverse index) for the
     ///         request registry's best-effort dup guard.
@@ -114,5 +115,20 @@ contract MockAlignmentRegistry is IAlignmentRegistry {
 
     function getReferencePool(uint256 targetId, address token) external view override returns (ReferencePool memory) {
         return referencePools[targetId][token];
+    }
+
+    /// @dev Stores the leg as given, with a zero pool id; tests that read a kind-2 reference set it with
+    ///      `setV4ReferenceLeg`.
+    function setV4Reference(uint256 targetId, address token, V4Reference calldata ref) external override {
+        v4ReferenceLegs[targetId][token] =
+            V4ReferenceLeg({ poolId: bytes32(0), pairToken: ref.pairToken, pairTargetId: ref.pairTargetId });
+    }
+
+    function setV4ReferenceLeg(uint256 targetId, address token, V4ReferenceLeg calldata leg) external {
+        v4ReferenceLegs[targetId][token] = leg;
+    }
+
+    function getV4ReferenceLeg(uint256 targetId, address token) external view override returns (V4ReferenceLeg memory) {
+        return v4ReferenceLegs[targetId][token];
     }
 }

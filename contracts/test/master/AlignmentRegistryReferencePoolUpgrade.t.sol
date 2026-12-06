@@ -62,7 +62,7 @@ contract AlignmentRegistryReferencePoolUpgradeTest is Test {
         // That is precisely why this layout proof still holds across the provenance upgrade: two addresses
         // were added to the implementation and not one storage slot moved.
         MockUniV3RefFactory uniFactory = new MockUniV3RefFactory();
-        AlignmentRegistryV1 newImpl = new AlignmentRegistryV1(weth, address(uniFactory));
+        AlignmentRegistryV1 newImpl = new AlignmentRegistryV1(weth, address(uniFactory), address(0));
         vm.prank(daoOwner);
         legacy.upgradeToAndCall(address(newImpl), "");
 

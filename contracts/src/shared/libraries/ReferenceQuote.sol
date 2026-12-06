@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import { IAlignmentRegistry } from "../../master/interfaces/IAlignmentRegistry.sol";
+import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol";
+import { IV4PriceCheckpoint } from "../../interfaces/IV4PriceCheckpoint.sol";
+
+/// @title ReferenceQuote
+/// @notice The ETH value of a target token at its DAO-pinned reference, whatever the reference's kind.
+/// @dev Shared by the vaults' anti-sandwich floors. Fails closed throughout: an unset reference reverts
+///      `NoReferencePool`, and an unusable one reverts inside the oracle it names, never a silent 0.
+library ReferenceQuote {
+    /// @dev Same signature, so the same selector, as the vaults' own `NoReferencePool`.
+    error NoReferencePool();
+
+    /// @dev `AlignmentRegistryV1.V4_REFERENCE`.
+    uint8 internal constant V4_REFERENCE = 2;
+
+    /// @notice ETH value of `amount` of `token` under `targetId`'s pinned reference.
+    /// @dev Kind 0 is one V3 TWAP. Kind 2 is two: `token` priced in its pair token from the V4 checkpoint,
+    ///      then that pair amount priced in ETH from the pair's own kind-0 reference, read live.
+    function ethFor(
+        IAlignmentRegistry registry,
+        IVaultPriceValidator validator,
+        uint256 targetId,
+        address token,
+        uint256 amount
+    ) internal view returns (uint256) {
+        IAlignmentRegistry.ReferencePool memory ref = registry.getReferencePool(targetId, token);
+        if (ref.pool == address(0)) revert NoReferencePool();
+        if (ref.kind != V4_REFERENCE) {
+            return validator.quoteEthForTokensVia(ref.pool, ref.kind, ref.twapWindow, token, amount);
+        }
+
+        IAlignmentRegistry.V4ReferenceLeg memory leg = registry.getV4ReferenceLeg(targetId, token);
+        IAlignmentRegistry.ReferencePool memory pairRef = registry.getReferencePool(leg.pairTargetId, leg.pairToken);
+        if (pairRef.pool == address(0)) revert NoReferencePool();
+        // Both sides are ERC-20s, so currency0 is the lower address.
+        uint256 pairAmount =
+            IV4PriceCheckpoint(ref.pool).quote(leg.poolId, ref.twapWindow, token < leg.pairToken, amount);
+        return validator.quoteEthForTokensVia(pairRef.pool, pairRef.kind, pairRef.twapWindow, leg.pairToken, pairAmount);
+    }
+}
