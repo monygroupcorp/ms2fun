@@ -246,6 +246,23 @@ contract GraduationLpFeeForkTest is ForkTestBase {
         assertEq(address(vault).balance - vaultEth, owed0 + more, "flush delivers the sum");
     }
 
+    /// @notice After the instance migrates its vault, collection pays the registry's active vault, not
+    ///         the one the instance graduated with.
+    function test_collectLpFees_followsAMigratedVault() public {
+        _trade();
+        (, uint256 owed0,) = _owedFees();
+        MockVault migrated = new MockVault();
+        registry.setVaultRegistered(address(migrated), true);
+        registry.setActiveVault(address(this), address(migrated));
+        uint256 oldVaultEth = address(vault).balance;
+
+        module.collectLpFees(address(this));
+
+        assertEq(address(migrated).balance, owed0, "ETH fee reached the migrated vault");
+        assertEq(migrated.benefactorTotalETH(address(this)), owed0, "credited to the instance");
+        assertEq(address(vault).balance, oldVaultEth, "the graduation vault receives nothing");
+    }
+
     function test_collectLpFees_revertsForAnInstanceNeverGraduated() public {
         vm.expectRevert(LiquidityDeployerModule.NoGraduationPosition.selector);
         module.collectLpFees(makeAddr("stranger"));

@@ -148,8 +148,15 @@ contract MockMasterRegistry is IMasterRegistry {
         return new address[](0);
     }
 
-    function getActiveVault(address) external view override returns (address) {
-        return address(0);
+    /// @dev TEST HELPER: an instance's active vault, address(0) (the historic default) until set.
+    mapping(address => address) private _activeVault;
+
+    function setActiveVault(address instance, address vault) external {
+        _activeVault[instance] = vault;
+    }
+
+    function getActiveVault(address instance) external view override returns (address) {
+        return _activeVault[instance];
     }
 
     // Alignment registry, address(0) until a test wires one. The zero default is what every historic

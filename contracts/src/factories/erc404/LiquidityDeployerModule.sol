@@ -224,7 +224,9 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
 
     /// @dev What `collectLpFees` needs to find a graduation position and route its fees. The pool key
     ///      is rebuilt from `token`, `graduationHook` and this module's immutables, and the position's
-    ///      salt from the instance (`_positionSalt`).
+    ///      salt from the instance (`_positionSalt`). `vault` is the vault graduated with; collection
+    ///      routes to the registry's active vault and falls back to this one only where the registry
+    ///      names none.
     struct GraduationLp {
         address token;
         address vault;
@@ -821,7 +823,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     }
 
     /// @notice Collect the LP fees an instance's graduation position has earned and route them: the ETH
-    ///         side to the instance's alignment vault, the coin side to the instance.
+    ///         side to the instance's active alignment vault, the coin side to the instance.
     /// @dev Permissionless, with no destination parameter. Not a removal path: the poke's liquidity
     ///      delta is zero, so the position's liquidity is unchanged (pinned by `LpLockInvariant.t.sol`).
     ///
@@ -851,6 +853,11 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
 
         if (coinAmount > 0) SafeTransferLib.safeTransfer(g.token, instance, coinAmount);
         if (ethAmount > 0) {
+            // The instance's vault can be migrated after graduation, and this runs for the life of the
+            // pool, so the fee follows the registry's active vault rather than the one graduated with.
+            try masterRegistry.getActiveVault(instance) returns (address active) {
+                if (active != address(0)) g.vault = active;
+            } catch { }
             if (g.vault == address(0) || !masterRegistry.isVaultRegistered(g.vault)) {
                 address creator = IFactoryInstance(instance).owner();
                 SafeTransferLib.forceSafeTransferETH(creator, ethAmount);
