@@ -8,16 +8,29 @@
 #   KEEPER_PRIVATE_KEY  -> `wrangler secret put KEEPER_PRIVATE_KEY`, a key that holds gas money and
 #                          nothing else (see README.md)
 #
-# See README.md for why this cadence, who pays, and the order it must start in relative to the
-# Timelock batch that pins MS2's reference.
+# See README.md for why this cadence, who pays, the two ways to keep the pool warm, and the order
+# it must start in relative to the Timelock batch that pins MS2's reference.
 
 name = "noesis-checkpoint-keeper"
 main = "src/worker.ts"
 compatibility_date = "2026-09-01"
 
-# Every minute. Each run records only the pools whose newest record is RECORD_AFTER_SECONDS old.
+# Every minute, forever: an always-on keeper, rate-bounded by MAX_BASE_FEE_WEI below rather than
+# bounded in how long it runs. Comment this trigger out (or deploy with an empty crons list) to run
+# ONLY on demand instead, through POST /warm/start; see README.md "Two ways to keep it warm". Both can
+# run at once with no conflict: record() is a no-op inside its own one-minute spacing.
 [triggers]
 crons = ["* * * * *"]
+
+# The Warmer: ticks on its own alarm for a bounded burst after POST /warm/start, and costs nothing
+# between bursts. Needed whether or not the cron above runs.
+[[durable_objects.bindings]]
+name = "WARMER"
+class_name = "Warmer"
+
+[[migrations]]
+tag = "warmer-v1"
+new_sqlite_classes = ["Warmer"]
 
 [vars]
 CHAIN_ID = "1"

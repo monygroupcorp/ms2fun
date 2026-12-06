@@ -1,87 +1,125 @@
 # Checkpoint keeper
 
-Keeps MS2's price reference alive. MS2 is priced through the hookless CULT/MS2 1% / 200 Uniswap V4 pool
-(id `0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33`). A hookless V4 pool keeps no
-price history, so `V4PriceCheckpoint` keeps one: anyone may call `record(poolId)` to write the pool's
-current tick down, and the vault floors read the time-weighted average of those records over an hour.
+## The issue, plainly
 
-The average fails closed. A read reverts `CheckpointCoverageTooThin` once the records in its hour weigh
-less than half of it, and each record weighs at most 300 seconds however long it stood. So if nothing
-records the pool:
+MS2's only liquid market is a Uniswap V4 pool (CULT/MS2, hookless, 1% / 200, id
+`0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33`). The V3 pools used for every
+other reference in this project keep their own price history automatically — every swap writes an
+observation, for free, as part of the pool's own code. V4 does not: a hookless V4 pool exposes only
+its current tick and remembers nothing about where it has been. That is a V4 design choice (price
+history became opt-in, through a hook, instead of built in), not a bug, but it means MS2's pool keeps
+no history on its own.
 
-- `setV4Reference` refuses to pin MS2 (the pin checks that the checkpoint already serves the pool over
-  the window), and
-- once pinned, every MS2 vault's floor, and with it every convert, reverts until records resume.
+The vault floors need that history anyway, to resist a swap that moves the pool and converts against it
+in the same transaction. So `V4PriceCheckpoint` exists to keep it externally: anyone may call
+`record(poolId)` to write the pool's current tick down, and the floors read the time-weighted average
+of what has been written over the past hour.
 
-This service is that something: a Cloudflare Worker whose cron trigger runs once a minute and records
-each pool whose newest record is `RECORD_AFTER_SECONDS` old.
+That average fails closed: a read reverts `CheckpointCoverageTooThin` once the records in its hour
+weigh less than half of it, and a record cannot be built up in one call — each one only weighs the
+seconds it stood, capped at 300, so reaching half an hour of weight from cold takes several calls
+spread over real time, not one transaction. So if nothing keeps writing:
+
+- `setV4Reference` refuses to pin MS2 (the pin checks the checkpoint already serves the pool over the
+  window), and
+- once pinned, every MS2 vault's floor, and with it every convert, reverts until writing resumes.
+
+**Why that costs ETH, and why there's no version of this that's free:** every write is a mainnet
+transaction, and mainnet transactions cost gas at whatever the network's base fee is that block, with
+no ceiling of its own. Keeping anything freshly written on L1, forever, autonomously, costs recurring
+real money — that's true of this and of anything else that polls or writes to mainnet on a timer, not a
+property specific to this design. The lever that actually exists is not "make it free" but **how much
+it writes and when**, which is what the rest of this document is about.
+
+## Two ways to keep it warm
+
+**Always-on, rate-bounded** (`[triggers] crons` in `wrangler.toml`, on by default): a Cloudflare Worker
+ticks once a minute, forever, and records a pool once its newest record is `RECORD_AFTER_SECONDS` old —
+about every three to four minutes. `MAX_BASE_FEE_WEI` bounds the *rate* it will pay: a run due to record
+skips the call, rather than pay above the cap, while mainnet's base fee is over it, turning an
+open-ended bet on network congestion into a known monthly ceiling (records/month, about 12,300 at the
+default cadence, times the cap — roughly 1.2 ETH a month at a 2 gwei cap, 3.1 ETH at 5 gwei). It still
+runs every month, cap or no cap, whether or not MS2 sees a single convert that month.
+
+**On demand, in bounded bursts** (`POST /warm/start`, a Durable Object, `src/warmer.ts`): nothing runs,
+and nothing costs anything, until something asks. A call to `/warm/start` (optionally `{"minutes": N}`)
+arms the same ticking for `N` minutes (120 by default, 1440 at most per call — call it again to extend
+rather than ask for longer at once) and then it stops on its own; `/warm/stop` ends it early, `/warm/status`
+reads whether it's running and what it last did. This bounds the *total runtime* instead of the rate:
+one burst, warmed well before MS2 sees any real use, costs a few hundred transactions once — cents to a
+few dollars at ordinary gas prices — and nothing between bursts. The honest cost of this mode is not
+money: it's that MS2 converts only work during, and shortly after, a burst someone remembered to start.
+Left unused, the pool goes cold and the next convert attempt has to wait out a fresh burst reaching
+coverage (tens of minutes) before it can succeed.
+
+Both can run at once, or either alone: `record()` is a no-op inside its own one-minute spacing, so a
+cron tick and a burst tick never conflict. **Which to run, and whether to run the cron at all, is a
+tradeoff between a small standing monthly cost and converts that are available at any moment, versus no
+standing cost and converts that need a known lead time.** It is not a number to re-tune; it is which of
+those two MS2 actually needs, which depends on how often anyone expects to convert against it — a
+question about MS2's real usage, not about this code.
 
 ```
 scheduled (every minute)   record each pool whose newest record is RECORD_AFTER_SECONDS old, unless
                            mainnet's base fee is over MAX_BASE_FEE_WEI
-GET /health                200 while every pool's newest record is at most 300s old and the keeper's
+POST /warm/start           {"minutes": N}: tick every ~60s for N minutes (120 default, 1440 max), then
+                           stop on its own; extends rather than restarts if already running
+POST /warm/stop            stop early
+GET  /warm/status          {active, activeUntil, lastRun}
+GET  /health               200 while every pool's newest record is at most 300s old and the keeper's
                            balance is at or above MIN_BALANCE_WEI; 503 otherwise, with the reason.
                            Reports the live base fee next to MAX_BASE_FEE_WEI, so a stale pool during
                            a fee spike reads differently from a keeper that is simply broken
 ```
 
-## The three decisions
+## The cadence
 
-**Cadence: record once the newest record is 150 seconds old, checked every minute.** The 300-second
-weight cap is the bound that matters for the price: while every record stands at most 300 seconds, one
-sandwiched record is at most a twelfth of the hour's average. Checking every minute and recording at
-150 puts a record on chain every three to four minutes. The tests sweep every alignment of the cron
-against the block clock, with runs up to 15 seconds late and some records waiting a second block: the
-widest gap is 228 seconds, and 264 when a run in between is missed. Running the keeper against a
-deployed checkpoint on a mainnet fork kept the widest gap at 241 seconds through 150 records, and the
-hour read at full weight. The config refuses a cadence above 204 seconds, past which a run on time can
-land a record more than 300 seconds after the last.
+Record once the newest record is 150 seconds old, checked every minute (both modes share this logic).
+The 300-second weight cap is the bound that matters for the price: while every record stands at most
+300 seconds, one sandwiched record is at most a twelfth of the hour's average — the margin
+`PinLaunchReferences.s.sol` is written against. Checking every minute and recording at 150 puts a
+record on chain every three to four minutes. The tests sweep every alignment of the cron against the
+block clock, with runs up to 15 seconds late and some records waiting a second block: the widest gap is
+228 seconds, and 264 when a run in between is missed. Running the keeper against a deployed checkpoint
+on a mainnet fork kept the widest gap at 241 seconds through 150 records, and the hour read at full
+weight. The config refuses a cadence above 204 seconds, past which a run on time can land a record more
+than 300 seconds after the last.
 
-Missing the 300-second bound for a while does not stop the vaults: reads fail only below half the hour,
-so the keeper can be down for about half an hour before converts revert. `/health` alarms at 300
-seconds, well before that.
+Missing the 300-second bound for a while does not stop the vaults outright: reads fail only below half
+the hour, so either mode can be down for about half an hour before converts revert. `/health` alarms at
+300 seconds, well before that.
 
-**Who pays, with the spend capped: the operator, from a keeper account that holds gas money and
-nothing else.** `record` is permissionless, so the account needs no role and its key unlocks nothing
-but its own balance. Measured on the mainnet fork, a record costs 74,341 gas the first time, about
-60,500 while the checkpoint's ring of 144 records is filling (the first six hours), and 43,308 once it
-is full — about 21 million gas a day at a record every three minutes.
+## Who pays
 
-That gas cost tracks mainnet's base fee, which carries no ceiling of its own: left uncapped, a
-congested month can cost many times a quiet one, for a service that exists only to keep one price
-fresh — an open-ended bet on network conditions, not a budget. `MAX_BASE_FEE_WEI` bounds it instead: a
-run due to record skips the call, rather than pay above the cap, while mainnet's base fee is over it.
-The checkpoint already tolerates a gap by design — a read fails closed rather than report a bad price,
-and a convert reverting while the keeper waits out a spike is that design working, not a loss — so a
-cap trades a little availability during the rare spike for a known monthly ceiling: records/month
-(about 12,300 at the default cadence) times the cap. At a 2 gwei cap that ceiling is about 1.2 ETH a
-month; at 5 gwei about 3.1 ETH. `/health` reports the live base fee next to the cap, so a pool stale
-because of a fee spike reads as exactly that rather than as a broken keeper. `MIN_BALANCE_WEI` (0.1 ETH
-by default) turns `/health` red before the account runs dry regardless of the cap.
+The operator, from a keeper account that holds gas money and nothing else, in either mode. `record` is
+permissionless, so the account needs no role and its key unlocks nothing but its own balance. Measured
+on the mainnet fork, a record costs 74,341 gas the first time, about 60,500 while the checkpoint's ring
+of 144 records is filling (the first six hours), and 43,308 once it is full. `MIN_BALANCE_WEI` (0.1 ETH
+by default) turns `/health` red before the account runs dry.
 
-Left unset, `MAX_BASE_FEE_WEI` imposes no cap and spend tracks the base fee exactly as before this
-existed — the right cap is a budget call for whoever funds the account, not a number this template can
-pick for every mainnet condition, so it ships off.
+## Vault converts do not record
 
-**Vault converts do not record.** A record written inside a convert weighs nothing to that convert's
-own read (a record carries no weight in its own block), so it cannot help the convert it rides in.
-Converts are also far rarer than every five minutes, so they cannot carry coverage either. Adding the
-call would cost every convert of both vault families gas and bytecode for no liveness. Anyone else who
-wants to record may: a call inside the checkpoint's one-minute spacing is a no-op, never a revert, so a
-second keeper, or any contract, never conflicts with this one.
+A record written inside a convert weighs nothing to that convert's own read (a record carries no weight
+in its own block), so it cannot help the convert it rides in. Converts are also far rarer than every
+five minutes, so they cannot carry coverage either. Adding the call would cost every convert of both
+vault families gas and bytecode for no liveness. Anyone else who wants to record may: a call inside the
+checkpoint's one-minute spacing is a no-op, never a revert, so a second keeper, this service's own two
+modes, or any other contract, never conflict.
 
 ## Starting it before MS2 is pinned
 
 MS2's pin refuses until the checkpoint has an hour of records of the pool, and the Timelock executes the
-pin batch 24 hours after the Safe proposes it. So:
+pin batch 24 hours after the Safe proposes it. So, whichever mode is chosen for the long run:
 
 1. Deploy the core (it deploys `V4PriceCheckpoint`) and set `CHECKPOINT` to its address.
-2. Fund the keeper account and deploy this worker. Its first run records the pool.
-3. Watch `/health` go green, and stay green, for at least an hour.
-4. Only then let the Timelock execute `PinLaunchReferences`' batch. Proposing earlier is fine; the
+2. Fund the keeper account and deploy this worker.
+3. Get an hour of coverage: either let the cron run for an hour, or call `POST /warm/start` once (120
+   minutes comfortably covers it).
+4. Watch `/health` go green, and stay green, for at least an hour.
+5. Only then let the Timelock execute `PinLaunchReferences`' batch. Proposing earlier is fine; the
    24-hour delay covers the hour.
-5. Keep it running for as long as any token is priced through a kind-2 reference. Point an uptime check
-   at `/health`.
+6. Keep coverage going for as long as any token is priced through a kind-2 reference — the cron, a
+   renewed burst before each expected convert, or both. Point an uptime check at `/health` either way.
 
 ## Deploying
 
@@ -92,8 +130,10 @@ wrangler secret put KEEPER_PRIVATE_KEY
 wrangler deploy --var CHECKPOINT:<the deploy's V4PriceCheckpoint>
 ```
 
-The cadence and the pools are `[vars]` in `wrangler.toml`. Everything that names an account, a key or a
-host stays out of this repository.
+The cadence, the pools, and the base-fee cap are `[vars]` in `wrangler.toml`; the Durable Object
+binding for on-demand bursts is declared there too and needs no extra setup. Comment out `[triggers]
+crons` (or deploy with an empty crons list) to run on demand only. Everything that names an account, a
+key or a host stays out of this repository.
 
 A pending record from a run whose transaction has not landed is replaced by the next run at the same
 nonce with a doubled tip, rather than queued behind it. This is a different cap from
@@ -104,7 +144,8 @@ transaction at all.
 
 ## Tests
 
-`pnpm test` runs the decision, the per-pool isolation, the fee cap, the health report and the cadence
-sweep. `src/fork.test.ts` runs the real chain code — recording, and the fee cap against a real base fee
-— against a checkpoint deployed on a mainnet fork; its header says how, and it is skipped unless
-`KEEPER_FORK_RPC` and `KEEPER_FORK_CHECKPOINT` are set.
+`pnpm test` runs the decision, the per-pool isolation, the fee cap, the health report, the cadence
+sweep, and the Durable Object's start/stop/extend/alarm behavior against a fake storage. `src/fork.test.ts`
+runs the real chain code — recording, and the fee cap against a real base fee — against a checkpoint
+deployed on a mainnet fork; its header says how, and it is skipped unless `KEEPER_FORK_RPC` and
+`KEEPER_FORK_CHECKPOINT` are set.

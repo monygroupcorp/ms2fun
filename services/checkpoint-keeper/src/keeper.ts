@@ -67,7 +67,16 @@ export function decide(newest: { timestamp: number; count: number }, now: number
   return age >= recordAfter ? { record: true, age } : { record: false, age }
 }
 
-export function parseConfig(env: Record<string, string | undefined>): KeeperConfig {
+/** The four vars `parseConfig` reads. A named shape, not an index signature, so a caller's wider env
+ *  (one that also carries a binding, say) can be passed straight through without being spread first. */
+export interface KeeperConfigEnv {
+  POOL_IDS?: string
+  RECORD_AFTER_SECONDS?: string
+  MIN_BALANCE_WEI?: string
+  MAX_BASE_FEE_WEI?: string
+}
+
+export function parseConfig(env: KeeperConfigEnv): KeeperConfig {
   const pools = (env.POOL_IDS ?? '')
     .split(',')
     .map((s) => s.trim())
