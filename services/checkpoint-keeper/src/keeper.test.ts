@@ -27,6 +27,7 @@ class SimChain implements Chain {
   sent = 0
   failing = new Set<Hex>()
   balanceWei = 10n ** 18n
+  baseFeeWei = 0n
 
   /** Blocks a record waits before it lands: one, or two on a crowded block. */
   inclusion = () => 1
@@ -38,6 +39,9 @@ class SimChain implements Chain {
   }
   async now() {
     return this.block(this.wall)
+  }
+  async baseFee() {
+    return this.baseFeeWei
   }
   async latest(pool: Hex) {
     const list = this.records.get(pool) ?? []
@@ -88,6 +92,13 @@ describe('parseConfig', () => {
     expect(c.pools).toEqual([MS2_POOL, OTHER_POOL])
     expect(c.recordAfter).toBe(150)
     expect(c.minBalanceWei).toBe(0n)
+    expect(c.maxBaseFeeWei).toBeUndefined()
+  })
+
+  it('reads a base fee cap when set, and refuses a non-positive one', () => {
+    expect(parseConfig({ POOL_IDS: MS2_POOL, MAX_BASE_FEE_WEI: '5000000000' }).maxBaseFeeWei).toBe(5_000_000_000n)
+    expect(() => parseConfig({ POOL_IDS: MS2_POOL, MAX_BASE_FEE_WEI: '0' })).toThrow(/positive/)
+    expect(() => parseConfig({ POOL_IDS: MS2_POOL, MAX_BASE_FEE_WEI: '-1' })).toThrow(/positive/)
   })
 
   it('refuses no pool, a malformed pool, and a cadence that can let a record pass 300s', () => {
@@ -116,6 +127,27 @@ describe('tick', () => {
     const outcomes = await tick(cfg({ pools: [MS2_POOL, OTHER_POOL] }), chain)
     expect(outcomes[0]).toMatchObject({ pool: MS2_POOL, outcome: 'failed', error: expect.stringMatching(/PoolNot/) })
     expect(outcomes[1]).toMatchObject({ pool: OTHER_POOL, outcome: 'recorded' })
+  })
+
+  it('skips a record due, rather than pay above the cap, and tries again once the fee drops', async () => {
+    const chain = new SimChain()
+    chain.wall = 10_000
+    chain.baseFeeWei = 10n
+    const outcomes = await tick(cfg({ maxBaseFeeWei: 5n }), chain)
+    expect(outcomes[0]).toMatchObject({ outcome: 'feeCapped', baseFeeWei: '10', capWei: '5' })
+    expect(chain.sent).toBe(0)
+
+    chain.baseFeeWei = 5n
+    expect((await tick(cfg({ maxBaseFeeWei: 5n }), chain))[0]).toMatchObject({ outcome: 'recorded' })
+  })
+
+  it('never checks the fee, or skips, for a pool that is not yet due', async () => {
+    const chain = new SimChain()
+    chain.wall = 10_000
+    await tick(cfg(), chain)
+    chain.wall += 60
+    chain.baseFeeWei = 10n ** 18n
+    expect((await tick(cfg({ maxBaseFeeWei: 1n }), chain))[0]).toMatchObject({ outcome: 'waiting' })
   })
 })
 
@@ -173,9 +205,16 @@ describe('health', () => {
     chain.wall = 10_000
     await tick(cfg(), chain)
     chain.wall += 300
-    const report = await health(cfg({ minBalanceWei: 10n ** 16n }), chain)
+    chain.baseFeeWei = 7n
+    const report = await health(cfg({ minBalanceWei: 10n ** 16n, maxBaseFeeWei: 20n }), chain)
     expect(report.ok).toBe(true)
     expect(report.pools[0]).toMatchObject({ count: 1, covered: true })
+    expect(report).toMatchObject({ baseFeeWei: '7', maxBaseFeeWei: '20' })
+  })
+
+  it('reports no cap as null', async () => {
+    const chain = new SimChain()
+    expect((await health(cfg(), chain)).maxBaseFeeWei).toBeNull()
   })
 
   it('fails when a pool is past 300s, has no record, or the keeper is low', async () => {

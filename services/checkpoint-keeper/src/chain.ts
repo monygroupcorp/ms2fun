@@ -35,6 +35,9 @@ export function viemChain(env: ChainEnv): Chain {
     async now() {
       return Number((await pub.getBlock({ blockTag: 'latest' })).timestamp)
     },
+    async baseFee() {
+      return (await pub.getBlock({ blockTag: 'latest' })).baseFeePerGas ?? 0n
+    },
     async latest(pool) {
       const [newest, count] = await pub.readContract({
         address: checkpoint,

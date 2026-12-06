@@ -31,3 +31,12 @@ POOL_IDS = "0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33"
 RECORD_AFTER_SECONDS = "150"
 # /health answers 503 below this: 0.1 ETH, about five days of records at a 1 gwei base fee.
 MIN_BALANCE_WEI = "100000000000000000"
+# A run due to record skips the call, rather than pay above this, while mainnet's base fee is over it.
+# Empty means no cap: cost then tracks mainnet's base fee with no ceiling of its own, which is the
+# default here because the right cap is a budget decision README.md leaves to the deployer, not a
+# number this template can pick for every mainnet condition. Set it (wei per gas) to turn an open-ended
+# bet on congestion into a known monthly ceiling: records/month (about 12,300 at the default cadence)
+# times the cap, in ETH, is read from /health alongside the live base fee. A capped keeper misses the
+# rare fee spike that lasts past the checkpoint's own half-hour slack, during which converts revert; see
+# README.md "Bounding the cost".
+MAX_BASE_FEE_WEI = ""

@@ -10,7 +10,8 @@
  *
  * It runs the keeper once per simulated minute until the checkpoint's ring has wrapped, then reads the
  * hour the MS2 reference averages over. The gas it prints is what one record costs once the ring is full,
- * which is the keeper's running cost.
+ * which is the keeper's running cost. A second test checks the fee cap against this same chain: a real
+ * base fee read back, a cap below it skipping the call, and a cap above it recording.
  */
 import { createPublicClient, http, parseAbi, type Address } from 'viem'
 import { describe, expect, it } from 'vitest'
@@ -81,4 +82,19 @@ describe.skipIf(!RPC || !CHECKPOINT)('keeper on a mainnet fork', () => {
       }),
     )
   }, 600_000)
+
+  it('reads a real base fee, skips a due record below it, and records above it', async () => {
+    const chain = viemChain({ RPC_URL: RPC, KEEPER_PRIVATE_KEY: KEEPER_KEY, CHECKPOINT, CHAIN_ID: '1' })
+    const real = await chain.baseFee()
+    expect(real).toBeGreaterThan(0n)
+
+    const [low] = await tick({ pools: [MS2_POOL], recordAfter: 0, minBalanceWei: 0n, maxBaseFeeWei: 1n }, chain)
+    expect(low).toMatchObject({ outcome: 'feeCapped', capWei: '1' })
+
+    const [high] = await tick(
+      { pools: [MS2_POOL], recordAfter: 0, minBalanceWei: 0n, maxBaseFeeWei: real * 10n },
+      chain,
+    )
+    expect(high.outcome).toBe('recorded')
+  }, 60_000)
 })

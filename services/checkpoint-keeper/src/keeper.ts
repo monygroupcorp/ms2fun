@@ -16,6 +16,13 @@
  *
  * `record` is permissionless and a call inside the checkpoint's one-minute spacing is a no-op, so two
  * keepers, or a keeper and anyone else, never conflict; the worst case is a wasted call.
+ *
+ * A record's gas cost tracks mainnet's base fee with no ceiling of its own, so an unbounded keeper's
+ * monthly spend is a bet on how congested mainnet stays. `maxBaseFeeWei`, when set, bounds it instead:
+ * a run due to record skips the call, rather than pay above the cap, whenever the chain's base fee is
+ * over it. The checkpoint's own coverage floor already tolerates a gap — a read fails closed rather
+ * than reporting a bad price — so a capped keeper trades a little availability during a fee spike for a
+ * known monthly ceiling, never the other way around.
  */
 
 export const MIN_RECORD_SPACING = 60
@@ -34,12 +41,16 @@ export interface KeeperConfig {
   recordAfter: number
   /** Below this the keeper account is reported low; it still records while it can pay. */
   minBalanceWei: bigint
+  /** A run due to record skips instead when the chain's base fee is over this. `undefined`: no cap. */
+  maxBaseFeeWei?: bigint
 }
 
 /** What the keeper needs from the chain. `viemChain` in `chain.ts` is the real one. */
 export interface Chain {
   /** The latest block's timestamp. */
   now(): Promise<number>
+  /** The latest block's base fee per gas, in wei. */
+  baseFee(): Promise<bigint>
   /** The pool's newest record's timestamp, and how many records the checkpoint holds for it. */
   latest(pool: Hex): Promise<{ timestamp: number; count: number }>
   /** Sends `record(pool)` and returns the transaction hash once it is accepted by the node. */
@@ -74,12 +85,20 @@ export function parseConfig(env: Record<string, string | undefined>): KeeperConf
   }
 
   const minBalanceWei = env.MIN_BALANCE_WEI ? BigInt(env.MIN_BALANCE_WEI) : 0n
-  return { pools: pools.map((p) => p.toLowerCase() as Hex), recordAfter, minBalanceWei }
+
+  let maxBaseFeeWei: bigint | undefined
+  if (env.MAX_BASE_FEE_WEI) {
+    maxBaseFeeWei = BigInt(env.MAX_BASE_FEE_WEI)
+    if (maxBaseFeeWei <= 0n) throw new Error('MAX_BASE_FEE_WEI must be a positive integer, or unset for no cap')
+  }
+
+  return { pools: pools.map((p) => p.toLowerCase() as Hex), recordAfter, minBalanceWei, maxBaseFeeWei }
 }
 
 export type PoolOutcome =
   | { pool: Hex; outcome: 'recorded'; age: number | null; tx: Hex }
   | { pool: Hex; outcome: 'waiting'; age: number }
+  | { pool: Hex; outcome: 'feeCapped'; age: number | null; baseFeeWei: string; capWei: string }
   | { pool: Hex; outcome: 'failed'; error: string }
 
 /** One run: every pool is decided and recorded on its own, so one pool's failure leaves the rest kept. */
@@ -92,6 +111,19 @@ export async function tick(cfg: KeeperConfig, chain: Chain): Promise<PoolOutcome
       if (!decision.record) {
         outcomes.push({ pool, outcome: 'waiting', age: decision.age })
         continue
+      }
+      if (cfg.maxBaseFeeWei !== undefined) {
+        const baseFee = await chain.baseFee()
+        if (baseFee > cfg.maxBaseFeeWei) {
+          outcomes.push({
+            pool,
+            outcome: 'feeCapped',
+            age: decision.age,
+            baseFeeWei: baseFee.toString(),
+            capWei: cfg.maxBaseFeeWei.toString(),
+          })
+          continue
+        }
       }
       outcomes.push({ pool, outcome: 'recorded', age: decision.age, tx: await chain.record(pool) })
     } catch (err) {
@@ -106,15 +138,20 @@ export interface Health {
   now: number
   balanceWei: string
   balanceLow: boolean
+  baseFeeWei: string
+  maxBaseFeeWei: string | null
   pools: { pool: Hex; count: number; age: number | null; covered: boolean }[]
 }
 
 /**
  * Whether every pool's newest record is within `MAX_RECORD_WEIGHT` of now, and the keeper can pay.
- * A pool past it is losing weight from the average; an uptime check on this is the alarm.
+ * A pool past it is losing weight from the average; an uptime check on this is the alarm. `ok` does not
+ * read the base fee against its cap directly — a pool stays covered through a short fee spike, and a
+ * sustained one already shows up as `!covered` — but both are reported so a red check can be told apart
+ * from a keeper that is simply waiting out an expensive chain.
  */
 export async function health(cfg: KeeperConfig, chain: Chain): Promise<Health> {
-  const [now, balance] = await Promise.all([chain.now(), chain.balance()])
+  const [now, balance, baseFee] = await Promise.all([chain.now(), chain.balance(), chain.baseFee()])
   const pools = await Promise.all(
     cfg.pools.map(async (pool) => {
       const newest = await chain.latest(pool)
@@ -128,6 +165,8 @@ export async function health(cfg: KeeperConfig, chain: Chain): Promise<Health> {
     now,
     balanceWei: balance.toString(),
     balanceLow,
+    baseFeeWei: baseFee.toString(),
+    maxBaseFeeWei: cfg.maxBaseFeeWei?.toString() ?? null,
     pools,
   }
 }

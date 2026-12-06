@@ -17,9 +17,12 @@ This service is that something: a Cloudflare Worker whose cron trigger runs once
 each pool whose newest record is `RECORD_AFTER_SECONDS` old.
 
 ```
-scheduled (every minute)   record each pool whose newest record is RECORD_AFTER_SECONDS old
+scheduled (every minute)   record each pool whose newest record is RECORD_AFTER_SECONDS old, unless
+                           mainnet's base fee is over MAX_BASE_FEE_WEI
 GET /health                200 while every pool's newest record is at most 300s old and the keeper's
-                           balance is at or above MIN_BALANCE_WEI; 503 otherwise, with the reason
+                           balance is at or above MIN_BALANCE_WEI; 503 otherwise, with the reason.
+                           Reports the live base fee next to MAX_BASE_FEE_WEI, so a stale pool during
+                           a fee spike reads differently from a keeper that is simply broken
 ```
 
 ## The three decisions
@@ -38,12 +41,27 @@ Missing the 300-second bound for a while does not stop the vaults: reads fail on
 so the keeper can be down for about half an hour before converts revert. `/health` alarms at 300
 seconds, well before that.
 
-**Who pays: the operator, from a keeper account that holds gas money and nothing else.** `record` is
-permissionless, so the account needs no role and its key unlocks nothing but its own balance. Measured
-on the mainnet fork, a record costs 74,341 gas the first time, about 60,500 while the checkpoint's ring of
-144 records is filling (the first six hours), and 43,308 once it is full. At a record every three
-minutes that is about 21 million gas a day: 0.021 ETH a day, or about 0.62 ETH a month, per gwei of base
-fee. `MIN_BALANCE_WEI` (0.1 ETH by default) turns `/health` red before the account runs dry.
+**Who pays, with the spend capped: the operator, from a keeper account that holds gas money and
+nothing else.** `record` is permissionless, so the account needs no role and its key unlocks nothing
+but its own balance. Measured on the mainnet fork, a record costs 74,341 gas the first time, about
+60,500 while the checkpoint's ring of 144 records is filling (the first six hours), and 43,308 once it
+is full — about 21 million gas a day at a record every three minutes.
+
+That gas cost tracks mainnet's base fee, which carries no ceiling of its own: left uncapped, a
+congested month can cost many times a quiet one, for a service that exists only to keep one price
+fresh — an open-ended bet on network conditions, not a budget. `MAX_BASE_FEE_WEI` bounds it instead: a
+run due to record skips the call, rather than pay above the cap, while mainnet's base fee is over it.
+The checkpoint already tolerates a gap by design — a read fails closed rather than report a bad price,
+and a convert reverting while the keeper waits out a spike is that design working, not a loss — so a
+cap trades a little availability during the rare spike for a known monthly ceiling: records/month
+(about 12,300 at the default cadence) times the cap. At a 2 gwei cap that ceiling is about 1.2 ETH a
+month; at 5 gwei about 3.1 ETH. `/health` reports the live base fee next to the cap, so a pool stale
+because of a fee spike reads as exactly that rather than as a broken keeper. `MIN_BALANCE_WEI` (0.1 ETH
+by default) turns `/health` red before the account runs dry regardless of the cap.
+
+Left unset, `MAX_BASE_FEE_WEI` imposes no cap and spend tracks the base fee exactly as before this
+existed — the right cap is a budget call for whoever funds the account, not a number this template can
+pick for every mainnet condition, so it ships off.
 
 **Vault converts do not record.** A record written inside a convert weighs nothing to that convert's
 own read (a record carries no weight in its own block), so it cannot help the convert it rides in.
@@ -78,11 +96,15 @@ The cadence and the pools are `[vars]` in `wrangler.toml`. Everything that names
 host stays out of this repository.
 
 A pending record from a run whose transaction has not landed is replaced by the next run at the same
-nonce with a doubled tip, rather than queued behind it. The fee cap is twice the base fee plus the tip;
-what is paid is the base fee plus the tip, so the headroom costs nothing.
+nonce with a doubled tip, rather than queued behind it. This is a different cap from
+`MAX_BASE_FEE_WEI`: each transaction's own `maxFeePerGas` (twice the base fee plus the tip) is headroom
+against a few blocks of rising fees before it lands, and costs nothing because what is actually paid is
+the base fee plus the tip; `MAX_BASE_FEE_WEI` is the budget decision above whether to send the
+transaction at all.
 
 ## Tests
 
-`pnpm test` runs the decision, the per-pool isolation, the health report and the cadence sweep.
-`src/fork.test.ts` runs the real chain code against a checkpoint deployed on a mainnet fork; its header
-says how, and it is skipped unless `KEEPER_FORK_RPC` and `KEEPER_FORK_CHECKPOINT` are set.
+`pnpm test` runs the decision, the per-pool isolation, the fee cap, the health report and the cadence
+sweep. `src/fork.test.ts` runs the real chain code — recording, and the fee cap against a real base fee
+— against a checkpoint deployed on a mainnet fork; its header says how, and it is skipped unless
+`KEEPER_FORK_RPC` and `KEEPER_FORK_CHECKPOINT` are set.
