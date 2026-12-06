@@ -18,11 +18,23 @@
  * first success) rather than carrying `../src/lib/rpc.ts`'s/`uri.ts`'s health bookkeeping, sized
  * for a long-lived browser tab, across that boundary. See `../src/lib/share/dropRpc.ts` and
  * `../src/lib/share/dropMetadata.ts`'s doc comments for the rest of that reasoning.
+ *
+ * TWO guards bound how much of that cost a real visitor ever pays, both added once a review held
+ * on the first cut for leaving them out:
+ *
+ *  1. `isCrawlerUserAgent` gates the whole slow path on the request's `User-Agent` — see that
+ *     file's doc comment. A human with a browser never reaches `clientFor`/`fetchDropMetadata` at
+ *     all; they fall through to `context.next()` before any chain or gateway call.
+ *  2. `RPC_TIMEOUT_MS` (below) and `fetchDropMetadata`'s own `GATEWAY_FETCH_TIMEOUT_MS` bound every
+ *     individual chain/gateway attempt to a few seconds instead of viem's/an unbounded `fetch`'s
+ *     default, so even a spoofed or future non-browser caller that reaches this path fails fast
+ *     through to the safe, site-wide card rather than hanging for tens of seconds.
  */
 import { createPublicClient, fallback, http, type Chain, type PublicClient } from 'viem'
 import { mainnet, sepolia } from 'viem/chains'
 import { truncateAddress } from '../src/lib/format'
 import { substituteCardTags } from '../src/lib/share/card'
+import { isCrawlerUserAgent } from '../src/lib/share/crawlerUserAgent'
 import {
   getProjectCardsBatchAbi,
   readEditionAbi,
@@ -55,17 +67,26 @@ const VIEM_CHAINS: Record<number, Chain> = { 1: mainnet, 11155111: sepolia }
  */
 const CACHE_CONTROL = 'public, max-age=300, s-maxage=3600'
 
+/** Per-URL deadline for a single on-chain read, well under viem's ~10s `http` default — this
+ * path tries up to 4 public RPC URLs in sequence (`fallback`), so a hung one must not be allowed
+ * to add tens of seconds to a request a real visitor could still reach (see the file doc above). */
+const RPC_TIMEOUT_MS = 5_000
+
 function clientFor(chainId: number): PublicClient | null {
   const chain = VIEM_CHAINS[chainId]
   const urls = PUBLIC_RPC_URLS[chainId]
   if (chain === undefined || urls === undefined || urls.length === 0) return null
   return createPublicClient({
     chain,
-    transport: fallback(urls.map((url) => http(url, { batch: true }))),
+    transport: fallback(urls.map((url) => http(url, { batch: true, timeout: RPC_TIMEOUT_MS }))),
   })
 }
 
 export const onRequest: PagesFunction<Env> = async (context) => {
+  // A real browser never needs to reach the chain/IPFS path below at all — see the file doc's
+  // guard (1). Checked before the URL is even parsed into a route.
+  if (!isCrawlerUserAgent(context.request.headers.get('user-agent'))) return context.next()
+
   const url = new URL(context.request.url)
   const route = parseDropRoute(url.pathname)
   if (!route) return context.next()

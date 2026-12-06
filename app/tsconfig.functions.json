@@ -27,6 +27,7 @@
   "include": [
     "functions/**/*.ts",
     "src/lib/share/card.ts",
+    "src/lib/share/crawlerUserAgent.ts",
     "src/lib/share/dropAbi.ts",
     "src/lib/share/dropCard.ts",
     "src/lib/share/dropChainConfig.ts",

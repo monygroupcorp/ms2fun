@@ -15,10 +15,38 @@
  * between requests, so the policy here is simpler than `uri.ts`'s on purpose: every `ipfs://`
  * gateway in roster order, first response that is not a gateway error page wins, no ranking or
  * cooldown bookkeeping to carry.
+ *
+ * Every attempt carries its own short timeout (`GATEWAY_FETCH_TIMEOUT_MS`), via `AbortController`
+ * rather than relying on a caller-supplied `fetch` having one of its own: a request's own CPU/wall
+ * budget is the expensive resource here (`functions/[[path]].ts` runs this once per cache-miss
+ * pageview), and a single slow or hung gateway must not be able to consume a large slice of it —
+ * roster order already means "try the next one on failure", and a hang is a failure.
  */
 import { gatewayUrl, IPFS_GATEWAYS, type IpfsGateway } from '../metadata/gateways'
 import { parseCollection, type CollectionMetadata } from '../metadata/schemas'
 import { isDocumentResponse, MAX_RESPONSE_BYTES, readCappedText } from '../metadata/untrusted'
+
+/** How long one gateway candidate gets to answer before this moves on to the next. Short on
+ * purpose: this is not the only candidate, and a gateway roster is useless if a single hung one
+ * can eat the whole request. */
+export const GATEWAY_FETCH_TIMEOUT_MS = 5_000
+
+/** `fetchImpl(url)` with a hard deadline: abort and let the caller's `catch` move on to the next
+ * candidate rather than wait out whatever the gateway (or a caller-supplied `fetch` with no
+ * timeout of its own) feels like taking. */
+async function fetchWithTimeout(
+  fetchImpl: typeof fetch,
+  url: string,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetchImpl(url, { signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** `ipfs://<cid>/<path>` and `ipfs://ipfs/<cid>/<path>` both mean `<cid>/<path>` — mirrors the
  * private helper of the same name in `uri.ts`; not imported, for the reason in the file doc above. */
@@ -62,16 +90,18 @@ export function resolveMetadataImageUrl(uri: string | undefined): string | null 
 export async function fetchDropMetadata(
   uri: string | undefined,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = GATEWAY_FETCH_TIMEOUT_MS,
 ): Promise<CollectionMetadata | null> {
   if (!uri) return null
   for (const url of metadataUrlCandidates(uri)) {
     try {
-      const res = await fetchImpl(url)
+      const res = await fetchWithTimeout(fetchImpl, url, timeoutMs)
       if (!res.ok || isDocumentResponse(res)) continue
       const text = await readCappedText(res, MAX_RESPONSE_BYTES)
       return parseCollection(JSON.parse(text))
     } catch {
-      // This candidate failed outright (network error, size cap, bad JSON) — try the next one.
+      // This candidate failed outright (network error, size cap, bad JSON, or the timeout above
+      // firing) — try the next one.
     }
   }
   return null

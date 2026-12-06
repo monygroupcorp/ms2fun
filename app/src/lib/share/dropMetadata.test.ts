@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchDropMetadata, metadataUrlCandidates, resolveMetadataImageUrl } from './dropMetadata'
 
 function jsonResponse(body: unknown): Response {
@@ -87,5 +87,56 @@ describe('fetchDropMetadata', () => {
     expect(await fetchDropMetadata(undefined, fetchImpl)).toBeNull()
     expect(await fetchDropMetadata('garbage', fetchImpl)).toBeNull()
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  describe('timeout', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('aborts a candidate that never answers at the configured bound, not viem/fetch defaults', async () => {
+      vi.useFakeTimers()
+      // Mimics real `fetch`'s own contract: it never settles on its own, but rejects once its
+      // AbortSignal fires — exactly what `fetchWithTimeout`'s AbortController is relied on to do.
+      const fetchImpl: typeof fetch = vi.fn(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('aborted', 'AbortError'))
+            })
+          }),
+      )
+
+      const pending = fetchDropMetadata('https://example.test/meta.json', fetchImpl, 1_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+      const result = await pending
+
+      expect(result).toBeNull()
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+    })
+
+    it('abandons every gateway candidate at the same short bound, not one default per URL', async () => {
+      vi.useFakeTimers()
+      // Same hang-until-aborted shape as above, across however many ipfs:// candidates the
+      // gateway roster expands to — proves the whole multi-candidate loop finishes at
+      // roster-size * 1s, not viem/fetch's unbounded (or ~10s-per-URL) default.
+      const fetchImpl: typeof fetch = vi.fn(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('aborted', 'AbortError'))
+            })
+          }),
+      )
+      const candidateCount = metadataUrlCandidates('ipfs://QmTest').length
+      expect(candidateCount).toBeGreaterThan(1)
+
+      const pending = fetchDropMetadata('ipfs://QmTest', fetchImpl, 1_000)
+      await vi.advanceTimersByTimeAsync(1_000 * candidateCount)
+      const result = await pending
+
+      expect(result).toBeNull()
+      expect(fetchImpl).toHaveBeenCalledTimes(candidateCount)
+    })
   })
 })
