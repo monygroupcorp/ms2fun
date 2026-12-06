@@ -383,11 +383,22 @@ the pool off the market for most of 30 minutes and paying arbitrage the whole ti
 on the MOG converts that land in that window. Pin a deeper MOG pool (§7, pinning one later) if one
 appears.
 
-**MS2 and ZAMM launch unpinned.** MS2's only V3 pool against WETH (1%,
-`0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`) holds no liquidity and sits at the minimum tick. The
-registry's probe would accept it, because it is canonical and answers `observe`, but its TWAP prices
-MS2 at nothing, and every floor read from it would be wrong. **Do not pin it as it stands.** ZAMM has
-no V3 pool against WETH at any fee tier. Until each is pinned, their Uni and ZAMM vaults:
+**MS2 and ZAMM launch unpinned**, because the registry reads only V3 today and neither token's market
+is a V3 pool. That is a limit of the code, not of the markets:
+
+- **ZAMM** trades on the original ZAMM deployment's 1% pool, keyed through the Coins ledger (~3.2 ETH
+  at block 26,572,060). A ZAMM pool keeps V2-style price accumulators (`price0CumulativeLast`,
+  `price1CumulativeLast`), which give a TWAP as manipulation-resistant as V3's once a checkpoint at
+  least a window old is recorded. That takes a ZAMM reference kind in the registry and the validator,
+  plus a checkpoint contract. Until then ZAMM is unpinned.
+- **MS2** trades against ETH in one V4 pool, the hookless 1% / 200 pool. V4 core keeps no price
+  history: a hookless pool carries no oracle, so the only price it can give is the current one, which
+  can be moved inside the transaction the floor is guarding. A sound MS2 reference needs a pool that
+  keeps history, such as a V4 pool behind an oracle hook, a ZAMM pool, or a V3 pool. MS2's only V3
+  pool (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`) holds no liquidity and sits at the minimum
+  tick. The probe would accept it, but it prices MS2 at nothing. **Do not pin it as it stands.**
+
+Until each is pinned, their Uni and ZAMM vaults:
 
 - **can** be chosen by a creator and receive their alignment share: every contribution, a
   graduation's share included, is held as pending ETH, and nothing is lost;
