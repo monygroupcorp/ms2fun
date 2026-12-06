@@ -184,6 +184,13 @@ describe('clockSkewNote', () => {
     expect(note).toContain('2 hours ahead of your clock')
   })
 
+  test('a gap a second short of a whole hour reads as the hour, never as "60 minutes"', () => {
+    const ahead = clockSkewNote({ chainNow: WALL + 2 * 3600 - 1, wallNow: WALL, timeZone: TZ })
+    expect(ahead).toContain('2 hours ahead of your clock')
+    const days = clockSkewNote({ chainNow: WALL + 86_400 - 1, wallNow: WALL, timeZone: TZ })
+    expect(days).toContain('1 day ahead of your clock')
+  })
+
   test('and when it runs behind', () => {
     expect(clockSkewNote({ chainNow: WALL - 600, wallNow: WALL, timeZone: TZ })).toContain(
       '10 minutes behind',
