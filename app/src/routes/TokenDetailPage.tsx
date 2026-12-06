@@ -28,6 +28,7 @@ import { forkChainId } from '../lib/addresses'
 import { ART_BOX, fetchJson, jsonOrNull } from '../lib/metadata'
 import { IpfsImage } from '../components/ui/IpfsImage'
 import { formatPrice, formatPriceTitle, truncateAddress } from '../lib/format'
+import { canonicalShareUrl } from '../lib/share/shareUrl'
 import { StateBlock } from '../components/ui/StateBlock'
 import { MintBar } from '../components/ui/MintBar'
 import { ShareLink } from '../components/ui/ShareLink'
@@ -256,6 +257,8 @@ function AlignmentLine({ vaultName }: { vaultName?: string | undefined }) {
 }
 
 function Erc404Token({ instance, id, collectionName, creator, vaultName }: TokenProps) {
+  const chainId = useCollectionChainId()
+  const slug = useCollectionSlug()
   const client = usePublicClient({ chainId: forkChainId })
   const { address: connected } = useAccount()
   const { data: mirror } = useReadErc404BondingInstanceMirrorErc721({
@@ -302,7 +305,7 @@ function Erc404Token({ instance, id, collectionName, creator, vaultName }: Token
         <h1 className={styles.title}>
           {collectionName} <span className={styles.tokenId}>#{id.toString()}</span>
         </h1>
-        <ShareLink />
+        <ShareLink url={canonicalShareUrl(collectionRoutePath(chainId, slug, `/token/${id}`))} />
 
         <dl className={styles.label}>
           <div className={styles.labelRow}>
@@ -416,7 +419,7 @@ function Erc721Token({ instance, id, collectionName, creator, vaultName }: Token
         <h1 className={styles.title}>
           {data.name || collectionName} <span className={styles.tokenId}>#{id.toString()}</span>
         </h1>
-        <ShareLink />
+        <ShareLink url={canonicalShareUrl(collectionRoutePath(chainId, slug, `/token/${id}`))} />
 
         <dl className={styles.label}>
           <div className={styles.labelRow}>
