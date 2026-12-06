@@ -22,7 +22,7 @@ import { IV4PriceCheckpoint } from "../src/interfaces/IV4PriceCheckpoint.sol";
 ///      MS2's pin only succeeds once the checkpoint has an hour of records of the pool, and a vault's MS2
 ///      floor only reads while it keeps getting them: something must call `record` on the pool at least
 ///      every five minutes from before the batch executes, for as long as MS2 is priced this way. Anyone
-///      can; `recordMs2Pool()` is one call of it.
+///      can; `services/checkpoint-keeper` does it every few minutes, and `recordMs2Pool()` is one call of it.
 ///
 ///      Steps, each its own `--sig`:
 ///
