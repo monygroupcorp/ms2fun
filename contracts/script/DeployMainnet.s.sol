@@ -56,8 +56,8 @@ contract DeployMainnet is DeployCore {
     //   MOG      1%     ~1.2 WETH, within 0.8% of the WETH/MOG V2 pair (~1,164 WETH); the deepest V3 tier
     // MS2 and ZAMM are left unpinned, and their vaults cannot convert until one is: the registry reads
     // V3 alone (kind 0), and neither trades there. ZAMM's market is a ZAMM pool, whose price
-    // accumulators could serve a ZAMM reference kind; MS2's is a hookless V4 pool, which keeps no price
-    // history at all. MS2's only V3 pool (1%, 0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402) is empty and
+    // accumulators could serve a ZAMM reference kind; MS2's is the hookless V4 CULT/MS2 1% pool, which
+    // keeps no price history at all. MS2's only V3 pool (1%, 0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402) is empty and
     // sits at the minimum tick. See the runbook, section 7.
     address internal constant CULT_REFERENCE_POOL = 0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2;
     address internal constant SPX6900_REFERENCE_POOL = 0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3;

@@ -391,11 +391,13 @@ is a V3 pool. That is a limit of the code, not of the markets:
   `price1CumulativeLast`), which give a TWAP as manipulation-resistant as V3's once a checkpoint at
   least a window old is recorded. That takes a ZAMM reference kind in the registry and the validator,
   plus a checkpoint contract. Until then ZAMM is unpinned.
-- **MS2** trades against ETH in one V4 pool, the hookless 1% / 200 pool. V4 core keeps no price
-  history: a hookless pool carries no oracle, so the only price it can give is the current one, which
-  can be moved inside the transaction the floor is guarding. A sound MS2 reference needs a pool that
-  keeps history, such as a V4 pool behind an oracle hook, a ZAMM pool, or a V3 pool. MS2's only V3
-  pool (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`) holds no liquidity and sits at the minimum
+- **MS2**'s canonical market is the V4 CULT/MS2 1% / 200 pool, which has no hook (pool id
+  `0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33`); its ETH price is that pool's
+  price times CULT's. V4 core keeps no price history, so a hookless pool can give only its current
+  price, which the transaction the floor is guarding can move. A sound MS2 reference needs that history
+  kept for it, by a checkpoint contract that records the pool over time, and then composed with CULT's
+  V3 TWAP. That too takes a reference kind the registry does not have yet. MS2's only V3 pool against
+  WETH (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`) holds no liquidity and sits at the minimum
   tick. The probe would accept it, but it prices MS2 at nothing. **Do not pin it as it stands.**
 
 Until each is pinned, their Uni and ZAMM vaults:
