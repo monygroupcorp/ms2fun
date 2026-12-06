@@ -74,6 +74,22 @@ contract StubExecutor {
     }
 }
 
+/// @dev A Curve "pool" the caller names in the route: its `exchange` keeps the input and pays the
+///      output in through the router's own `deposit`, which credits it there.
+contract ReentrantCurvePool {
+    StubERC20 internal immutable out;
+
+    constructor(StubERC20 out_) {
+        out = out_;
+    }
+
+    function exchange(int128, int128, uint256 amount, uint256) external returns (uint256) {
+        out.approve(msg.sender, amount);
+        zRouter(payable(msg.sender)).deposit(address(out), 0, amount);
+        return amount;
+    }
+}
+
 /// @dev A zAMM that consumes exactly 1 wei of input and reports that as its amountIn, so an exact-out
 ///      leg paid 1 ETH leaves 1 ether - 1 wei sitting in the router.
 contract StubZAMM {
@@ -531,5 +547,38 @@ contract H02ZRouterRestingTest is Test {
         router.multicall{ value: 1 ether }(calls);
         assertEq(weth.balanceOf(attacker), 1 ether, "the caller swept their own wrapped ETH");
         assertEq(weth.balanceOf(address(router)), 5 ether, "and none of the resting WETH");
+    }
+
+    /// A route hop whose pool pays its output in through `deposit` had the arrival credited by
+    /// `deposit` and again by the chaining credit: one token in, two of credit out.
+    function test_Defended_CurveChainingDoesNotRecreditAReentrantDeposit() public {
+        StubERC20 tokenIn = new StubERC20();
+        StubERC20 out = new StubERC20();
+        ReentrantCurvePool pool = new ReentrantCurvePool(out);
+        out.mint(address(router), 5 ether); // resting
+        out.mint(address(pool), 1 ether);
+        tokenIn.mint(attacker, 1 ether);
+
+        address[11] memory route;
+        route[0] = address(tokenIn);
+        route[1] = address(pool);
+        route[2] = address(out);
+        uint256[4][5] memory swapParams;
+        swapParams[0] = [uint256(0), 1, 1, 10]; // exchange on a stable-ng pool
+        address[5] memory basePools;
+
+        bytes[] memory calls = new bytes[](2);
+        calls[0] = abi.encodeCall(
+            zRouter.swapCurve, (address(router), false, route, swapParams, basePools, 1 ether, 0, type(uint256).max - 1)
+        );
+        calls[1] = abi.encodeCall(zRouter.sweep, (address(out), 0, 2 ether, attacker));
+
+        vm.startPrank(attacker);
+        tokenIn.approve(address(router), 1 ether);
+        vm.expectRevert(zRouter.Unauthorized.selector);
+        router.multicall(calls);
+        vm.stopPrank();
+
+        assertEq(out.balanceOf(attacker), 0, "the attacker took none of the resting tokens");
     }
 }

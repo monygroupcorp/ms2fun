@@ -647,6 +647,11 @@ contract zRouter {
             }
         }
 
+        // The router's credit of the output before the route runs: a pool is whatever address the
+        // route names, and one that re-enters `deposit` credits its own payment, which the chaining
+        // credit below must not count again.
+        uint256 outputCredit = _transientBalance(_isETH(outputToken) ? address(0) : outputToken, 0);
+
         // ---- execute the route (forward pass) ----
         address curIn = inputToken;
         amount = amountIn; // start with dx
@@ -741,10 +746,10 @@ contract zRouter {
         // ---- deliver final output to `to` and refund surplus output (exactOut) ----
         if (!exactOut) {
             // deliver full amount for exact-in:
-            if (_isETH(outputToken)) {
+            if (to == address(this)) {
+                _creditArrival(_isETH(outputToken) ? address(0) : outputToken, amount, outputCredit); // chaining
+            } else if (_isETH(outputToken)) {
                 _safeTransferETH(to, amount);
-            } else if (to == address(this)) {
-                depositFor(outputToken, 0, amount, to); // chaining
             } else {
                 safeTransfer(outputToken, to, amount);
             }
@@ -753,13 +758,14 @@ contract zRouter {
             uint256 surplus = amount - swapAmount;
             if (_isETH(outputToken)) {
                 // pay receiver
-                _safeTransferETH(to, swapAmount);
+                if (to == address(this)) _creditArrival(address(0), swapAmount, outputCredit);
+                else _safeTransferETH(to, swapAmount);
                 // refund any extra output
                 if (surplus != 0) _safeTransferETH(msg.sender, surplus);
             } else {
                 if (to == address(this)) {
                     // chaining: only mark the requested target amount
-                    depositFor(outputToken, 0, swapAmount, to);
+                    _creditArrival(outputToken, swapAmount, outputCredit);
                 } else {
                     safeTransfer(outputToken, to, swapAmount);
                 }
