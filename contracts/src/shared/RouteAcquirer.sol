@@ -169,7 +169,8 @@ interface IVenueQuoter {
 ///      Route selection, in order:
 ///        1. `zQuoter.getQuotes` through a hand-decoded `staticcall`, the source word range-checked
 ///           before it becomes an `AMM`. A mapped best route executes; anything the reply cannot
-///           support (empty route, unmapped or unknown source, oversized fee) goes to step 2.
+///           support (empty route, unmapped or unknown source, oversized fee), or a route short of
+///           `minOut` for a token that has a known venue, goes to step 2.
 ///        2. The token's known venue, if this acquirer was built with one: a native-ETH pool the
 ///           quoter does not search, on a V4 fee or tick spacing outside its tiers, or on ZAMM under a
 ///           fee or a coin key it does not try, so neither the aggregate nor the sweep can find it.
@@ -183,7 +184,8 @@ interface IVenueQuoter {
 ///      through the generic `snwap`/`snwapMulti` executor (arbitrary target + arbitrary calldata).
 ///
 ///      `minOut` is enforced as the router `amountLimit` on every leg, so a chosen route that cannot
-///      meet it reverts; a best route is never silently re-routed to a different pool.
+///      meet it reverts; a best route is never silently re-routed to the fixed leg. The one
+///      exception is a known venue, which a quoted route short of `minOut` yields to.
 contract RouteAcquirer is IRouteAcquirer {
     /// @notice Where a known venue's pool lives.
     /// @dev `ZAMM` and `ZAMM_V0` are the two ZAMM deployments zRouter's `swapVZ` reaches: the current
@@ -339,7 +341,14 @@ contract RouteAcquirer is IRouteAcquirer {
                 // `amountOut == 0` is "no viable route". An unknown member is skipped too: upstream
                 // ships new immutable versions rather than editing in place, so an unseen member is
                 // routine and must not revert an acquisition.
-                if (amountOut != 0 && rawSource <= uint256(type(IBestRouteQuoter.AMM).max)) {
+                // A route under the floor yields to the token's known venue: that pool is one the
+                // quoter cannot see, so any shallow pool it can see would otherwise outrank it and
+                // revert every buy. With no known venue the route still executes and the floor
+                // reverts it, rather than the fixed leg being swapped through silently.
+                if (
+                    amountOut != 0 && rawSource <= uint256(type(IBestRouteQuoter.AMM).max)
+                        && (amountOut >= minOut || knownVenueOf[tokenOut].kind == VenueKind.NONE)
+                ) {
                     (ok, amountReceived) =
                         _dispatch(IBestRouteQuoter.AMM(rawSource), feeBps, tokenOut, ethAmount, minOut);
                     if (ok) return (ok, amountReceived);
