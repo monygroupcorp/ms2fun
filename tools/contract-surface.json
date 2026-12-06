@@ -1226,6 +1226,10 @@
       "why": "A wired venue address (the v3 factory the price validator reads reference pools from). See masterRegistry."
     },
     {
+      "match": "*.zammCheckpointFactory",
+      "why": "A wired venue address (the factory whose ZAMM checkpoints a kind-1 reference pool must come from). See masterRegistry."
+    },
+    {
       "match": "*.zRouterFee",
       "why": "The pool fee tier the vault acquires its alignment token through, fixed at construction. It describes a route the vault walks inside its own swap; nothing a user does chooses it or sees it."
     },
