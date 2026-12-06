@@ -349,19 +349,21 @@ contract ZRouterEthInputBackedTest is Test {
         assertEq(address(router).balance, RESTING, "the resting ETH stayed where it was");
     }
 
-    /// The same deposit, with the v4 leg's refund.
-    function test_aDepositSpentAsV4ChangeCannotAlsoBeSwept() public {
+    /// The v4 leg spends the ETH credit for its input, and on main its refund then paid out the
+    /// deposit's other wei as change while the credit for that wei still stood, so the caller took it
+    /// twice: once refunded, once swept, the second time out of the resting balance.
+    function test_aDepositIsNotBothRefundedAndSweptThroughV4() public {
         bytes[] memory calls = new bytes[](3);
         calls[0] = abi.encodeCall(zRouter.deposit, (address(0), 0, 2));
         calls[1] = abi.encodeCall(
             zRouter.swapV4, (attacker, true, 3000, 60, address(0), address(token), 1, 1, block.timestamp + 1)
         );
-        calls[2] = abi.encodeCall(zRouter.sweep, (address(0), 0, 2, attacker));
+        calls[2] = abi.encodeCall(zRouter.sweep, (address(0), 0, 1, attacker));
 
         vm.prank(attacker);
-        vm.expectRevert(zRouter.Unauthorized.selector);
         router.multicall{ value: 2 }(calls);
         assertEq(address(router).balance, RESTING, "the resting ETH stayed where it was");
+        assertEq(attacker.balance, 1 ether - 1, "the caller paid exactly the fill");
     }
 
     /// The legitimate half: what the leg did not spend stays the caller's, as credit to sweep.
