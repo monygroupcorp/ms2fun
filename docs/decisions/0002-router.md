@@ -2,7 +2,6 @@
 
 **Status:** Locked (2026-06-22)
 **Date:** 2026-06-22
-**Decision owner:** Mony
 
 > Which client router for the React app.
 
@@ -32,7 +31,7 @@ URL params that carry meaning.
   which neutralizes TanStack Router's advantage for exactly the referral-link feature.
 - **Heavy wizard state doesn't belong in the URL anyway** (uploaded art, long metadata) — that
   wants draft persistence (localStorage / onchain draft), not query params. So the wizard is not
-  a URL-routing problem; it's the Phase 2 information-architecture crux.
+  a URL-routing problem; it is an information-architecture one (see ADR-0005).
 - **On-ethos:** wouter is ~1.5KB; we own ~10 lines of validated param parsing instead of renting
   a framework and its file-based-routing conventions for them.
 
@@ -40,7 +39,7 @@ URL params that carry meaning.
 
 - Tiny dependency; trivial hash/history routing that behaves on static hosting (GitHub Pages).
 - We own a `validatedSearch()`-style helper (runtime-validated, typed at the boundary) — this is
-  where the safety that matters lives (money-bearing `ref`, etc.). Build it in Phase 1/3.
+  where the safety that matters lives (money-bearing `ref`, etc.).
 
 ## Revisit if
 

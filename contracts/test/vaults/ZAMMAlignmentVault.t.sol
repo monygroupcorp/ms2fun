@@ -13,6 +13,7 @@ import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
 import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegistry.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { FixedPointMathLib } from "solady/utils/FixedPointMathLib.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 contract ZAMMAlignmentVaultTest is Test {
     // Mirror events for expectEmit matching
@@ -86,6 +87,9 @@ contract ZAMMAlignmentVaultTest is Test {
             address(validator),
             IAlignmentRegistry(address(registry)),
             TARGET_ID
+        );
+        vault.setAcquirer(
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
 
         vm.deal(alice, 100 ether);
@@ -162,14 +166,14 @@ contract ZAMMAlignmentVaultTest is Test {
         vault.receiveContribution{ value: 0 }(Currency.wrap(address(alignmentToken)), 1 ether, alice);
     }
 
-    /// @dev Uni-parity hardening (noesis-119): the declared `amount` must equal the ETH sent.
+    /// @dev Uni-parity hardening: the declared `amount` must equal the ETH sent.
     function test_receiveContribution_revertsOnAmountMismatch() public {
         vm.prank(alice);
         vm.expectRevert(ZAMMAlignmentVault.AmountMismatch.selector);
         vault.receiveContribution{ value: 1 ether }(Currency.wrap(address(0)), 2 ether, alice);
     }
 
-    /// @dev Uni-parity hardening (noesis-119): receiveContribution is `nonReentrant`. A benefactor that
+    /// @dev Uni-parity hardening: receiveContribution is `nonReentrant`. A benefactor that
     ///      re-enters it from its claim-payout callback is blocked by the guard, so no phantom pending
     ///      contribution is registered mid-claim. Without the guard the reentrant call would succeed.
     function test_receiveContribution_reentrancyBlocked() public {
@@ -590,7 +594,7 @@ contract ZAMMAlignmentVaultTest is Test {
 
     // ── Governance ────────────────────────────────────────────────────────
 
-    // ── 80/19/1 fee split + per-target sink (noesis-051) ──────────────────────
+    // ── 80/19/1 fee split + per-target sink ───────────────────────────────────
 
     function test_harvest_splits_80_19_1() public {
         _setupWithLiquidity();
@@ -950,7 +954,7 @@ contract ZAMMAlignmentVaultTest is Test {
         assertGt(vault.totalContributions(), 0, "honest conversion should succeed");
     }
 
-    /// @dev noesis-037: the floor no longer fails open. With the DAO-pinned ReferencePool unset, a
+    /// @dev The floor no longer fails open. With the DAO-pinned ReferencePool unset, a
     ///      convert reverts {NoReferencePool} instead of swapping unguarded — a permissionless caller
     ///      cannot disable the anti-sandwich floor by racing an approval or clearing the reference.
     function test_convertRevertsWhenNoReferencePool() public {
@@ -967,7 +971,7 @@ contract ZAMMAlignmentVaultTest is Test {
         vault.convertAndAddLiquidity(0, 0, 0);
     }
 
-    /// @dev noesis-037 self-sandwich sim: an attacker degrades the thin VENUE pool (modeled by a
+    /// @dev Self-sandwich sim: an attacker degrades the thin VENUE pool (modeled by a
     ///      degraded router out-ratio) and calls convert with minTokenOut=1, but the floor is priced
     ///      from the UNMOVED canonical ReferencePool — so the swap cannot clear it and reverts. The
     ///      attacker cannot extract beyond maxPriceDeviationBps of the canonical price.
@@ -1046,7 +1050,7 @@ contract ZAMMAlignmentVaultTest is Test {
 
     /// @dev A pool ratio where the ETH leg binds leaves unconsumed alignment TOKEN in the vault:
     ///      `_swapAndAddLiquidity` buys `tokenBought` and ZAMM takes only `tokenUsed`. The ETH half of
-    ///      that rounding has been re-credited since noesis-034 (the two tests above); the token half
+    ///      that rounding has been re-credited since the swap-proportion fix (the two tests above); the token half
     ///      had no reader at all, so it accreted monotonically with no path out. It is now sold on the
     ///      next harvest and split 80/19/1 like any other yield.
     function _convertLeavingTokenResidue() internal returns (uint256 residue) {
@@ -1072,10 +1076,12 @@ contract ZAMMAlignmentVaultTest is Test {
 
     /// @dev The exact accounting, with the LP leg taken out of the picture: reserves set below the
     ///      deposit baseline mean no fee growth and no fee LP to burn, so everything the harvest
-    ///      collects is the residue. The mock router is 1:1, so the ETH is the residue itself.
+    ///      collects is the residue. The vault sells it on ZAMM, whose mock swap is set 1:1 here, so
+    ///      the ETH is the residue itself.
     function test_harvest_withNoFeeGrowth_stillSellsTheResidual() public {
         uint256 residue = _convertLeavingTokenResidue();
         assertGt(residue, 0, "no token residual produced - setup wrong");
+        mockZamm.setEthPerToken(1e18);
 
         // A pool worth less than the deposit baseline: invFees == 0, feeLP == 0. Before the fix this
         // returned early and the residue survived every such harvest.

@@ -850,6 +850,73 @@ export const alignmentEndowmentVaultAbi = [
 ] as const
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// AlignmentHookSwapRouter
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+export const alignmentHookSwapRouterAbi = [
+  {
+    type: 'constructor',
+    inputs: [
+      { name: '_poolManager', internalType: 'address', type: 'address' },
+    ],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    inputs: [],
+    name: 'poolManager',
+    outputs: [
+      { name: '', internalType: 'contract IPoolManager', type: 'address' },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [
+      {
+        name: 'key',
+        internalType: 'struct PoolKey',
+        type: 'tuple',
+        components: [
+          { name: 'currency0', internalType: 'Currency', type: 'address' },
+          { name: 'currency1', internalType: 'Currency', type: 'address' },
+          { name: 'fee', internalType: 'uint24', type: 'uint24' },
+          { name: 'tickSpacing', internalType: 'int24', type: 'int24' },
+          { name: 'hooks', internalType: 'contract IHooks', type: 'address' },
+        ],
+      },
+      { name: 'zeroForOne', internalType: 'bool', type: 'bool' },
+      { name: 'exactOut', internalType: 'bool', type: 'bool' },
+      { name: 'amount', internalType: 'uint256', type: 'uint256' },
+      { name: 'amountLimit', internalType: 'uint256', type: 'uint256' },
+      { name: 'to', internalType: 'address', type: 'address' },
+      { name: 'deadline', internalType: 'uint256', type: 'uint256' },
+    ],
+    name: 'swap',
+    outputs: [
+      { name: 'amountIn', internalType: 'uint256', type: 'uint256' },
+      { name: 'amountOut', internalType: 'uint256', type: 'uint256' },
+    ],
+    stateMutability: 'payable',
+  },
+  {
+    type: 'function',
+    inputs: [{ name: 'rawData', internalType: 'bytes', type: 'bytes' }],
+    name: 'unlockCallback',
+    outputs: [{ name: '', internalType: 'bytes', type: 'bytes' }],
+    stateMutability: 'nonpayable',
+  },
+  { type: 'error', inputs: [], name: 'AmountTooLarge' },
+  { type: 'error', inputs: [], name: 'Expired' },
+  { type: 'error', inputs: [], name: 'NotPoolManager' },
+  { type: 'error', inputs: [], name: 'NotSwapping' },
+  { type: 'error', inputs: [], name: 'PoolHasNoHook' },
+  { type: 'error', inputs: [], name: 'PoolNotNativeEth' },
+  { type: 'error', inputs: [], name: 'Slippage' },
+  { type: 'error', inputs: [], name: 'ZeroAmount' },
+] as const
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // AlignmentRegistryV1
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -859,7 +926,6 @@ export const alignmentRegistryV1Abi = [
     inputs: [
       { name: '_weth', internalType: 'address', type: 'address' },
       { name: '_v3Factory', internalType: 'address', type: 'address' },
-      { name: '_algebraFactory', internalType: 'address', type: 'address' },
     ],
     stateMutability: 'nonpayable',
   },
@@ -872,13 +938,6 @@ export const alignmentRegistryV1Abi = [
     name: 'addAmbassador',
     outputs: [],
     stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'algebraFactory',
-    outputs: [{ name: '', internalType: 'address', type: 'address' }],
-    stateMutability: 'view',
   },
   {
     type: 'function',
@@ -2331,6 +2390,195 @@ export const componentRegistryAbi = [
 ] as const
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// CurationRegistry
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+export const curationRegistryAbi = [
+  {
+    type: 'function',
+    inputs: [
+      { name: 'id', internalType: 'uint256', type: 'uint256' },
+      { name: 'who', internalType: 'address', type: 'address' },
+    ],
+    name: 'canEdit',
+    outputs: [{ name: '', internalType: 'bool', type: 'bool' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [{ name: 'uri', internalType: 'string', type: 'string' }],
+    name: 'createCuration',
+    outputs: [{ name: 'id', internalType: 'uint256', type: 'uint256' }],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    inputs: [{ name: 'curator', internalType: 'address', type: 'address' }],
+    name: 'curationIdsOf',
+    outputs: [{ name: '', internalType: 'uint256[]', type: 'uint256[]' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [{ name: 'id', internalType: 'uint256', type: 'uint256' }],
+    name: 'getCuration',
+    outputs: [
+      {
+        name: '',
+        internalType: 'struct ICurationRegistry.Curation',
+        type: 'tuple',
+        components: [
+          { name: 'curator', internalType: 'address', type: 'address' },
+          { name: 'updatedAt', internalType: 'uint64', type: 'uint64' },
+          { name: 'retired', internalType: 'bool', type: 'bool' },
+          { name: 'uri', internalType: 'string', type: 'string' },
+        ],
+      },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [{ name: 'ids', internalType: 'uint256[]', type: 'uint256[]' }],
+    name: 'getCurations',
+    outputs: [
+      {
+        name: 'out',
+        internalType: 'struct ICurationRegistry.Curation[]',
+        type: 'tuple[]',
+        components: [
+          { name: 'curator', internalType: 'address', type: 'address' },
+          { name: 'updatedAt', internalType: 'uint64', type: 'uint64' },
+          { name: 'retired', internalType: 'bool', type: 'bool' },
+          { name: 'uri', internalType: 'string', type: 'string' },
+        ],
+      },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [
+      { name: 'offset', internalType: 'uint256', type: 'uint256' },
+      { name: 'limit', internalType: 'uint256', type: 'uint256' },
+    ],
+    name: 'latestCurations',
+    outputs: [
+      { name: 'ids', internalType: 'uint256[]', type: 'uint256[]' },
+      {
+        name: 'curations',
+        internalType: 'struct ICurationRegistry.Curation[]',
+        type: 'tuple[]',
+        components: [
+          { name: 'curator', internalType: 'address', type: 'address' },
+          { name: 'updatedAt', internalType: 'uint64', type: 'uint64' },
+          { name: 'retired', internalType: 'bool', type: 'bool' },
+          { name: 'uri', internalType: 'string', type: 'string' },
+        ],
+      },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [
+      { name: 'id', internalType: 'uint256', type: 'uint256' },
+      { name: 'collaborator', internalType: 'address', type: 'address' },
+      { name: 'allowed', internalType: 'bool', type: 'bool' },
+    ],
+    name: 'setCollaborator',
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    inputs: [
+      { name: 'id', internalType: 'uint256', type: 'uint256' },
+      { name: 'uri', internalType: 'string', type: 'string' },
+    ],
+    name: 'setCurationURI',
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    inputs: [
+      { name: 'id', internalType: 'uint256', type: 'uint256' },
+      { name: 'retired', internalType: 'bool', type: 'bool' },
+    ],
+    name: 'setRetired',
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    inputs: [],
+    name: 'totalCurations',
+    outputs: [{ name: '', internalType: 'uint256', type: 'uint256' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      { name: 'id', internalType: 'uint256', type: 'uint256', indexed: true },
+      {
+        name: 'collaborator',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      { name: 'allowed', internalType: 'bool', type: 'bool', indexed: false },
+    ],
+    name: 'CurationCollaboratorSet',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      { name: 'id', internalType: 'uint256', type: 'uint256', indexed: true },
+      {
+        name: 'curator',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      { name: 'uri', internalType: 'string', type: 'string', indexed: false },
+    ],
+    name: 'CurationCreated',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      { name: 'id', internalType: 'uint256', type: 'uint256', indexed: true },
+      { name: 'retired', internalType: 'bool', type: 'bool', indexed: false },
+    ],
+    name: 'CurationRetired',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      { name: 'id', internalType: 'uint256', type: 'uint256', indexed: true },
+      {
+        name: 'editor',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      { name: 'uri', internalType: 'string', type: 'string', indexed: false },
+    ],
+    name: 'CurationUpdated',
+  },
+  { type: 'error', inputs: [], name: 'InvalidCollaborator' },
+  { type: 'error', inputs: [], name: 'InvalidURI' },
+  { type: 'error', inputs: [], name: 'NotCurator' },
+  { type: 'error', inputs: [], name: 'NotEditor' },
+  { type: 'error', inputs: [], name: 'UnknownCuration' },
+] as const
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // CurveParamsComputer
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -2631,538 +2879,6 @@ export const curveParamsComputerAbi = [
   { type: 'error', inputs: [], name: 'ReferenceAreaZero' },
   { type: 'error', inputs: [], name: 'SupplyAtOrBeyondPole' },
   { type: 'error', inputs: [], name: 'Unauthorized' },
-] as const
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// CypherLiquidityDeployerModule
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-export const cypherLiquidityDeployerModuleAbi = [
-  {
-    type: 'constructor',
-    inputs: [
-      { name: '_algebraFactory', internalType: 'address', type: 'address' },
-      { name: '_positionManager', internalType: 'address', type: 'address' },
-      { name: '_weth', internalType: 'address', type: 'address' },
-      { name: '_masterRegistry', internalType: 'address', type: 'address' },
-    ],
-    stateMutability: 'nonpayable',
-  },
-  { type: 'receive', stateMutability: 'payable' },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'MAX_INIT_PRICE_DEVIATION_BPS',
-    outputs: [{ name: '', internalType: 'uint256', type: 'uint256' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'TICK_LOWER',
-    outputs: [{ name: '', internalType: 'int24', type: 'int24' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'TICK_UPPER',
-    outputs: [{ name: '', internalType: 'int24', type: 'int24' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'algebraFactory',
-    outputs: [{ name: '', internalType: 'address', type: 'address' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'cancelOwnershipHandover',
-    outputs: [],
-    stateMutability: 'payable',
-  },
-  {
-    type: 'function',
-    inputs: [
-      { name: 'pendingOwner', internalType: 'address', type: 'address' },
-    ],
-    name: 'completeOwnershipHandover',
-    outputs: [],
-    stateMutability: 'payable',
-  },
-  {
-    type: 'function',
-    inputs: [
-      {
-        name: 'p',
-        internalType: 'struct ILiquidityDeployerModule.DeployParams',
-        type: 'tuple',
-        components: [
-          { name: 'ethReserve', internalType: 'uint256', type: 'uint256' },
-          { name: 'tokenReserve', internalType: 'uint256', type: 'uint256' },
-          {
-            name: 'protocolTreasury',
-            internalType: 'address',
-            type: 'address',
-          },
-          { name: 'vault', internalType: 'address', type: 'address' },
-          { name: 'token', internalType: 'address', type: 'address' },
-          { name: 'instance', internalType: 'address', type: 'address' },
-          { name: 'creator', internalType: 'address', type: 'address' },
-          { name: 'carveEth', internalType: 'uint256', type: 'uint256' },
-          { name: 'excessEth', internalType: 'uint256', type: 'uint256' },
-        ],
-      },
-    ],
-    name: 'deployLiquidity',
-    outputs: [],
-    stateMutability: 'payable',
-  },
-  {
-    type: 'function',
-    inputs: [{ name: 'instance', internalType: 'address', type: 'address' }],
-    name: 'flushPendingVaultCut',
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'masterRegistry',
-    outputs: [
-      { name: '', internalType: 'contract IMasterRegistry', type: 'address' },
-    ],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'metadataURI',
-    outputs: [{ name: '', internalType: 'string', type: 'string' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'owner',
-    outputs: [{ name: 'result', internalType: 'address', type: 'address' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [
-      { name: 'pendingOwner', internalType: 'address', type: 'address' },
-    ],
-    name: 'ownershipHandoverExpiresAt',
-    outputs: [{ name: 'result', internalType: 'uint256', type: 'uint256' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [{ name: '', internalType: 'address', type: 'address' }],
-    name: 'pendingVaultCut',
-    outputs: [
-      { name: 'vault', internalType: 'address', type: 'address' },
-      { name: 'amount', internalType: 'uint256', type: 'uint256' },
-    ],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'positionManager',
-    outputs: [{ name: '', internalType: 'address', type: 'address' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'renounceOwnership',
-    outputs: [],
-    stateMutability: 'payable',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'requestOwnershipHandover',
-    outputs: [],
-    stateMutability: 'payable',
-  },
-  {
-    type: 'function',
-    inputs: [{ name: 'uri', internalType: 'string', type: 'string' }],
-    name: 'setMetadataURI',
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    inputs: [{ name: 'instance', internalType: 'address', type: 'address' }],
-    name: 'sweepUnconsumedCoin',
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    inputs: [{ name: 'newOwner', internalType: 'address', type: 'address' }],
-    name: 'transferOwnership',
-    outputs: [],
-    stateMutability: 'payable',
-  },
-  {
-    type: 'function',
-    inputs: [],
-    name: 'weth',
-    outputs: [{ name: '', internalType: 'address', type: 'address' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'instance',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'creator',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'requested',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-      {
-        name: 'paid',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'CreatorCarvePaid',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'instance',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'amount',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'GraduationExcessTithed',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'treasury',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'amount',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'GraduationFeePaid',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'instance',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'ethTithed',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-      {
-        name: 'ethReturned',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-      {
-        name: 'coinReturned',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'GraduationResidueReturned',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'vault',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'amount',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'GraduationVaultContribution',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'vault',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'pool',
-        internalType: 'address',
-        type: 'address',
-        indexed: false,
-      },
-      {
-        name: 'tokenId',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-      {
-        name: 'ethToLP',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-      {
-        name: 'tokenToLP',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'LiquidityDeployed',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'newURI',
-        internalType: 'string',
-        type: 'string',
-        indexed: false,
-      },
-    ],
-    name: 'MetadataURIUpdated',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'pendingOwner',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-    ],
-    name: 'OwnershipHandoverCanceled',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'pendingOwner',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-    ],
-    name: 'OwnershipHandoverRequested',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'oldOwner',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'newOwner',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-    ],
-    name: 'OwnershipTransferred',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'vault',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'creator',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'amount',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'PendingVaultCutReturnedToCreator',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'instance',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'amount',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'UnconsumedCoinSwept',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'vault',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'instance',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'amount',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'VaultContributionFailed',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'vault',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'instance',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'amount',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'VaultContributionRetried',
-  },
-  {
-    type: 'event',
-    anonymous: false,
-    inputs: [
-      {
-        name: 'vault',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'creator',
-        internalType: 'address',
-        type: 'address',
-        indexed: true,
-      },
-      {
-        name: 'amount',
-        internalType: 'uint256',
-        type: 'uint256',
-        indexed: false,
-      },
-    ],
-    name: 'VaultCutReturnedToCreator',
-  },
-  { type: 'error', inputs: [], name: 'AlreadyInitialized' },
-  { type: 'error', inputs: [], name: 'ETHMismatch' },
-  { type: 'error', inputs: [], name: 'InvalidParams' },
-  { type: 'error', inputs: [], name: 'NewOwnerIsZeroAddress' },
-  { type: 'error', inputs: [], name: 'NoHandoverRequest' },
-  { type: 'error', inputs: [], name: 'NoPendingVaultCut' },
-  { type: 'error', inputs: [], name: 'NoUnconsumedCoin' },
-  { type: 'error', inputs: [], name: 'PoolPriceMismatch' },
-  { type: 'error', inputs: [], name: 'Unauthorized' },
-  { type: 'error', inputs: [], name: 'UnauthorizedCaller' },
-  { type: 'error', inputs: [], name: 'ZeroLiquidity' },
 ] as const
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3609,6 +3325,11 @@ export const erc1155FactoryAbi = [
       },
       { name: '_componentRegistry', internalType: 'address', type: 'address' },
       { name: '_weth', internalType: 'address', type: 'address' },
+      {
+        name: '_instanceImplementation',
+        internalType: 'address',
+        type: 'address',
+      },
     ],
     stateMutability: 'nonpayable',
   },
@@ -3705,6 +3426,13 @@ export const erc1155FactoryAbi = [
     type: 'function',
     inputs: [],
     name: 'globalMessageRegistry',
+    outputs: [{ name: '', internalType: 'address', type: 'address' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [],
+    name: 'instanceImplementation',
     outputs: [{ name: '', internalType: 'address', type: 'address' }],
     stateMutability: 'view',
   },
@@ -3912,45 +3640,7 @@ export const erc1155FactoryAbi = [
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 export const erc1155InstanceAbi = [
-  {
-    type: 'constructor',
-    inputs: [
-      { name: '_name', internalType: 'string', type: 'string' },
-      { name: '_creator', internalType: 'address', type: 'address' },
-      { name: '_factory', internalType: 'address', type: 'address' },
-      { name: '_vault', internalType: 'address', type: 'address' },
-      { name: '_styleUri', internalType: 'string', type: 'string' },
-      {
-        name: '_init',
-        internalType: 'struct ERC1155Instance.InstanceInit',
-        type: 'tuple',
-        components: [
-          {
-            name: 'globalMessageRegistry',
-            internalType: 'address',
-            type: 'address',
-          },
-          {
-            name: 'protocolTreasury',
-            internalType: 'address',
-            type: 'address',
-          },
-          { name: 'masterRegistry', internalType: 'address', type: 'address' },
-          { name: 'gatingModule', internalType: 'address', type: 'address' },
-          {
-            name: 'dynamicPricingModule',
-            internalType: 'address',
-            type: 'address',
-          },
-          { name: 'weth', internalType: 'address', type: 'address' },
-        ],
-      },
-      { name: '_agentCreated', internalType: 'bool', type: 'bool' },
-      { name: '_metadataURI', internalType: 'string', type: 'string' },
-      { name: '_symbol', internalType: 'string', type: 'string' },
-    ],
-    stateMutability: 'nonpayable',
-  },
+  { type: 'constructor', inputs: [], stateMutability: 'nonpayable' },
   { type: 'receive', stateMutability: 'payable' },
   {
     type: 'function',
@@ -4255,6 +3945,47 @@ export const erc1155InstanceAbi = [
       },
     ],
     stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [
+      { name: '_name', internalType: 'string', type: 'string' },
+      { name: '_creator', internalType: 'address', type: 'address' },
+      { name: '_factory', internalType: 'address', type: 'address' },
+      { name: '_vault', internalType: 'address', type: 'address' },
+      { name: '_styleUri', internalType: 'string', type: 'string' },
+      {
+        name: '_init',
+        internalType: 'struct ERC1155Instance.InstanceInit',
+        type: 'tuple',
+        components: [
+          {
+            name: 'globalMessageRegistry',
+            internalType: 'address',
+            type: 'address',
+          },
+          {
+            name: 'protocolTreasury',
+            internalType: 'address',
+            type: 'address',
+          },
+          { name: 'masterRegistry', internalType: 'address', type: 'address' },
+          { name: 'gatingModule', internalType: 'address', type: 'address' },
+          {
+            name: 'dynamicPricingModule',
+            internalType: 'address',
+            type: 'address',
+          },
+          { name: 'weth', internalType: 'address', type: 'address' },
+        ],
+      },
+      { name: '_agentCreated', internalType: 'bool', type: 'bool' },
+      { name: '_metadataURI', internalType: 'string', type: 'string' },
+      { name: '_symbol', internalType: 'string', type: 'string' },
+    ],
+    name: 'initialize',
+    outputs: [],
+    stateMutability: 'nonpayable',
   },
   {
     type: 'function',
@@ -4966,6 +4697,7 @@ export const erc1155InstanceAbi = [
   { type: 'error', inputs: [], name: 'FreeMintExceedsSupply' },
   { type: 'error', inputs: [], name: 'FreeMintExhausted' },
   { type: 'error', inputs: [], name: 'GatingCheckFailed' },
+  { type: 'error', inputs: [], name: 'InstanceAlreadyInitialized' },
   { type: 'error', inputs: [], name: 'InsufficientBalance' },
   { type: 'error', inputs: [], name: 'InsufficientPayment' },
   { type: 'error', inputs: [], name: 'InvalidAddress' },
@@ -10527,6 +10259,13 @@ export const liquidityDeployerModuleAbi = [
   {
     type: 'function',
     inputs: [],
+    name: 'MAX_LP_FEE_RATE',
+    outputs: [{ name: '', internalType: 'uint24', type: 'uint24' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [],
     name: 'MIN_LP_CONSUMED_BPS',
     outputs: [{ name: '', internalType: 'uint256', type: 'uint256' }],
     stateMutability: 'view',
@@ -10591,6 +10330,13 @@ export const liquidityDeployerModuleAbi = [
   },
   {
     type: 'function',
+    inputs: [{ name: 'instance', internalType: 'address', type: 'address' }],
+    name: 'graduationHook',
+    outputs: [{ name: 'hook', internalType: 'address', type: 'address' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
     inputs: [],
     name: 'hookFeeBips',
     outputs: [{ name: '', internalType: 'uint256', type: 'uint256' }],
@@ -10648,8 +10394,22 @@ export const liquidityDeployerModuleAbi = [
   {
     type: 'function',
     inputs: [],
+    name: 'polFeeBps',
+    outputs: [{ name: '', internalType: 'uint16', type: 'uint16' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [],
     name: 'poolFee',
     outputs: [{ name: '', internalType: 'uint24', type: 'uint24' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [],
+    name: 'protocolOwnedLiquidity',
+    outputs: [{ name: '', internalType: 'address', type: 'address' }],
     stateMutability: 'view',
   },
   {
@@ -10691,6 +10451,20 @@ export const liquidityDeployerModuleAbi = [
     type: 'function',
     inputs: [{ name: 'uri', internalType: 'string', type: 'string' }],
     name: 'setMetadataURI',
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    inputs: [{ name: 'bps', internalType: 'uint16', type: 'uint16' }],
+    name: 'setPolFeeBps',
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    inputs: [{ name: 'pol', internalType: 'address', type: 'address' }],
+    name: 'setProtocolOwnedLiquidity',
     outputs: [],
     stateMutability: 'nonpayable',
   },
@@ -10819,6 +10593,20 @@ export const liquidityDeployerModuleAbi = [
       },
     ],
     name: 'GraduationFeePaid',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
+        name: 'instance',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      { name: 'hook', internalType: 'address', type: 'address', indexed: true },
+    ],
+    name: 'GraduationHookBound',
   },
   {
     type: 'event',
@@ -11004,6 +10792,65 @@ export const liquidityDeployerModuleAbi = [
     anonymous: false,
     inputs: [
       {
+        name: 'polFeeBps',
+        internalType: 'uint16',
+        type: 'uint16',
+        indexed: false,
+      },
+    ],
+    name: 'PolFeeBpsUpdated',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
+        name: 'instance',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'ethAmount',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+    ],
+    name: 'ProtocolOwnedLiquidityFunded',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
+        name: 'instance',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'ethAmount',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+    ],
+    name: 'ProtocolOwnedLiquidityFundingSkipped',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      { name: 'pol', internalType: 'address', type: 'address', indexed: true },
+    ],
+    name: 'ProtocolOwnedLiquidityUpdated',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
         name: 'instance',
         internalType: 'address',
         type: 'address',
@@ -11106,6 +10953,7 @@ export const liquidityDeployerModuleAbi = [
   { type: 'error', inputs: [], name: 'NoTokensForPool' },
   { type: 'error', inputs: [], name: 'NoUnconsumedCoin' },
   { type: 'error', inputs: [], name: 'NotPoolManager' },
+  { type: 'error', inputs: [], name: 'PolFeeBpsTooHigh' },
   { type: 'error', inputs: [], name: 'PoolPriceMismatch' },
   { type: 'error', inputs: [], name: 'Unauthorized' },
   { type: 'error', inputs: [], name: 'UnauthorizedCaller' },
@@ -15402,6 +15250,13 @@ export const zRouterAbi = [
   },
   {
     type: 'function',
+    inputs: [],
+    name: 'owner',
+    outputs: [{ name: '', internalType: 'address', type: 'address' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
     inputs: [
       { name: 'token', internalType: 'address', type: 'address' },
       { name: 'value', internalType: 'uint256', type: 'uint256' },
@@ -16550,20 +16405,74 @@ export const useWatchAlignmentEndowmentVaultYieldDistributedEvent =
   })
 
 /**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentHookSwapRouterAbi}__
+ */
+export const useReadAlignmentHookSwapRouter =
+  /*#__PURE__*/ createUseReadContract({ abi: alignmentHookSwapRouterAbi })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentHookSwapRouterAbi}__ and `functionName` set to `"poolManager"`
+ */
+export const useReadAlignmentHookSwapRouterPoolManager =
+  /*#__PURE__*/ createUseReadContract({
+    abi: alignmentHookSwapRouterAbi,
+    functionName: 'poolManager',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link alignmentHookSwapRouterAbi}__
+ */
+export const useWriteAlignmentHookSwapRouter =
+  /*#__PURE__*/ createUseWriteContract({ abi: alignmentHookSwapRouterAbi })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link alignmentHookSwapRouterAbi}__ and `functionName` set to `"swap"`
+ */
+export const useWriteAlignmentHookSwapRouterSwap =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: alignmentHookSwapRouterAbi,
+    functionName: 'swap',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link alignmentHookSwapRouterAbi}__ and `functionName` set to `"unlockCallback"`
+ */
+export const useWriteAlignmentHookSwapRouterUnlockCallback =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: alignmentHookSwapRouterAbi,
+    functionName: 'unlockCallback',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link alignmentHookSwapRouterAbi}__
+ */
+export const useSimulateAlignmentHookSwapRouter =
+  /*#__PURE__*/ createUseSimulateContract({ abi: alignmentHookSwapRouterAbi })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link alignmentHookSwapRouterAbi}__ and `functionName` set to `"swap"`
+ */
+export const useSimulateAlignmentHookSwapRouterSwap =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: alignmentHookSwapRouterAbi,
+    functionName: 'swap',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link alignmentHookSwapRouterAbi}__ and `functionName` set to `"unlockCallback"`
+ */
+export const useSimulateAlignmentHookSwapRouterUnlockCallback =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: alignmentHookSwapRouterAbi,
+    functionName: 'unlockCallback',
+  })
+
+/**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__
  */
 export const useReadAlignmentRegistryV1 = /*#__PURE__*/ createUseReadContract({
   abi: alignmentRegistryV1Abi,
 })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"algebraFactory"`
- */
-export const useReadAlignmentRegistryV1AlgebraFactory =
-  /*#__PURE__*/ createUseReadContract({
-    abi: alignmentRegistryV1Abi,
-    functionName: 'algebraFactory',
-  })
 
 /**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"alignmentTargetAmbassadors"`
@@ -18056,6 +17965,194 @@ export const useWatchComponentRegistryUpgradedEvent =
   })
 
 /**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link curationRegistryAbi}__
+ */
+export const useReadCurationRegistry = /*#__PURE__*/ createUseReadContract({
+  abi: curationRegistryAbi,
+})
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"canEdit"`
+ */
+export const useReadCurationRegistryCanEdit =
+  /*#__PURE__*/ createUseReadContract({
+    abi: curationRegistryAbi,
+    functionName: 'canEdit',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"curationIdsOf"`
+ */
+export const useReadCurationRegistryCurationIdsOf =
+  /*#__PURE__*/ createUseReadContract({
+    abi: curationRegistryAbi,
+    functionName: 'curationIdsOf',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"getCuration"`
+ */
+export const useReadCurationRegistryGetCuration =
+  /*#__PURE__*/ createUseReadContract({
+    abi: curationRegistryAbi,
+    functionName: 'getCuration',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"getCurations"`
+ */
+export const useReadCurationRegistryGetCurations =
+  /*#__PURE__*/ createUseReadContract({
+    abi: curationRegistryAbi,
+    functionName: 'getCurations',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"latestCurations"`
+ */
+export const useReadCurationRegistryLatestCurations =
+  /*#__PURE__*/ createUseReadContract({
+    abi: curationRegistryAbi,
+    functionName: 'latestCurations',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"totalCurations"`
+ */
+export const useReadCurationRegistryTotalCurations =
+  /*#__PURE__*/ createUseReadContract({
+    abi: curationRegistryAbi,
+    functionName: 'totalCurations',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link curationRegistryAbi}__
+ */
+export const useWriteCurationRegistry = /*#__PURE__*/ createUseWriteContract({
+  abi: curationRegistryAbi,
+})
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"createCuration"`
+ */
+export const useWriteCurationRegistryCreateCuration =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: curationRegistryAbi,
+    functionName: 'createCuration',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"setCollaborator"`
+ */
+export const useWriteCurationRegistrySetCollaborator =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: curationRegistryAbi,
+    functionName: 'setCollaborator',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"setCurationURI"`
+ */
+export const useWriteCurationRegistrySetCurationUri =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: curationRegistryAbi,
+    functionName: 'setCurationURI',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"setRetired"`
+ */
+export const useWriteCurationRegistrySetRetired =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: curationRegistryAbi,
+    functionName: 'setRetired',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link curationRegistryAbi}__
+ */
+export const useSimulateCurationRegistry =
+  /*#__PURE__*/ createUseSimulateContract({ abi: curationRegistryAbi })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"createCuration"`
+ */
+export const useSimulateCurationRegistryCreateCuration =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: curationRegistryAbi,
+    functionName: 'createCuration',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"setCollaborator"`
+ */
+export const useSimulateCurationRegistrySetCollaborator =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: curationRegistryAbi,
+    functionName: 'setCollaborator',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"setCurationURI"`
+ */
+export const useSimulateCurationRegistrySetCurationUri =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: curationRegistryAbi,
+    functionName: 'setCurationURI',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link curationRegistryAbi}__ and `functionName` set to `"setRetired"`
+ */
+export const useSimulateCurationRegistrySetRetired =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: curationRegistryAbi,
+    functionName: 'setRetired',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link curationRegistryAbi}__
+ */
+export const useWatchCurationRegistryEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({ abi: curationRegistryAbi })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link curationRegistryAbi}__ and `eventName` set to `"CurationCollaboratorSet"`
+ */
+export const useWatchCurationRegistryCurationCollaboratorSetEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: curationRegistryAbi,
+    eventName: 'CurationCollaboratorSet',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link curationRegistryAbi}__ and `eventName` set to `"CurationCreated"`
+ */
+export const useWatchCurationRegistryCurationCreatedEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: curationRegistryAbi,
+    eventName: 'CurationCreated',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link curationRegistryAbi}__ and `eventName` set to `"CurationRetired"`
+ */
+export const useWatchCurationRegistryCurationRetiredEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: curationRegistryAbi,
+    eventName: 'CurationRetired',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link curationRegistryAbi}__ and `eventName` set to `"CurationUpdated"`
+ */
+export const useWatchCurationRegistryCurationUpdatedEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: curationRegistryAbi,
+    eventName: 'CurationUpdated',
+  })
+
+/**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link curveParamsComputerAbi}__
  */
 export const useReadCurveParamsComputer = /*#__PURE__*/ createUseReadContract({
@@ -18358,432 +18455,6 @@ export const useWatchCurveParamsComputerOwnershipTransferredEvent =
   /*#__PURE__*/ createUseWatchContractEvent({
     abi: curveParamsComputerAbi,
     eventName: 'OwnershipTransferred',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__
- */
-export const useReadCypherLiquidityDeployerModule =
-  /*#__PURE__*/ createUseReadContract({ abi: cypherLiquidityDeployerModuleAbi })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"MAX_INIT_PRICE_DEVIATION_BPS"`
- */
-export const useReadCypherLiquidityDeployerModuleMaxInitPriceDeviationBps =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'MAX_INIT_PRICE_DEVIATION_BPS',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"TICK_LOWER"`
- */
-export const useReadCypherLiquidityDeployerModuleTickLower =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'TICK_LOWER',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"TICK_UPPER"`
- */
-export const useReadCypherLiquidityDeployerModuleTickUpper =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'TICK_UPPER',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"algebraFactory"`
- */
-export const useReadCypherLiquidityDeployerModuleAlgebraFactory =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'algebraFactory',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"masterRegistry"`
- */
-export const useReadCypherLiquidityDeployerModuleMasterRegistry =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'masterRegistry',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"metadataURI"`
- */
-export const useReadCypherLiquidityDeployerModuleMetadataUri =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'metadataURI',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"owner"`
- */
-export const useReadCypherLiquidityDeployerModuleOwner =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'owner',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"ownershipHandoverExpiresAt"`
- */
-export const useReadCypherLiquidityDeployerModuleOwnershipHandoverExpiresAt =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'ownershipHandoverExpiresAt',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"pendingVaultCut"`
- */
-export const useReadCypherLiquidityDeployerModulePendingVaultCut =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'pendingVaultCut',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"positionManager"`
- */
-export const useReadCypherLiquidityDeployerModulePositionManager =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'positionManager',
-  })
-
-/**
- * Wraps __{@link useReadContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"weth"`
- */
-export const useReadCypherLiquidityDeployerModuleWeth =
-  /*#__PURE__*/ createUseReadContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'weth',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__
- */
-export const useWriteCypherLiquidityDeployerModule =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"cancelOwnershipHandover"`
- */
-export const useWriteCypherLiquidityDeployerModuleCancelOwnershipHandover =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'cancelOwnershipHandover',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"completeOwnershipHandover"`
- */
-export const useWriteCypherLiquidityDeployerModuleCompleteOwnershipHandover =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'completeOwnershipHandover',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"deployLiquidity"`
- */
-export const useWriteCypherLiquidityDeployerModuleDeployLiquidity =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'deployLiquidity',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"flushPendingVaultCut"`
- */
-export const useWriteCypherLiquidityDeployerModuleFlushPendingVaultCut =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'flushPendingVaultCut',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"renounceOwnership"`
- */
-export const useWriteCypherLiquidityDeployerModuleRenounceOwnership =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'renounceOwnership',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"requestOwnershipHandover"`
- */
-export const useWriteCypherLiquidityDeployerModuleRequestOwnershipHandover =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'requestOwnershipHandover',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"setMetadataURI"`
- */
-export const useWriteCypherLiquidityDeployerModuleSetMetadataUri =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'setMetadataURI',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"sweepUnconsumedCoin"`
- */
-export const useWriteCypherLiquidityDeployerModuleSweepUnconsumedCoin =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'sweepUnconsumedCoin',
-  })
-
-/**
- * Wraps __{@link useWriteContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"transferOwnership"`
- */
-export const useWriteCypherLiquidityDeployerModuleTransferOwnership =
-  /*#__PURE__*/ createUseWriteContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'transferOwnership',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__
- */
-export const useSimulateCypherLiquidityDeployerModule =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"cancelOwnershipHandover"`
- */
-export const useSimulateCypherLiquidityDeployerModuleCancelOwnershipHandover =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'cancelOwnershipHandover',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"completeOwnershipHandover"`
- */
-export const useSimulateCypherLiquidityDeployerModuleCompleteOwnershipHandover =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'completeOwnershipHandover',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"deployLiquidity"`
- */
-export const useSimulateCypherLiquidityDeployerModuleDeployLiquidity =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'deployLiquidity',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"flushPendingVaultCut"`
- */
-export const useSimulateCypherLiquidityDeployerModuleFlushPendingVaultCut =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'flushPendingVaultCut',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"renounceOwnership"`
- */
-export const useSimulateCypherLiquidityDeployerModuleRenounceOwnership =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'renounceOwnership',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"requestOwnershipHandover"`
- */
-export const useSimulateCypherLiquidityDeployerModuleRequestOwnershipHandover =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'requestOwnershipHandover',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"setMetadataURI"`
- */
-export const useSimulateCypherLiquidityDeployerModuleSetMetadataUri =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'setMetadataURI',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"sweepUnconsumedCoin"`
- */
-export const useSimulateCypherLiquidityDeployerModuleSweepUnconsumedCoin =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'sweepUnconsumedCoin',
-  })
-
-/**
- * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `functionName` set to `"transferOwnership"`
- */
-export const useSimulateCypherLiquidityDeployerModuleTransferOwnership =
-  /*#__PURE__*/ createUseSimulateContract({
-    abi: cypherLiquidityDeployerModuleAbi,
-    functionName: 'transferOwnership',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__
- */
-export const useWatchCypherLiquidityDeployerModuleEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"CreatorCarvePaid"`
- */
-export const useWatchCypherLiquidityDeployerModuleCreatorCarvePaidEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'CreatorCarvePaid',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"GraduationExcessTithed"`
- */
-export const useWatchCypherLiquidityDeployerModuleGraduationExcessTithedEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'GraduationExcessTithed',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"GraduationFeePaid"`
- */
-export const useWatchCypherLiquidityDeployerModuleGraduationFeePaidEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'GraduationFeePaid',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"GraduationResidueReturned"`
- */
-export const useWatchCypherLiquidityDeployerModuleGraduationResidueReturnedEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'GraduationResidueReturned',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"GraduationVaultContribution"`
- */
-export const useWatchCypherLiquidityDeployerModuleGraduationVaultContributionEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'GraduationVaultContribution',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"LiquidityDeployed"`
- */
-export const useWatchCypherLiquidityDeployerModuleLiquidityDeployedEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'LiquidityDeployed',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"MetadataURIUpdated"`
- */
-export const useWatchCypherLiquidityDeployerModuleMetadataUriUpdatedEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'MetadataURIUpdated',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"OwnershipHandoverCanceled"`
- */
-export const useWatchCypherLiquidityDeployerModuleOwnershipHandoverCanceledEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'OwnershipHandoverCanceled',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"OwnershipHandoverRequested"`
- */
-export const useWatchCypherLiquidityDeployerModuleOwnershipHandoverRequestedEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'OwnershipHandoverRequested',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"OwnershipTransferred"`
- */
-export const useWatchCypherLiquidityDeployerModuleOwnershipTransferredEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'OwnershipTransferred',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"PendingVaultCutReturnedToCreator"`
- */
-export const useWatchCypherLiquidityDeployerModulePendingVaultCutReturnedToCreatorEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'PendingVaultCutReturnedToCreator',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"UnconsumedCoinSwept"`
- */
-export const useWatchCypherLiquidityDeployerModuleUnconsumedCoinSweptEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'UnconsumedCoinSwept',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"VaultContributionFailed"`
- */
-export const useWatchCypherLiquidityDeployerModuleVaultContributionFailedEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'VaultContributionFailed',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"VaultContributionRetried"`
- */
-export const useWatchCypherLiquidityDeployerModuleVaultContributionRetriedEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'VaultContributionRetried',
-  })
-
-/**
- * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link cypherLiquidityDeployerModuleAbi}__ and `eventName` set to `"VaultCutReturnedToCreator"`
- */
-export const useWatchCypherLiquidityDeployerModuleVaultCutReturnedToCreatorEvent =
-  /*#__PURE__*/ createUseWatchContractEvent({
-    abi: cypherLiquidityDeployerModuleAbi,
-    eventName: 'VaultCutReturnedToCreator',
   })
 
 /**
@@ -19280,6 +18951,15 @@ export const useReadErc1155FactoryGlobalMessageRegistry =
   /*#__PURE__*/ createUseReadContract({
     abi: erc1155FactoryAbi,
     functionName: 'globalMessageRegistry',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link erc1155FactoryAbi}__ and `functionName` set to `"instanceImplementation"`
+ */
+export const useReadErc1155FactoryInstanceImplementation =
+  /*#__PURE__*/ createUseReadContract({
+    abi: erc1155FactoryAbi,
+    functionName: 'instanceImplementation',
   })
 
 /**
@@ -20000,6 +19680,15 @@ export const useWriteErc1155InstanceCompleteOwnershipHandover =
   })
 
 /**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link erc1155InstanceAbi}__ and `functionName` set to `"initialize"`
+ */
+export const useWriteErc1155InstanceInitialize =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: erc1155InstanceAbi,
+    functionName: 'initialize',
+  })
+
+/**
  * Wraps __{@link useWriteContract}__ with `abi` set to __{@link erc1155InstanceAbi}__ and `functionName` set to `"initializeFreeMint"`
  */
 export const useWriteErc1155InstanceInitializeFreeMint =
@@ -20208,6 +19897,15 @@ export const useSimulateErc1155InstanceCompleteOwnershipHandover =
   /*#__PURE__*/ createUseSimulateContract({
     abi: erc1155InstanceAbi,
     functionName: 'completeOwnershipHandover',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link erc1155InstanceAbi}__ and `functionName` set to `"initialize"`
+ */
+export const useSimulateErc1155InstanceInitialize =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: erc1155InstanceAbi,
+    functionName: 'initialize',
   })
 
 /**
@@ -26221,6 +25919,15 @@ export const useReadLiquidityDeployerModuleMaxInitPriceDeviationBps =
   })
 
 /**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"MAX_LP_FEE_RATE"`
+ */
+export const useReadLiquidityDeployerModuleMaxLpFeeRate =
+  /*#__PURE__*/ createUseReadContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'MAX_LP_FEE_RATE',
+  })
+
+/**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"MIN_LP_CONSUMED_BPS"`
  */
 export const useReadLiquidityDeployerModuleMinLpConsumedBps =
@@ -26236,6 +25943,15 @@ export const useReadLiquidityDeployerModuleAlignmentHookFactory =
   /*#__PURE__*/ createUseReadContract({
     abi: liquidityDeployerModuleAbi,
     functionName: 'alignmentHookFactory',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"graduationHook"`
+ */
+export const useReadLiquidityDeployerModuleGraduationHook =
+  /*#__PURE__*/ createUseReadContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'graduationHook',
   })
 
 /**
@@ -26302,12 +26018,30 @@ export const useReadLiquidityDeployerModulePendingVaultCut =
   })
 
 /**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"polFeeBps"`
+ */
+export const useReadLiquidityDeployerModulePolFeeBps =
+  /*#__PURE__*/ createUseReadContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'polFeeBps',
+  })
+
+/**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"poolFee"`
  */
 export const useReadLiquidityDeployerModulePoolFee =
   /*#__PURE__*/ createUseReadContract({
     abi: liquidityDeployerModuleAbi,
     functionName: 'poolFee',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"protocolOwnedLiquidity"`
+ */
+export const useReadLiquidityDeployerModuleProtocolOwnedLiquidity =
+  /*#__PURE__*/ createUseReadContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'protocolOwnedLiquidity',
   })
 
 /**
@@ -26434,6 +26168,24 @@ export const useWriteLiquidityDeployerModuleSetMetadataUri =
   })
 
 /**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"setPolFeeBps"`
+ */
+export const useWriteLiquidityDeployerModuleSetPolFeeBps =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'setPolFeeBps',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"setProtocolOwnedLiquidity"`
+ */
+export const useWriteLiquidityDeployerModuleSetProtocolOwnedLiquidity =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'setProtocolOwnedLiquidity',
+  })
+
+/**
  * Wraps __{@link useWriteContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"sweepUnconsumedCoin"`
  */
 export const useWriteLiquidityDeployerModuleSweepUnconsumedCoin =
@@ -26557,6 +26309,24 @@ export const useSimulateLiquidityDeployerModuleSetMetadataUri =
   })
 
 /**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"setPolFeeBps"`
+ */
+export const useSimulateLiquidityDeployerModuleSetPolFeeBps =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'setPolFeeBps',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"setProtocolOwnedLiquidity"`
+ */
+export const useSimulateLiquidityDeployerModuleSetProtocolOwnedLiquidity =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'setProtocolOwnedLiquidity',
+  })
+
+/**
  * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"sweepUnconsumedCoin"`
  */
 export const useSimulateLiquidityDeployerModuleSweepUnconsumedCoin =
@@ -26623,6 +26393,15 @@ export const useWatchLiquidityDeployerModuleGraduationFeePaidEvent =
   /*#__PURE__*/ createUseWatchContractEvent({
     abi: liquidityDeployerModuleAbi,
     eventName: 'GraduationFeePaid',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"GraduationHookBound"`
+ */
+export const useWatchLiquidityDeployerModuleGraduationHookBoundEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'GraduationHookBound',
   })
 
 /**
@@ -26713,6 +26492,42 @@ export const useWatchLiquidityDeployerModulePendingVaultCutReturnedToCreatorEven
   /*#__PURE__*/ createUseWatchContractEvent({
     abi: liquidityDeployerModuleAbi,
     eventName: 'PendingVaultCutReturnedToCreator',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"PolFeeBpsUpdated"`
+ */
+export const useWatchLiquidityDeployerModulePolFeeBpsUpdatedEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'PolFeeBpsUpdated',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"ProtocolOwnedLiquidityFunded"`
+ */
+export const useWatchLiquidityDeployerModuleProtocolOwnedLiquidityFundedEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'ProtocolOwnedLiquidityFunded',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"ProtocolOwnedLiquidityFundingSkipped"`
+ */
+export const useWatchLiquidityDeployerModuleProtocolOwnedLiquidityFundingSkippedEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'ProtocolOwnedLiquidityFundingSkipped',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"ProtocolOwnedLiquidityUpdated"`
+ */
+export const useWatchLiquidityDeployerModuleProtocolOwnedLiquidityUpdatedEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'ProtocolOwnedLiquidityUpdated',
   })
 
 /**
@@ -30731,6 +30546,14 @@ export const useReadZRouterOnErc721Received =
     abi: zRouterAbi,
     functionName: 'onERC721Received',
   })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link zRouterAbi}__ and `functionName` set to `"owner"`
+ */
+export const useReadZRouterOwner = /*#__PURE__*/ createUseReadContract({
+  abi: zRouterAbi,
+  functionName: 'owner',
+})
 
 /**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link zRouterAbi}__ and `functionName` set to `"safeExecutor"`

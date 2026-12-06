@@ -1,9 +1,9 @@
 /**
- * AuctionCard (noesis-212) — the settled state must show the creator's net alongside the existing
+ * AuctionCard — the settled state must show the creator's net alongside the existing
  * gross sale line, and the reclaim state must state the 1% cut before the action and never imply
  * an NFT (`reclaimUnsold` is a deposit refund, it never mints).
  *
- * AuctionCard (noesis-353) — the active-state bid form seeds its input at the minimum legal next
+ * AuctionCard — the active-state bid form seeds its input at the minimum legal next
  * bid instead of starting empty, offers a +/- stepper that moves by the auction's own
  * `bidIncrement` and clamps at the floor, and re-seeds when the floor moves (another bid landing
  * while the card is open) as long as the bidder hasn't diverged from the seed by typing or
@@ -107,6 +107,41 @@ describe('AuctionAction — settled', () => {
     expect(net).toContain('0.13 ETH')
     expect(net).toContain('protocol 0.001 ETH')
     expect(net).toContain('vault 0.019 ETH')
+  })
+})
+
+describe('AuctionAction — endedWithBids (settle)', () => {
+  it('warns before settling a sale whose 19% vault cut would be held for retry, not delivered', () => {
+    render(
+      <AuctionAction
+        instance={INSTANCE}
+        // 5_200_000_000_000_000n (0.0052 ETH) * 19 / 100 = 988_000_000_000_000n, under the vault's
+        // 0.001 ETH intake floor.
+        auction={makeAuction({ highBid: 5_200_000_000_000_000n })}
+        config={config}
+        state="endedWithBids"
+        isOwner={false}
+        refetch={() => {}}
+      />,
+    )
+    const warning = screen.getByTestId('erc721-settle-vault-cut-warning').textContent ?? ''
+    expect(warning).toContain('0.001 ETH minimum')
+    expect(warning).toContain('held for retry')
+    expect(warning.toLowerCase()).toContain('retry fails until held cuts reach')
+  })
+
+  it('does not warn once the sale clears the floor', () => {
+    render(
+      <AuctionAction
+        instance={INSTANCE}
+        auction={makeAuction()} // highBid 0.1 ETH — vault cut 0.019 ETH, well above the floor
+        config={config}
+        state="endedWithBids"
+        isOwner={false}
+        refetch={() => {}}
+      />,
+    )
+    expect(screen.queryByTestId('erc721-settle-vault-cut-warning')).toBeNull()
   })
 })
 

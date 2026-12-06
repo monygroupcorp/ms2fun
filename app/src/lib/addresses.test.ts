@@ -1,5 +1,5 @@
 /**
- * Per-chain address resolution (noesis-408).
+ * Per-chain address resolution.
  *
  * The app used to carry one deployment file and one chain id, so "which addresses" was never a
  * question. With Sepolia in the picture it is: a chain-scoped route hands the resolver a chainId and
@@ -64,12 +64,12 @@ test('an address the deployment omits resolves to zero, never to another chainâ€
     chainId: sepoliaChainId,
     contracts: { ...SEPOLIA.contracts },
   }
-  delete partial.contracts.ModuleCypherDeployer
-  delete partial.contracts.CypherSwapRouter
+  delete partial.contracts.ModuleUniV4Deployer
+  delete partial.contracts.ModuleZAMMDeployer
 
   const resolved = addressesFromDeployment(partial)
-  expect(resolved.ModuleCypherDeployer).toBe(ZERO)
-  expect(resolved.CypherSwapRouter).toBe(ZERO)
+  expect(resolved.ModuleUniV4Deployer).toBe(ZERO)
+  expect(resolved.ModuleZAMMDeployer).toBe(ZERO)
   expect(resolved.MasterRegistryV1).toBe(SEPOLIA.contracts.MasterRegistryV1)
 })
 
@@ -85,29 +85,40 @@ test('a placeholder deployment is not reported as deployed', () => {
 })
 
 test('the log-scan floor is per chain', () => {
+  // The anvil file is a committed placeholder, so its floor stays 0; Sepolia's carries the block its
+  // deployment landed at, which is what keeps the app from scanning a public chain from genesis.
+  // The two differing is what makes the lookup testable: an unknown chain gets 0, not Sepolia's floor.
   expect(deployBlockForChain(anvilChainId)).toBe(BigInt(0))
-  expect(deployBlockForChain(sepoliaChainId)).toBe(BigInt(0))
-  // Both shipped files are committed placeholders, so both floors are 0 until a deploy writes them.
-  // The per-chain lookup itself is what this pins: an unknown chain gets 0, not another chain's floor.
+  expect(deployBlockForChain(sepoliaChainId)).toBe(BigInt(11_802_006))
   expect(deployBlockForChain(999)).toBe(BigInt(0))
 })
 
-test('the shipped map carries both chains, and no others', () => {
+test('the shipped map carries mainnet, Sepolia and the local fork, and no others', () => {
   expect(
     Object.keys(addressesByChain)
       .map(Number)
       .sort((a, b) => a - b),
-  ).toEqual([anvilChainId, sepoliaChainId])
+  ).toEqual([1, anvilChainId, sepoliaChainId])
   expect(addressesForChain(sepoliaChainId)).toBeDefined()
-  expect(addressesForChain(1)).toBeUndefined()
-  // Neither chain has been deployed to from a committed file â€” Sepolia's entry is config-to-be-filled.
-  expect(isChainDeployed(sepoliaChainId)).toBe(false)
+  expect(addressesForChain(8453)).toBeUndefined()
+  // Sepolia's file carries a live deployment; the anvil one is the all-zero placeholder a local chain
+  // overwrites at start. Being in the map and being deployed to are separate questions, and the two
+  // chains answering them differently is what keeps this case from passing vacuously.
+  expect(isChainDeployed(sepoliaChainId)).toBe(true)
+  expect(isChainDeployed(anvilChainId)).toBe(false)
 })
 
 test('chain selection defaults to the local fork and refuses an unknown id', () => {
   expect(resolveActiveChainId(undefined)).toBe(anvilChainId)
   expect(resolveActiveChainId('')).toBe(anvilChainId)
   expect(resolveActiveChainId(String(sepoliaChainId))).toBe(sepoliaChainId)
+  expect(resolveActiveChainId('1')).toBe(1)
   expect(() => resolveActiveChainId('8453')).toThrow(/no deployment config/)
   expect(() => resolveActiveChainId('sepolia')).toThrow(/no deployment config/)
+})
+
+test('mainnet resolves to a known chain whose committed record is still the zero placeholder', () => {
+  expect(addressesForChain(1)).toBeDefined()
+  expect(isChainDeployed(1)).toBe(false)
+  expect(deployBlockForChain(1)).toBe(BigInt(0))
 })

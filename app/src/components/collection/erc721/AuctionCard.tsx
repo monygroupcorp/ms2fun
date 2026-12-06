@@ -19,15 +19,15 @@ import { useCollectionChainId } from '../useCollectionChain'
 import { txErrorReason, useTxAction } from '../../ui/useTxAction'
 import { TxButton } from '../../ui/TxButton'
 import { formatReceipt, type MoneyReceipt } from '../../ui/receipt'
-import { fetchJson, jsonOrNull } from '../../../lib/metadata'
+import { ART_BOX, fetchJson, jsonOrNull } from '../../../lib/metadata'
 import { IpfsImage } from '../../ui/IpfsImage'
 import { FiatAmount } from '../../ui/FiatAmount'
-import { truncateAddress } from '../../../lib/format'
+import { formatPrice, truncateAddress } from '../../../lib/format'
 import { deriveAuctionState } from './auctionState'
 import { minNextBid } from './bidMath'
 import { useBidHistory } from './useBidHistory'
 import type { ActiveAuction, AuctionConfig } from './useAuctions'
-import { splitAmount } from '../../../lib/revenueSplit'
+import { splitAmount, strandsVaultCut } from '../../../lib/revenueSplit'
 import styles from './Erc721Auction.module.css'
 
 // Every alignment vault family splits a settlement the same way now — family-blind, via
@@ -95,6 +95,7 @@ export function AuctionCard({
     <li className={styles.card} data-testid="erc721-auction" data-state={state}>
       <div className={styles.cardHeader}>
         <IpfsImage
+          width={ART_BOX.card}
           uri={meta?.image ?? ''}
           alt={title}
           className={styles.thumb}
@@ -214,7 +215,7 @@ function BidForm({
     highBidder: auction.highBidder,
     bidIncrement: config.bidIncrement,
   })
-  // Seeded at the minimum legal next bid (W-B3/noesis-353) rather than starting empty — the bidder
+  // Seeded at the minimum legal next bid rather than starting empty — the bidder
   // never has to derive the floor by hand. `touched` tracks whether the bidder has diverged from the
   // seed (typing, or the +/- stepper); while untouched the field re-seeds itself whenever `min` moves
   // (another bid landing while the card is open), since a stale floor is a guaranteed revert. Once
@@ -376,10 +377,21 @@ function SettleButton({
   const chainId = useCollectionChainId()
   const tx = useTxAction()
   const receipt: MoneyReceipt = auctionSettlementReceipt(auction.highBid, auction.minBid)
+  // Mirrors the WithdrawRow warning (CreatorAdminPanel.tsx): a sale this small rounds its 19%
+  // vault cut under the liquidity vaults' 0.001 ETH intake floor, so settling holds the cut for
+  // retry instead of delivering it, and a retry fails the same way until held cuts clear the floor.
+  const strandedCutWarning = strandsVaultCut(auction.highBid)
+    ? `this settle's 19% vault cut (${formatPrice(splitAmount(auction.highBid).vault)}) is under the vault's 0.001 ETH minimum — it will be held for retry, and retry fails until held cuts reach 0.001 ETH.`
+    : undefined
 
   return (
     <div className={styles.action}>
       {tx.state !== 'success' && <p className={styles.note}>auction ended — ready to settle</p>}
+      {tx.state !== 'success' && strandedCutWarning !== undefined && (
+        <p className={styles.note} data-testid="erc721-settle-vault-cut-warning">
+          {strandedCutWarning}
+        </p>
+      )}
       <TxButton
         state={tx.state}
         onClick={() =>

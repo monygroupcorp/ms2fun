@@ -12,11 +12,16 @@
  * Pure TS (no React/wagmi) so NOEMA can reuse it; the deps are the pure, SSR-safe custom-gateway
  * store (W-A3/A4) and the gateway-health module that owns the ordering.
  */
+import { parseGatewayShapedUri } from '../art/hostingLimits'
 import { customGatewayStore } from '../storage/keys'
+import { normaliseArtServiceBase } from './artServiceBase'
 import {
+  attemptTimeoutMs,
   classifyStatus,
   gatewayKey,
+  isCooling,
   nextAvailableAt,
+  noteFault,
   noteOutcome,
   noteRosterFault,
   noteRosterRecovered,
@@ -26,6 +31,12 @@ import {
   type AttemptOutcome,
 } from './gatewayHealth'
 import { isDocumentResponse, readCappedText } from './untrusted'
+import { gatewayUrl, IPFS_GATEWAYS, type IpfsGateway } from './gateways'
+
+// Re-exported so nothing that already imports these from './uri' has to move. `gateways.ts` is the
+// dependency-free half, shared with the art service, which cannot import this file.
+export { gatewayUrl, IPFS_GATEWAYS, isSubdomainSafeCid } from './gateways'
+export type { GatewayForm, IpfsGateway } from './gateways'
 
 /**
  * Copy shown beside the custom-gateway input: a gateway a user pastes sees every CID they browse.
@@ -36,48 +47,6 @@ import { isDocumentResponse, readCappedText } from './untrusted'
 export const CUSTOM_GATEWAY_PRIVACY_NOTICE =
   'A custom gateway sees every piece of art and metadata you load, along with your IP address. ' +
   'Only use a gateway you run or trust.'
-
-/** How a gateway addresses a CID. */
-export type GatewayForm = 'path' | 'subdomain'
-
-/** One public gateway endpoint. */
-export interface IpfsGateway {
-  /**
-   * The organisation that runs the endpoint. This is the field that matters: entries sharing an
-   * operator share a budget, a CDN config and an outage, so a roster that has re-converged on one
-   * operator is a one-entry roster wearing several hostnames. Check this before adding a host.
-   */
-  operator: string
-  /**
-   * `path`      — base ending in `/ipfs/`; the CID is appended.
-   * `subdomain` — bare host; the URL is built as `https://<cid>.ipfs.<host>/`.
-   */
-  form: GatewayForm
-  base: string
-}
-
-/**
- * Public IPFS gateways, tried in sequence. No backend, account, API key or dashboard of ours —
- * public endpoints only, so the list stays walkawayable.
- *
- * Deliberately spans three independent operators. Ordered by observed retrieval reliability, and
- * kept short: under sequential rotation a long roster is a long tail of failures to walk before
- * giving up.
- *
- * Each entry was checked against a live CID in a real browser (a real Chrome, not a spoofed
- * user-agent) before being listed; documentation alone is not evidence a gateway serves bytes.
- */
-export const IPFS_GATEWAYS: readonly IpfsGateway[] = [
-  // Pinata. Path form only — the public gateway has no wildcard subdomain host.
-  { operator: 'Pinata', form: 'path', base: 'https://gateway.pinata.cloud/ipfs/' },
-  // Filebase. Path form only — subdomain requests to this host do not resolve to content.
-  { operator: 'Filebase', form: 'path', base: 'https://ipfs.filebase.io/ipfs/' },
-  // 4EVERLAND. Subdomain form only: the path endpoint does not respond, and the subdomain host
-  // lower-cases the label, so a CIDv0 sent here comes back as a client error. See
-  // `isSubdomainSafeCid` — CIDv0 pointers skip this entry rather than emitting a URL that 400s.
-  { operator: '4EVERLAND', form: 'subdomain', base: '4everland.io' },
-] as const
-
 /**
  * Per-gateway request timeout — a hung gateway is aborted and the next one is tried.
  *
@@ -89,28 +58,26 @@ export const IPFS_GATEWAYS: readonly IpfsGateway[] = [
 const GATEWAY_TIMEOUT_MS = 12_000
 
 /**
- * True when a CID can be carried in a DNS label without changing meaning.
+ * A gateway-shaped link (`https://<host>/ipfs/<cid>/<path>`) read as the content address it is.
  *
- * Subdomain form gives every CID its own web origin, so anything active in the content can only
- * reach storage belonging to that CID rather than to everything else the gateway serves. It is the
- * form to prefer — but a DNS label is case-insensitive, so only a case-insensitive multibase
- * encoding survives it: base32 (`b…`) and base36 (`k…`) CIDv1. A CIDv0 (`Qm…`) is base58btc and
- * case-SENSITIVE; expressing it as a subdomain requires converting it to CIDv1 first. That
- * conversion needs a multiformats dependency we do not carry here, so CIDv0 pointers stay on
- * path-form gateways instead of being silently mangled.
+ * Hosted art is published under this shape, and so is a lot of art that was never hosted by us: a
+ * creator pastes the link their pinning service showed them. Either way the CID is the real
+ * identity and the host is only one place to get it. Read as an opaque URL, the pointer dies with
+ * that host; read as `ipfs://<cid>/<path>`, it falls back to the roster like any other.
+ *
+ * The host is kept, as `lead`: it is the place the creator chose, and for hosted art the only place
+ * the bytes exist until they move to IPFS. It is tried ahead of the public roster, health-tracked
+ * like a gateway, so a host that has gone quiet cools and is skipped.
  */
-export function isSubdomainSafeCid(cid: string): boolean {
-  return /^(b[a-z2-7]+|k[a-z0-9]+)$/.test(cid)
-}
-
-/** Build the URL for one gateway, or null when this gateway cannot address this CID. */
-export function gatewayUrl(gateway: IpfsGateway, path: string): string | null {
-  if (gateway.form === 'path') return `${gateway.base}${path}`
-  const slash = path.indexOf('/')
-  const cid = slash === -1 ? path : path.slice(0, slash)
-  const rest = slash === -1 ? '' : path.slice(slash + 1)
-  if (!isSubdomainSafeCid(cid)) return null
-  return `https://${cid}.ipfs.${gateway.base}/${rest}`
+function asIpfs(uri: string): { uri: string; lead: IpfsGateway | null } {
+  const trimmed = uri.trim()
+  const shaped = parseGatewayShapedUri(trimmed)
+  if (shaped === null) return { uri: trimmed, lead: null }
+  const base = trimmed.slice(0, trimmed.indexOf('/ipfs/') + '/ipfs/'.length)
+  return {
+    uri: `ipfs://${shaped.cid}${shaped.path}`,
+    lead: { operator: 'origin', form: 'path', base },
+  }
 }
 
 /** Resolve a metadata URI to a fetchable URL for a given gateway (used for ipfs:// fallback). */
@@ -134,9 +101,9 @@ export function resolveUri(uri: string, gatewayIndex = 0): string {
  * to actually spend a request, use {@link resolveCandidates}, which is health-ordered.
  */
 export function resolveUriCandidates(uri: string): string[] {
-  const trimmed = uri.trim()
+  const { uri: trimmed, lead } = asIpfs(uri)
   if (trimmed.startsWith('ipfs://')) {
-    return ipfsUrls(ipfsPath(trimmed), getIpfsGateways())
+    return ipfsUrls(ipfsPath(trimmed), withLead(getIpfsGateways(), lead))
   }
   return [resolveUri(trimmed)]
 }
@@ -160,16 +127,23 @@ export function isResolvableUri(uri: string | undefined | null): uri is string {
  */
 export function isImmutableUri(uri: string | undefined | null): uri is string {
   if (!isResolvableUri(uri)) return false
-  return /^(ipfs:\/\/|ar:\/\/|data:)/.test(uri.trim())
+  // A gateway-shaped https link is a CID and a path, so it is as fixed as the ipfs:// form.
+  return /^(ipfs:\/\/|ar:\/\/|data:)/.test(asIpfs(uri).uri)
 }
 
 /**
  * Stable cache key for a pointer's CONTENT, independent of which gateway serves it: `ipfs://QmX`
  * and `ipfs://ipfs/QmX` are one entry. Non-ipfs pointers key on the trimmed pointer itself.
  */
-export function contentKey(uri: string): string {
-  const trimmed = uri.trim()
-  return trimmed.startsWith('ipfs://') ? `ipfs://${ipfsPath(trimmed)}` : trimmed
+export function contentKey(uri: string, width?: ArtWidth): string {
+  // A gateway-shaped link and its ipfs:// form are the same content, so they share one entry.
+  const trimmed = asIpfs(uri).uri
+  const base = trimmed.startsWith('ipfs://') ? `ipfs://${ipfsPath(trimmed)}` : trimmed
+  // A resized variant is DIFFERENT BYTES under the same CID, so it cannot share the pointer's key.
+  // Without this suffix a grid that cached a 320 px thumbnail would serve that thumbnail to the
+  // detail view asking the same pointer for full size, and the art would render blurry with
+  // nothing in the network tab to explain why.
+  return width === undefined ? base : `${base}@${width}`
 }
 
 /** ipfs://CID[/path] (and ipfs://ipfs/CID) → `CID[/path]`. */
@@ -215,6 +189,17 @@ export function getIpfsGateways(
 }
 
 /**
+ * The roster with a pointer's own host placed after the viewer's custom gateway (their explicit
+ * choice still comes first) and ahead of the public set.
+ */
+function withLead(gateways: IpfsGateway[], lead: IpfsGateway | null): IpfsGateway[] {
+  if (lead === null) return gateways
+  const rest = gateways.filter((g) => g.base !== lead.base)
+  const custom = rest.filter((g) => g.operator === 'custom')
+  return [...custom, lead, ...rest.filter((g) => g.operator !== 'custom')]
+}
+
+/**
  * The health-ordered URLs to try for a pointer, best-first, each tagged with the gateway identity
  * whose health it reports to.
  *
@@ -227,16 +212,180 @@ export function getIpfsGateways(
  * ar:/http/data resolve to a single URL with no gateway identity — there is nothing to rotate to
  * and no shared bucket to protect.
  */
-export function resolveCandidates(uri: string): UriCandidate[] {
-  const trimmed = uri.trim()
+export function resolveCandidates(uri: string, width?: ArtWidth): UriCandidate[] {
+  const { uri: trimmed, lead } = asIpfs(uri)
   if (!trimmed.startsWith('ipfs://')) return [{ url: resolveUri(trimmed), gatewayKey: null }]
   const path = ipfsPath(trimmed)
   const candidates: UriCandidate[] = []
-  for (const gateway of orderGateways(usableGateways(path))) {
+  // The art service first when one is configured and a size was asked for: it answers from an edge
+  // cache on our own quota, where a public gateway answers on the viewer's and meters them for it.
+  if (width !== undefined) {
+    const url = artServiceUrl(path, width)
+    if (url) candidates.push({ url, gatewayKey: ART_SERVICE_KEY })
+  }
+  // Gateways stay underneath, and they serve the ORIGINAL rather than a variant. A viewer whose
+  // art service is cold, over budget or gone therefore sees the right art at the wrong size, which
+  // is a slower page and not a broken one.
+  candidates.push(...rosterCandidates(path, lead))
+  return candidates
+}
+
+/**
+ * The public roster's candidates for a path, health-ordered, cooling entries dropped.
+ *
+ * A pointer's own host (`lead`, see {@link asIpfs}) is placed OUTSIDE the health ordering: ahead of
+ * the public set while it is healthy, last while it is cooling. Ranked among them by latency it
+ * would often lose to a fast public gateway, and for hosted art a public gateway has no copy — it
+ * would spend its whole timeout looking before the one host that does is asked.
+ */
+function rosterCandidates(path: string, lead: IpfsGateway | null = null): UriCandidate[] {
+  const candidates: UriCandidate[] = []
+  const ordered = orderGateways(usableGateways(path))
+  const withHost =
+    lead === null || gatewayUrl(lead, path) === null
+      ? ordered
+      : isCooling(gatewayKey(lead))
+        ? [...ordered, lead]
+        : withLead(ordered, lead)
+  for (const gateway of withHost) {
     const url = gatewayUrl(gateway, path)
     if (url) candidates.push({ url, gatewayKey: gatewayKey(gateway) })
   }
   return candidates
+}
+
+/**
+ * Where to ask for a metadata DOCUMENT: the art service first when one is configured, then the same
+ * public roster in the same health order.
+ *
+ * Separate from {@link resolveCandidates} because the two differ in the one way that matters — a
+ * document has no width and no variants — and a shared function with a mode flag would read as
+ * though it did. The service reports against {@link ART_SERVICE_KEY} here exactly as it does for
+ * art, so one service that is down, over budget or switched off cools once and is skipped by both.
+ */
+export function resolveMetaCandidates(uri: string): UriCandidate[] {
+  const { uri: trimmed, lead } = asIpfs(uri)
+  if (!trimmed.startsWith('ipfs://')) return [{ url: resolveUri(trimmed), gatewayKey: null }]
+  const path = ipfsPath(trimmed)
+  const candidates: UriCandidate[] = []
+  const url = metaServiceUrl(path)
+  if (url) candidates.push({ url, gatewayKey: ART_SERVICE_KEY })
+  candidates.push(...rosterCandidates(path, lead))
+  return candidates
+}
+
+/**
+ * The widths the art service may be asked for, smallest first.
+ *
+ * A LADDER RATHER THAN A FREE PARAMETER, and the reason is cost: every distinct (image, width) pair
+ * is a separate transformation that is paid for once and stored forever. A component passing its
+ * own measured pixel width would mint a new variant per viewport, which is an unbounded bill and a
+ * cache that never hits. Callers ask for what they need and {@link snapArtWidth} rounds up to a rung.
+ *
+ *  - 320  — a grid card. What the collection wall actually needs.
+ *  - 640  — a card on a dense desktop grid, and a phone at 2x.
+ *  - 1024 — the detail view.
+ *
+ * Above the top rung the original is served untouched, so large art is never upscaled into a
+ * variant that is bigger than the thing it came from.
+ */
+export const ART_WIDTHS = [320, 640, 1024] as const
+
+/** One of {@link ART_WIDTHS}. */
+export type ArtWidth = (typeof ART_WIDTHS)[number]
+
+/** Round a wanted width UP to the nearest rung, so a variant is never smaller than asked for. */
+export function snapArtWidth(wanted: number): ArtWidth {
+  for (const rung of ART_WIDTHS) if (wanted <= rung) return rung
+  return ART_WIDTHS[ART_WIDTHS.length - 1]!
+}
+
+/**
+ * The CSS widths to hand `IpfsImage`'s `width` prop, named by the ROLE the art plays rather than by
+ * a rung. A call site says what kind of thing it is rendering; the component multiplies by the
+ * device pixel ratio and {@link snapArtWidth} picks the rung, so nothing here has to be exact and
+ * no component needs to know the ladder.
+ *
+ * These are intentionally few. Every distinct rung a caller reaches is an object the cache stores
+ * and the bill pays for once, so the vocabulary is three roles and not a measurement per component.
+ *
+ * Between two roles, pick the LARGER. Over-asking by one rung costs a bigger transfer; under-asking
+ * puts visibly soft art on a launchpad whose whole subject is the art.
+ */
+export const ART_BOX = {
+  /** A small chip: an avatar, a target logo, a tile in a dense strip. Boxes up to about 7rem. */
+  thumb: 112,
+  /** A card on a wall or a gallery grid — the `minmax(190px, 1fr)` shape the collection wall uses. */
+  card: 224,
+  /** The piece itself, shown to be looked at: a detail view, a hero cover, a profile banner. */
+  full: 1024,
+} as const
+
+/** Health key for the art service, so it cools down and is skipped exactly like a gateway. */
+export const ART_SERVICE_KEY = 'art-service'
+
+/**
+ * Base URL of the art delivery service, or null when none is configured.
+ *
+ * Read from the environment rather than written here on purpose: the hostname belongs to a
+ * deployment, and `app/scripts/ipfs-dist/RUNBOOK.md` section 2 keeps deployment identifiers out of
+ * this repository. UNSET IS A SUPPORTED STATE and is what every test and local build runs in — the
+ * roster then behaves exactly as it did before this existed.
+ */
+function artServiceBase(): string | null {
+  return normaliseArtServiceBase(import.meta.env.VITE_ART_SERVICE)
+}
+
+/**
+ * Whether a deployment has an art service at all.
+ *
+ * Callers ask before they let a width reach a cache key. With no service every width resolves to the
+ * same original off the same roster, so keying by width there would split one request per CID into
+ * one per ROLE — a wall card and a detail view fetching identical bytes twice, which is the opposite
+ * of what the art cache is for.
+ */
+export function artServiceConfigured(): boolean {
+  return artServiceBase() !== null
+}
+
+/** The art service URL for a path at a width, or null when no service is configured. */
+export function artServiceUrl(path: string, width: ArtWidth): string | null {
+  const base = artServiceBase()
+  return base === null ? null : `${base}/art/${path}?w=${width}`
+}
+
+/**
+ * The service URL for a metadata document, or null when no service is configured.
+ *
+ * No width, because there are no variants of a JSON document — one path, one answer. It exists at
+ * all because the JSON is the FIRST request a card makes and the one that names the art's CID: a
+ * grid that took art from the service and metadata from a public gateway still spent one metered
+ * third-party request per card, still before anything appeared on screen.
+ */
+export function metaServiceUrl(path: string): string | null {
+  const base = artServiceBase()
+  return base === null ? null : `${base}/meta/${path}`
+}
+
+/**
+ * The service URL that warms a new collection's first grid, or null when no service is configured
+ * or the base is not one the service can warm.
+ *
+ * The base is the collection's per-token base, which the contract composes as `<base><tokenId>`; the
+ * service reads piece `n` at `<path>/<n>`, so only a base that ends in `/` maps onto that, and any
+ * other shape is left alone rather than warmed at the wrong paths. `ipfs://` and gateway-shaped
+ * bases (hosted uploads are published under the second) both reduce to the same IPFS path.
+ */
+export function warmServiceUrl(tokenBase: string): string | null {
+  const base = artServiceBase()
+  if (base === null) return null
+  const trimmed = tokenBase.trim()
+  if (!trimmed.endsWith('/')) return null
+  const native = /^ipfs:\/\/(?:ipfs\/)?([A-Za-z0-9]{46,}(?:\/[^?#\s]*)?)$/.exec(trimmed)
+  const shaped = parseGatewayShapedUri(trimmed)
+  const path = native?.[1] ?? (shaped === null ? null : `${shaped.cid}${shaped.path}`)
+  if (path === null) return null
+  return `${base}/warm/${path.replace(/\/+$/, '')}`
 }
 
 /** One URL to try, and the gateway whose health an attempt at it reports to (null = not a gateway). */
@@ -246,8 +395,8 @@ export interface UriCandidate {
 }
 
 /** Every gateway that can address this path at all, regardless of health. */
-function usableGateways(path: string): IpfsGateway[] {
-  return getIpfsGateways().filter((gateway) => gatewayUrl(gateway, path) !== null)
+function usableGateways(path: string, lead: IpfsGateway | null = null): IpfsGateway[] {
+  return withLead(getIpfsGateways(), lead).filter((gateway) => gatewayUrl(gateway, path) !== null)
 }
 
 /**
@@ -255,9 +404,9 @@ function usableGateways(path: string): IpfsGateway[] {
  * first one can be asked again. 0 when at least one is askable now.
  */
 export function retryAtFor(uri: string): number {
-  const trimmed = uri.trim()
+  const { uri: trimmed, lead } = asIpfs(uri)
   if (!trimmed.startsWith('ipfs://')) return 0
-  return nextAvailableAt(usableGateways(ipfsPath(trimmed)))
+  return nextAvailableAt(usableGateways(ipfsPath(trimmed), lead))
 }
 
 /**
@@ -315,11 +464,15 @@ function retryAfterOf(res: Response): number | null {
 }
 
 /** One gateway attempt with its own timeout-abort, linked to the caller's signal. */
-async function fetchOne<T>(url: string, parentSignal: AbortSignal): Promise<Attempt<T>> {
+async function fetchOne<T>(
+  url: string,
+  parentSignal: AbortSignal,
+  budgetMs: number = GATEWAY_TIMEOUT_MS,
+): Promise<Attempt<T>> {
   const ctrl = new AbortController()
   const onParent = () => ctrl.abort()
   parentSignal.addEventListener('abort', onParent, { once: true })
-  const timer = setTimeout(() => ctrl.abort(), GATEWAY_TIMEOUT_MS)
+  const timer = setTimeout(() => ctrl.abort(), budgetMs)
   try {
     const res = await fetch(url, { signal: ctrl.signal })
     const outcome = classifyResponse(res)
@@ -353,7 +506,7 @@ export async function fetchJson<T = unknown>(
   signal?: AbortSignal,
 ): Promise<MetadataResult<T>> {
   if (!isResolvableUri(uri)) return NOT_FOUND
-  const trimmed = uri.trim()
+  const { uri: trimmed, lead } = asIpfs(uri)
 
   // Non-ipfs: a single resolve + fetch. No gateway roster, so nothing to rotate or to cool.
   if (!trimmed.startsWith('ipfs://')) {
@@ -380,9 +533,13 @@ export async function fetchJson<T = unknown>(
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
 
   const path = ipfsPath(trimmed)
-  const addressable = usableGateways(path)
+  const addressable = usableGateways(path, lead)
   if (addressable.length === 0) return NOT_FOUND
-  const candidates = resolveCandidates(trimmed)
+  const candidates = resolveMetaCandidates(uri)
+  // Counted apart from the candidate list, which may hold the art service as well. With every
+  // gateway cooling, the service is still worth asking — it answers on OUR quota, which is the whole
+  // point of it — but a request that only ever reached the service says NOTHING about the roster.
+  const rosterCandidateCount = candidates.filter((c) => c.gatewayKey !== ART_SERVICE_KEY).length
   if (candidates.length === 0) {
     // Every gateway that could serve this CID is in cooldown. Firing at them anyway is precisely
     // what keeps the window from clearing, so we report the state instead of spending the request.
@@ -400,9 +557,24 @@ export async function fetchJson<T = unknown>(
   let sawMissing = false
   try {
     for (const candidate of candidates) {
-      const attempt = await fetchOne<T>(candidate.url, stop.signal)
+      // A gateway on probation is given a short budget rather than the full one, so an endpoint
+      // that accepts and then goes quiet stops costing every load the whole timeout.
+      const budget = attemptTimeoutMs(candidate.gatewayKey, GATEWAY_TIMEOUT_MS)
+      const started = Date.now()
+      const attempt = await fetchOne<T>(candidate.url, stop.signal, budget)
+      const elapsed = Date.now() - started
       if (candidate.gatewayKey) {
-        noteOutcome(candidate.gatewayKey, attempt.outcome, attempt.retryAfterMs)
+        if (attempt.outcome === 'fault' && elapsed >= budget * 0.9) {
+          noteFault(candidate.gatewayKey, Date.now(), 'silent')
+        } else {
+          noteOutcome(
+            candidate.gatewayKey,
+            attempt.outcome,
+            attempt.retryAfterMs,
+            Date.now(),
+            elapsed,
+          )
+        }
       }
       if (attempt.outcome === 'ok') {
         noteRosterRecovered()
@@ -414,8 +586,18 @@ export async function fetchJson<T = unknown>(
     // Every gateway tried faulted — no ok, no throttle, no missing anywhere in the roster. That is
     // the starvation signal `GatewayThrottleNotice` needs; anything else (a throttle or a missing
     // mixed in) means the roster is still answering, so the streak resets instead.
-    if (!sawThrottle && !sawMissing) noteRosterFault()
-    else noteRosterRecovered()
+    //
+    // ONLY WHEN A GATEWAY WAS ACTUALLY TRIED. With every gateway cooling and only the art service in
+    // the list, a service failure would otherwise be filed as roster starvation and could raise a
+    // banner telling the viewer that public gateways are slow when none of them was asked. The
+    // streak is left exactly as it was: nothing was learned about the roster either way.
+    if (rosterCandidateCount === 0) {
+      // nothing observed about the roster
+    } else if (!sawThrottle && !sawMissing) {
+      noteRosterFault()
+    } else {
+      noteRosterRecovered()
+    }
   } catch (err) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     throw err

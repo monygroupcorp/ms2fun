@@ -8,7 +8,7 @@
   ],
   "contracts": [
     {
-      "$comment": "Deployed once by contracts/script/DeployCore.sol. PromotionBadges is excluded on purpose: DeployCore parks it pre-testnet and never constructs it, so it has no surface a wallet can reach."
+      "$comment": "Deployed once by contracts/script/DeployCore.sol."
     },
     {
       "name": "MasterRegistryV1",
@@ -31,6 +31,10 @@
       "artifact": "ProfileRegistry.sol"
     },
     {
+      "name": "CurationRegistry",
+      "artifact": "CurationRegistry.sol"
+    },
+    {
       "name": "GlobalMessageRegistry",
       "artifact": "GlobalMessageRegistry.sol"
     },
@@ -45,6 +49,10 @@
     {
       "name": "QueryAggregator",
       "artifact": "QueryAggregator.sol"
+    },
+    {
+      "name": "RouteAcquirer",
+      "artifact": "RouteAcquirer.sol"
     },
     {
       "name": "ERC404Factory",
@@ -83,10 +91,6 @@
       "artifact": "ZAMMLiquidityDeployerModule.sol"
     },
     {
-      "name": "CypherLiquidityDeployerModule",
-      "artifact": "CypherLiquidityDeployerModule.sol"
-    },
-    {
       "name": "MerkleGatingModule",
       "artifact": "MerkleGatingModule.sol"
     },
@@ -119,6 +123,10 @@
       "artifact": "UniTitheHookFactory.sol"
     },
     {
+      "name": "AlignmentHookSwapRouter",
+      "artifact": "AlignmentHookSwapRouter.sol"
+    },
+    {
       "$comment": "Deployed once each, and the only way a creator gets a vault."
     },
     {
@@ -132,10 +140,6 @@
     {
       "name": "ZAMMAlignmentVaultFactory",
       "artifact": "ZAMMAlignmentVaultFactory.sol"
-    },
-    {
-      "name": "CypherAlignmentVaultFactory",
-      "artifact": "CypherAlignmentVaultFactory.sol"
     },
     {
       "$comment": "One per creation. These carry most of the surface a buyer or creator ever touches."
@@ -167,10 +171,6 @@
     {
       "name": "ZAMMAlignmentVault",
       "artifact": "ZAMMAlignmentVault.sol"
-    },
-    {
-      "name": "CypherAlignmentVault",
-      "artifact": "CypherAlignmentVault.sol"
     }
   ],
   "interfaces": {
@@ -179,6 +179,10 @@
       "paths": [
         "app/src/routes/HomePage.tsx",
         "app/src/routes/CollectionsPage.tsx",
+        "app/src/routes/CurationsPage.tsx",
+        "app/src/routes/CurationPage.tsx",
+        "app/src/components/curation",
+        "app/src/lib/curation",
         "app/src/routes/LearnPage.tsx",
         "app/src/components/home",
         "app/src/components/CollectionsBrowse.tsx",
@@ -297,36 +301,31 @@
     }
   },
   "aliases": {
-    "$comment": "Hand-written ABI slices in app/src, and the deployed contracts each one addresses. A slice is a real UI path -- useVaultsSummary declares a three-fragment vault ABI because the full one trips TS2589 -- but nothing in the file says which contract it speaks to, so it is said here. One entry is not a slice but another contract's GENERATED binding: the four alignment vaults all implement IAlignmentVault, and useVaultOverview reads the shared selectors (vaultType, accumulatedFees, totalShares) off ANY vault through the endowment family's hooks rather than generating three more bindings for identical selectors. The call is real and the address is the LP vault's, so the credit belongs to the LP vault.",
+    "$comment": "Hand-written ABI slices in app/src, and the deployed contracts each one addresses. A slice is a real UI path -- useVaultsSummary declares a three-fragment vault ABI because the full one trips TS2589 -- but nothing in the file says which contract it speaks to, so it is said here. One entry is not a slice but another contract's GENERATED binding: the three alignment vaults all implement IAlignmentVault, and useVaultOverview reads the shared selectors (vaultType, accumulatedFees, totalShares) off ANY vault through the endowment family's hooks rather than generating two more bindings for identical selectors. The call is real and the address is the LP vault's, so the credit belongs to the LP vault.",
     "vaultSummaryAbi": [
       "AlignmentEndowmentVault",
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ],
     "vaultTypeAbi": [
       "AlignmentEndowmentVault",
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ],
     "alignmentTargetIdAbi": [
       "AlignmentEndowmentVault",
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ],
     "contributionReceivedAbi": [
       "AlignmentEndowmentVault",
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ],
     "vaultCutRedirectedAbi": [
       "AlignmentEndowmentVault",
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ],
     "vaultContributionFailedInstanceAbi": [
       "ERC404BondingInstance",
@@ -335,8 +334,7 @@
     ],
     "vaultContributionFailedModuleAbi": [
       "LiquidityDeployerModule",
-      "ZAMMLiquidityDeployerModule",
-      "CypherLiquidityDeployerModule"
+      "ZAMMLiquidityDeployerModule"
     ],
     "ownerAbi": [
       "*"
@@ -350,8 +348,7 @@
       "DynamicPricingModule",
       "ERC404StakingModule",
       "LiquidityDeployerModule",
-      "ZAMMLiquidityDeployerModule",
-      "CypherLiquidityDeployerModule"
+      "ZAMMLiquidityDeployerModule"
     ],
     "REGISTRY_NAME_ABI": [
       "ComponentRegistry"
@@ -362,8 +359,7 @@
     "VAULT_INFO_ABI": [
       "AlignmentEndowmentVault",
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ],
     "STYLE_ABI": [
       "ERC404BondingInstance",
@@ -373,8 +369,7 @@
     "alignmentEndowmentVaultAbi": {
       "contracts": [
         "UniAlignmentVault",
-        "ZAMMAlignmentVault",
-        "CypherAlignmentVault"
+        "ZAMMAlignmentVault"
       ],
       "functions": [
         "vaultType",
@@ -384,19 +379,16 @@
     },
     "lpVaultAbi": [
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ],
     "benefactorPositionAbi": [
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ],
     "communityPayoutAbi": [
       "AlignmentEndowmentVault",
       "UniAlignmentVault",
-      "ZAMMAlignmentVault",
-      "CypherAlignmentVault"
+      "ZAMMAlignmentVault"
     ]
   },
   "skip": [
@@ -585,10 +577,6 @@
       "why": "The module leg, entered from the instance. See LiquidityDeployerModule.deployLiquidity."
     },
     {
-      "match": "CypherLiquidityDeployerModule.deployLiquidity",
-      "why": "The module leg, entered from the instance. See LiquidityDeployerModule.deployLiquidity."
-    },
-    {
       "match": "*.sweepUnconsumedCoin",
       "why": "The coin backstop behind each deployer module's in-transaction residue return (audit M-1, 2026-09-17). Permissionless, and with no destination to choose: for ERC404 the instance IS its own token, so an instance's coin can only ever go to that instance. There is nothing for a UI to offer and nobody to offer it to -- a graduation that needs it has already gone wrong, and anyone can push the coin home from a block explorer. Deliberately not wired."
     },
@@ -711,8 +699,32 @@
       "why": "A wired venue address. See masterRegistry."
     },
     {
+      "match": "*.acquirer",
+      "why": "A wired venue address: the contract a vault buys its alignment token through. See masterRegistry."
+    },
+    {
+      "match": "*.defaultAcquirer",
+      "why": "A wired venue address, stamped into each vault a factory deploys. See acquirer."
+    },
+    {
       "match": "*.zQuoter",
-      "why": "A wired venue address. See masterRegistry."
+      "why": "A wired venue address: the quoter an acquirer asks for the best route. See masterRegistry."
+    },
+    {
+      "match": "RouteAcquirer.acquireV4",
+      "why": "Called by a Uni vault inside its own convert, with the vault's ETH. A user reaches it through the vault's convert, never directly."
+    },
+    {
+      "match": "RouteAcquirer.acquireVZ",
+      "why": "Called by a ZAMM vault inside its own convert. See acquireV4."
+    },
+    {
+      "match": "RouteAcquirer.knownVenueOf",
+      "why": "Venue wiring fixed when the acquirer is deployed: the pool a token is bought through when no quoted route applies. Changing it is a new acquirer and a rotation. See setVaultAcquirer."
+    },
+    {
+      "match": "RouteAcquirer.QUOTE_GAS",
+      "why": "A constant bounding the gas each per-venue quote may spend. Nothing a user does chooses it or sees it."
     },
     {
       "match": "*.poolManager",
@@ -805,8 +817,16 @@
       "why": "Venue wiring, applied by the factory to the vaults it stamps. See setAcquireRoute."
     },
     {
-      "match": "*.setZQuoter",
-      "why": "Venue wiring. See setAcquireRoute."
+      "match": "*.setAcquirer",
+      "why": "Venue wiring, changed by governance: rotating a vault's acquirer repairs a routing defect. Reached only through the factory. See setVaultAcquirer."
+    },
+    {
+      "match": "*.setVaultAcquirer",
+      "why": "Venue wiring, changed by governance through the Timelock, not from a browser."
+    },
+    {
+      "match": "*.setDefaultAcquirer",
+      "why": "Venue wiring, changed by governance: the acquirer vaults deployed from now on get. See setVaultAcquirer."
     },
     {
       "match": "*.setPriceValidator",
@@ -845,12 +865,12 @@
       "why": "Moves the PROTOCOL_ROLE key. Same class as an ownership transfer, and kept out of the app for the same reason."
     },
     {
-      "match": "*Factory.deployVault",
-      "why": "onlyOwner: vaults are stamped by the protocol when a target is curated, in the same operator run that curates it. A creator reaches a vault by aligning to a target, never by deploying one."
+      "match": "*.setHookOwner",
+      "why": "Moves the owner stamped into every graduation hook the factory goes on to deploy. Same class as transferProtocolRole: a key the governance handover moves (script/MigrateOwnership.s.sol), not a button in a web build."
     },
     {
-      "match": "*Factory.createVault",
-      "why": "onlyOwner. See deployVault."
+      "match": "*Factory.deployVault",
+      "why": "onlyOwner: vaults are stamped by the protocol when a target is curated, in the same operator run that curates it. A creator reaches a vault by aligning to a target, never by deploying one."
     },
     {
       "match": "*Factory.computeVaultAddress",
@@ -920,10 +940,6 @@
     {
       "match": "*.MIN_*",
       "why": "A compile-time constant. See MAX_*."
-    },
-    {
-      "match": "*.TICK_*",
-      "why": "A compile-time constant: the fixed tick range a vault's position is opened at. See MAX_*."
     },
     {
       "match": "*.*_BPS",
@@ -1100,7 +1116,7 @@
       "why": "The reverse index behind resolveName, which the app reads."
     },
     {
-      "$comment": "--- the alignment vault's benefactor surface. A benefactor is an ADDRESS, not necessarily a collection instance: UniAlignmentVault and ZAMMAlignmentVault credit `msg.sender` straight out of `receive()`, and all three liquidity families credit whatever address `receiveContribution` names, which carries no caller gate. So a wallet that sends a vault ETH holds real shares, a real claim and a real delegation, and the three liquidity families' benefactor surface is the vault page's `BenefactorPosition`. Only the endowment family is skipped here, and for a contract reason: it implements the three writes by reverting `NotSupported`. ---"
+      "$comment": "--- the alignment vault's benefactor surface. A benefactor is an ADDRESS, not necessarily a collection instance: UniAlignmentVault and ZAMMAlignmentVault credit `msg.sender` straight out of `receive()`, and both liquidity families credit whatever address `receiveContribution` names, which carries no caller gate. So a wallet that sends a vault ETH holds real shares, a real claim and a real delegation, and both liquidity families' benefactor surface is the vault page's `BenefactorPosition`. Only the endowment family is skipped here, and for a contract reason: it implements the three writes by reverting `NotSupported`. ---"
     },
     {
       "match": "AlignmentEndowmentVault.claimFees",
@@ -1128,7 +1144,7 @@
     },
     {
       "match": "AlignmentEndowmentVault.getBenefactorContribution",
-      "why": "The interface's generic contribution read, skipped for the endowment family alone. On the endowment a benefactor IS always a collection instance -- nothing credits a wallet, because there is no `receive()` path in -- and this read now returns `principalOf`: LIVE principal that FALLS as the curated target deploys it, since the vesting/escrow duality was deleted. The figures its creator acts on are `principalOf`, `vestedOf` and `pendingYieldOf`, which the collection's vault panel shows. `usePortfolio`/`PortfolioPanels` reads this figure through the QueryAggregator's batch (`v.contribution`) purely as a nonzero-position gate and, on the Outbound ledger, as a displayed number -- which family-blindly renders an endowment donor's contribution falling over time with no caption saying why. Whether that is the intended read is a product question, not a UI bug this pass fixes. On the three liquidity families the same read is the vault page's benefactor position, and is claimed rather than skipped."
+      "why": "The interface's generic contribution read, skipped for the endowment family alone. On the endowment a benefactor IS always a collection instance -- nothing credits a wallet, because there is no `receive()` path in -- and this read now returns `principalOf`: LIVE principal that FALLS as the curated target deploys it, since the vesting/escrow duality was deleted. The figures its creator acts on are `principalOf`, `vestedOf` and `pendingYieldOf`, which the collection's vault panel shows. `usePortfolio`/`PortfolioPanels` reads this figure through the QueryAggregator's batch (`v.contribution`) purely as a nonzero-position gate and, on the Outbound ledger, as a displayed number -- which family-blindly renders an endowment donor's contribution falling over time with no caption saying why. Whether that is the intended read is a product question, not a UI bug this pass fixes. On both liquidity families the same read is the vault page's benefactor position, and is claimed rather than skipped."
     },
     {
       "match": "AlignmentEndowmentVault.getBenefactorShares",
@@ -1206,18 +1222,6 @@
       "why": "The Aave static-aToken the endowment holds its position in -- a wired address. See masterRegistry."
     },
     {
-      "match": "*.positionManager",
-      "why": "A wired venue address (the LP position manager). See masterRegistry."
-    },
-    {
-      "match": "*.swapRouter",
-      "why": "A wired venue address (the periphery router the vault swaps through). See masterRegistry."
-    },
-    {
-      "match": "*.algebraFactory",
-      "why": "A wired venue address (the Algebra factory that names the vault's pool). See masterRegistry."
-    },
-    {
       "match": "*.v3Factory",
       "why": "A wired venue address (the v3 factory the price validator reads reference pools from). See masterRegistry."
     },
@@ -1254,14 +1258,6 @@
       "why": "The vault's pool identifier. See v4PoolKey."
     },
     {
-      "match": "*.lpPool",
-      "why": "The vault's pool address. See v4PoolKey."
-    },
-    {
-      "match": "*.lpTokenId",
-      "why": "The NFT id of the vault's LP position. See v4PoolKey."
-    },
-    {
       "match": "*.lpBalance",
       "why": "The vault's LP balance in the venue's own units. See v4PoolKey."
     },
@@ -1276,10 +1272,6 @@
     {
       "match": "*.lastTickUpper",
       "why": "The upper bound of the range the vault last added to. See v4PoolKey."
-    },
-    {
-      "match": "*.tokenIsZero",
-      "why": "Whether the alignment token sorts as currency0 in the vault's pool. Ordering bookkeeping the vault needs to read its own position; it says nothing to a reader."
     },
     {
       "match": "*.validateCurrentPoolKey",
@@ -1478,6 +1470,10 @@
     {
       "match": "*.implementation",
       "why": "The clone template a factory stamps from -- a deploy fact. See vaultImplementation."
+    },
+    {
+      "match": "*.instanceImplementation",
+      "why": "The clone template a collection factory stamps each instance from -- a deploy fact. See vaultImplementation."
     },
     {
       "match": "*.alignmentHookFactory",
@@ -1753,7 +1749,7 @@
     },
     {
       "match": "TierRevealModule.tiers",
-      "why": "TierRevealModule was retired (noesis-141). Its bindings stay generated so a collection deployed against it still renders, but nothing new resolves through it and no surface configures one."
+      "why": "TierRevealModule was retired. Its bindings stay generated so a collection deployed against it still renders, but nothing new resolves through it and no surface configures one."
     },
     {
       "match": "TierRevealModule.tierCount",

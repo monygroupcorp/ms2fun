@@ -1,0 +1,4 @@
+# Files that predate tools/check-process-language.mjs and still carry what it refuses.
+# The list only shrinks: the check fails on an entry whose file is clean, so a cleanup removes
+# its entries in the same change. Do not add to it; fix the file instead.
+

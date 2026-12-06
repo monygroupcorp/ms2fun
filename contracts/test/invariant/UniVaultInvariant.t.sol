@@ -16,6 +16,7 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
 import { UniVaultHandler } from "./handlers/UniVaultHandler.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 contract UniVaultInvariantTest is StdInvariant, Test {
     TestableUniAlignmentVault public vault;
@@ -56,6 +57,9 @@ contract UniVaultInvariantTest is StdInvariant, Test {
             IAlignmentRegistry(address(mockAlignmentRegistry)),
             TARGET_ID,
             treasury
+        );
+        vault.setAcquirer(
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
 
         PoolKey memory mockPoolKey = PoolKey({

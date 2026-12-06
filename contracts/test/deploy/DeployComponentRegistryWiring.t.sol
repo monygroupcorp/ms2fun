@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import { Test } from "forge-std/Test.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 import { MasterRegistryV1 } from "../../src/master/MasterRegistryV1.sol";
@@ -13,7 +13,7 @@ import { TokenTierBandResolver } from "../../src/metadata/TokenTierBandResolver.
 import { FreeMintParams } from "../../src/interfaces/IFactoryTypes.sol";
 import { GatingScope } from "../../src/gating/IGatingModule.sol";
 
-/// @notice noesis-129 regression guard. `DeployCore` must wire
+/// @notice Regression guard. `DeployCore` must wire
 ///         `masterRegistry.setComponentRegistry(componentRegistry)` — without it
 ///         `MasterRegistryV1.componentRegistry()` stays `address(0)` on every deploy and
 ///         `MetadataResolverRouter.initResolvers` (the seal, read by every overlay/tier stack) reverts
@@ -49,9 +49,9 @@ contract DeployComponentRegistryWiringTest is Test {
             name: "Chainlink",
             description: "Test alignment target",
             deployUniVault: true,
-            deployCypherVault: false,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;
@@ -59,8 +59,6 @@ contract DeployComponentRegistryWiringTest is Test {
         cfg.v4PoolManager = address(1);
         cfg.v3Factory = address(0);
         cfg.v2Factory = address(0);
-        cfg.cypherPositionManager = address(0);
-        cfg.cypherRouter = address(0);
         cfg.zamm = address(0);
         cfg.zrouter = address(0);
         cfg.safe = address(0);
@@ -78,7 +76,7 @@ contract DeployComponentRegistryWiringTest is Test {
         cfg.jsonOutputPath = "";
     }
 
-    /// @dev The pointer DeployCore forgot to set (fixed in noesis-129): non-zero AND the deployed registry.
+    /// @dev The pointer DeployCore once forgot to set: non-zero AND the deployed registry.
     function test_deployCore_wiresComponentRegistryPointer() public view {
         address wired = address(MasterRegistryV1(s.masterRegistry()).componentRegistry());
         assertTrue(wired != address(0), "componentRegistry pointer must be non-zero after deploy");

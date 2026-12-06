@@ -539,30 +539,6 @@ outline-offset: 2px;
 
 ---
 
-## Implementation Status
-
-### ✅ Phase 1: Foundation
-- [ ] Create new global.css with tokens
-- [ ] Create component base styles
-- [ ] Test light/dark mode switching
-- [ ] Accessibility audit
-
-### 📋 Phase 2: Components
-- [ ] Buttons (primary, secondary, ghost)
-- [ ] Cards
-- [ ] Forms (inputs, labels, validation)
-- [ ] Data tables
-- [ ] Navigation
-- [ ] Modals
-
-### 📋 Phase 3: Migration
-- [ ] Update existing components
-- [ ] Remove old design system files
-- [ ] Update documentation
-- [ ] Visual regression testing
-
----
-
 ## Usage Guidelines
 
 ### Do's
@@ -623,5 +599,4 @@ Every monochrome choice is a rejection of manipulation.
 
 *Design System V2: Gallery Brutalism*
 *Version: 1.0*
-*Status: In Development*
-*Last Updated: 2026-02-18*
+*Implemented in `app/src/styles/tokens.css`*

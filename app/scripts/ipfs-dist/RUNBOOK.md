@@ -27,14 +27,110 @@ resolves to the one document that is actually pinned. The same reasoning is why 
 under a path-prefixed gateway URL (`/ipfs/<cid>/…`) a root-anchored asset URL leaves the pin
 entirely. `scripts/ipfs-dist/smoke.ts` asserts both against the emitted bytes on every ipfs build.
 
+## One command per chain
+
+Steps 1 and 2 below are one command, and the check after step 3 is another. The chain is named by
+the command, never inferred from the shell:
+
+```
+cd app
+export VITE_ART_SERVICE=https://<your-art-service>
+export PINATA_JWT=…   # in your shell only; omit it to build and record without pinning
+pnpm release:sepolia  # or: pnpm release:mainnet
+```
+
+It refuses a `VITE_CHAIN_ID` other than the chain it was named for (11155111 or 1), a dirty tree,
+and a HEAD that is not `origin/main`; runs `publish:preflight --probe` and `build:ipfs`; copies the CAR to
+`releases/noesis_v<N>.car` beside a `noesis_v<N>.json` record (commit, CID, art service, CAR
+sha256, chain id); and with `PINATA_JWT` set pins the CAR to Pinata under the same name, failing unless Pinata
+reports the CAR's root. `releases/` is git-ignored: the record is the operator's, the pin is the
+copy that matters.
+
+Then point both names at the printed CID:
+
+```
+export MAINNET_RPC_URL=…              # an Ethereum mainnet RPC endpoint
+export NOESIS_NAMES_ACCOUNT=<name>    # a Foundry keystore account (`cast wallet list`) that owns both names
+pnpm release:point <cid>              # simulates against mainnet; signs nothing
+pnpm release:point <cid> --broadcast  # one password prompt, one transaction per name
+```
+
+noesis.gwei and noesis.wei are NameNFT tokens on Ethereum mainnet, and each contract holds its own
+records. `setContenthash` accepts only the name's owner (no operator or delegate path), so the
+keystore account must be the account that owns the names, imported once with
+`cast wallet import <name> --interactive`. The command runs `contracts/script/PointNoesisNames.s.sol`,
+which refuses a CID that is not CIDv1 dag-pb, a signer that does not own both names and an expired
+name, all before anything is sent. After `--broadcast` it reads both records from the chain and
+fails unless they equal the new contenthash. It is two transactions rather than one: a single transaction would need the owner
+account delegated to a pointing contract with EIP-7702, replacing any delegation its wallet already
+uses, while two plain calls need nothing deployed.
+
+Then:
+
+```
+pnpm release:verify <cid> sepolia     # or: pnpm release:verify <cid> mainnet
+```
+
+It polls noesis.gwei.domains and noesis.wei.domains until both serve `<cid>`, then fails unless the
+served `index.html` equals the local build, the scripts it loads bake the named chain's
+`VITE_CHAIN_ID` and that chain's master registry (read from `src/config/<chain>-deployment.json`),
+and a gateway other than the names' and the pinning host's retrieves the CID.
+
+### Mainnet differences
+
+- **It refuses to build until the chain has a record.** `build:ipfs` runs `assert-chain-set.ts`,
+  which refuses a `src/config/mainnet-deployment.json` that still carries zero addresses or the
+  epoch `generatedAt`. That file is written on launch day by `scripts/dev-chain/sepolia-config.ts
+--chain mainnet` (`docs/MAINNET-DEPLOY-RUNBOOK.md` §4), so a mainnet site cannot be pinned before
+  the protocol it points at exists.
+- **The names serve one chain at a time.** `release:point` repoints noesis.gwei and noesis.wei
+  together. Pointing them at a mainnet CID takes the Sepolia site off those names; the Sepolia CID
+  stays pinned and reachable at any gateway as `/ipfs/<cid>/`.
+- **The release numbers are shared.** Both chains count `noesis_v<N>` in one sequence, so a mainnet
+  release never reuses a Sepolia number; the record's `chainId` says which chain a release is for.
+- **The art service's upload worker is per chain.** Its `UPLOAD_CHAIN_ID`, `UPLOAD_RPC_URL` and
+  `UPLOAD_REGISTRY` name one chain (`docs/SEPOLIA-DEPLOY-RUNBOOK.md` §7.1.2); a mainnet bundle that
+  offers uploads needs a worker configured for chain 1.
+
 ## Steps
 
 ### 1. Build and package
 
 ```
 cd app
+export VITE_CHAIN_ID=<chain>  VITE_ART_SERVICE=https://<your-art-service>
+pnpm publish:preflight --probe        # refuses a build that would ship art delivery off
 pnpm build:ipfs
 ```
+
+**`VITE_ART_SERVICE` is part of the build, not of the running site**, and forgetting it is a silent
+downgrade rather than an error — which is why the preflight above refuses it rather than leaving
+this paragraph to be remembered. `--probe` goes further and asks the origin itself, because a
+hostname whose DNS resolves but whose worker route was never bound answers every request with the
+provider's own 404 and looks entirely healthy. Vite inlines the value, so a bundle built without it has no art
+service at all: every card fetches its metadata and then its full-size art from a public IPFS gateway
+on each visitor's own metered IP, which is the grey-grid first impression `services/art/` exists to
+remove. Nothing breaks, nothing warns, and the only symptom is that the site is slow for strangers.
+
+**`VITE_ART_HOST` is baked in the same way.** It names the art host the wizard's **Upload art**
+option talks to, and `app/.env.production` sets it, so a release offers uploads unless the shell
+clears it (`VITE_ART_HOST=`). The worker behind it must already accept uploads — see
+`docs/SEPOLIA-DEPLOY-RUNBOOK.md` §7.1.2 and `services/art/README.md`.
+
+Three consequences of it being baked in, all of which follow from the pin being immutable:
+
+- **The service URL is published permanently.** It is in the pinned CID, which is public and cannot be
+  edited. That is fine — it is a hostname a browser would reveal anyway — but it is not revocable.
+- **Changing or retiring the service is a rebuild.** New value → new bundle → new CID → re-pin →
+  update the gwei record. There is no way to re-point a build that is already pinned.
+- **An old CID keeps pointing at it forever.** Anyone holding a superseded link keeps addressing that
+  hostname. This is survivable by design and not by luck: the app treats a service that is down, over
+  budget or switched off exactly as it treats a cooling gateway — it cools it and falls back to the
+  public roster — so a retired service makes an old pin slower, never broken.
+
+It also qualifies the determinism below: the CID is a function of the commit **and of this variable**.
+Two builds at one commit with different values are two different releases. Record the value you used
+beside the CID.
 
 This runs the ipfs-target vite build, then the path-prefix smoke, then the packer. It prints:
 
@@ -44,9 +140,10 @@ ipfs-dist: car    …/app/dist/ipfs.car (<bytes> bytes, <n> blocks)
 ipfs-dist: root   bafy…
 ```
 
-`root` is the release CID. It is a function of the commit: run the build twice from a clean checkout
-at the same commit and both the CID and the CAR bytes are identical (`pack.test.ts` pins the
-packing half of that; the vite half is the standard content-hashed output plus the commit stamp).
+`root` is the release CID. It is a function of the commit and of the build variables above: run the
+build twice from a clean checkout at the same commit with the same `VITE_ART_SERVICE` and both the
+CID and the CAR bytes are identical (`pack.test.ts` pins the packing half of that; the vite half is
+the standard content-hashed output plus the commit stamp).
 Record the CID next to the commit — the footer of the running app shows the same short commit, so a
 bug report from the pinned site names the build it was found on.
 
@@ -56,8 +153,8 @@ bug report from the pinned site names the build it was found on.
 
 ### 2. Pin it
 
-**Decision point — pin host. The host is Pinata**, and rth holds the account. Ruled for the testnet
-release, superseding the earlier self-pinning ruling: standing up and operating our own node is real
+**Decision point — pin host. The host is Pinata**, and the project owner holds the account. Chosen
+for the testnet release over the earlier plan to self-pin: standing up and operating our own node is real
 work with a lead time, and it is not work the testnet should wait on. The tradeoff taken with it is
 a dependency that can drop the pin or read our publishing cadence — which is why the retrievability
 check below is not optional, and why revisiting self-pinning stays open for mainnet.
@@ -91,8 +188,10 @@ content from wherever it is pinned. The pinning host's own gateway answering is 
 
 ### 3. Point the name at it
 
-**This is rth's transaction, like every broadcast.** It is a wallet transaction from the address that
+**This is the name owner's transaction, like every broadcast.** It is signed by the address that
 holds the name — no key, endpoint or account belonging to it appears anywhere in this repository.
+For noesis.gwei and noesis.wei together, `pnpm release:point` (see "Sepolia: one command") does this
+from a keystore account. By hand, one name at a time:
 
 1. Open the gwei.domains dapp and select the name.
 2. **Set Website** → paste the CID from step 1.
@@ -101,15 +200,15 @@ holds the name — no key, endpoint or account belonging to it appears anywhere 
    one deep link (`https://noesis.gwei.domains/#/collections`).
 
 **Decision point — CID vs IPNS.** This runbook repoints the `contenthash` record per release, which
-is rth's ruling: one transaction per publish, and the record always names the exact bytes being
+is the chosen approach: one transaction per publish, and the record always names the exact bytes being
 served. The alternative is to set the record to an IPNS name once and republish the IPNS pointer per
 release — no further transactions, at the cost of an extra indirection whose resolution can lag or
 fail, and a record that no longer tells you what is being served. Not chosen; noted because it is
-the standard answer to "must rth sign every release".
+the standard answer to "must the owner sign every release".
 
 ### 4. Skew
 
-Hot patches go to ms2.fun first; the pin is repointed on rth's cadence, so the pinned build can lag.
+Hot patches go to ms2.fun first; the pin is repointed on the owner's cadence, so the pinned build can lag.
 That is expected, not a defect — which is why both builds stamp their commit into the footer and the
 console. When triaging a report from noesis.gwei.domains, read the stamp before reproducing.
 

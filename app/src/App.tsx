@@ -9,17 +9,24 @@ import { GatewayThrottleNotice } from './components/ui/GatewayThrottleNotice'
 import { BoardCartProvider } from './components/board/BoardCartProvider'
 import { BoardCartBar } from './components/board/BoardCartBar'
 import { config } from './lib/wagmi'
+import { isIpfsTarget } from './lib/distTarget'
 import { queryClient } from './lib/queryClient'
 import { PERSIST_BUSTER, PERSIST_MAX_AGE, queryPersister } from './lib/queryPersister'
 // HomePage stays eager — it's the landing route, so we don't want a chunk round-trip before first
 // paint. Every other page is a lazy chunk (route code-splitting, ADR-0010) fetched on navigation,
-// so the initial bundle is just the shell + web3 core, not all 13 pages.
+// so the initial bundle is just the shell + web3 core, not every page.
 import { HomePage } from './routes/HomePage'
 const Exec404Page = lazy(() =>
   import('./routes/Exec404Page').then((m) => ({ default: m.Exec404Page })),
 )
 const CollectionsPage = lazy(() =>
   import('./routes/CollectionsPage').then((m) => ({ default: m.CollectionsPage })),
+)
+const CurationsPage = lazy(() =>
+  import('./routes/CurationsPage').then((m) => ({ default: m.CurationsPage })),
+)
+const CurationPage = lazy(() =>
+  import('./routes/CurationPage').then((m) => ({ default: m.CurationPage })),
 )
 const ProfilePage = lazy(() =>
   import('./routes/ProfilePage').then((m) => ({ default: m.ProfilePage })),
@@ -65,16 +72,6 @@ import styles from './App.module.css'
 /** The commit the bundle was built from, inlined by vite `define` (see vite.config.ts). Both
  * distribution targets carry it. */
 declare const __BUILD_COMMIT__: string
-
-/** Which distribution target this bundle is serving.
- *
- * `'ipfs'` is the pinned distribution reached through noesis.gwei.domains, served from under a
- * gateway path prefix. Read at render time rather than inlined as a build constant so the routing
- * matrix in `ipfs-routing.test.tsx` can drive both modes; in a production build vite has already
- * folded `import.meta.env.VITE_DIST_TARGET` to a literal, so the dead branch is dropped. */
-function isIpfsTarget(): boolean {
-  return import.meta.env.VITE_DIST_TARGET === 'ipfs'
-}
 
 // Build identity in the console, on every target, once per load. The pinned distribution is
 // repointed on its own cadence and can lag ms2.fun, so a bug report has to be able to name the
@@ -124,8 +121,11 @@ function NoesisLogo() {
 
 /** The site's primary navigation. NOESIS nav (ADR-019 base COLLECTIONS · BOARD · LAUNCH · CONNECT),
  * plus VAULTS (S3) so the alignment vaults / TVL surface is discoverable — a TVL page nobody can
- * reach defeats the point. LAUNCH stays the single black filled CTA — the platform's job is to get
- * creators to launch. The wallet button (CONNECT) is rendered alongside in the header. PROFILE / PORTFOLIO are
+ * reach defeats the point, and CURATIONS, which is here for the same reason: it is the one
+ * discovery surface a visitor reaches without deploying a collection or buying a featured slot, and
+ * a wall that has to be linked from a footer is a wall nobody stands in front of.
+ * LAUNCH stays the single black filled CTA — the platform's job is to get creators to launch.
+ * The wallet button (CONNECT) is rendered alongside in the header. PROFILE / PORTFOLIO are
  * reached via the connected wallet (the merged profile plate); the EXEC404 fossil is linked from
  * Home; ADMIN stays owner-only. Rendered twice — desktop top bar + mobile overlay — so the link set
  * lives in one place. `linkClassName` styles each link for its context; `ctaClassName` (desktop)
@@ -143,6 +143,9 @@ function NavLinks({
     <>
       <Link href="/collections" className={linkClassName} onClick={onNavigate}>
         COLLECTIONS
+      </Link>
+      <Link href="/curations" className={linkClassName} onClick={onNavigate}>
+        CURATIONS
       </Link>
       <Link href="/board" className={linkClassName} onClick={onNavigate}>
         BOARD
@@ -259,6 +262,8 @@ function AppShell() {
                   <Route path="/exec404" component={Exec404Page} />
                   <Route path="/launch" component={WizardPage} />
                   <Route path="/collections" component={CollectionsPage} />
+                  <Route path="/curations" component={CurationsPage} />
+                  <Route path="/curation/:id" component={CurationPage} />
                   <Route path="/board" component={BoardPage} />
                   <Route path="/vaults" component={VaultsPage} />
                   <Route path="/target/:id" component={TargetPage} />
@@ -275,8 +280,8 @@ function AppShell() {
                       the chain-scoped routes: this wouter version's matcher (regexparam@3) does
                       NOT support the `:param(regex)` inline-constraint syntax the spec assumed —
                       `:chainId(\d+)` parses the WHOLE `chainId(\d+)` string as one literal param
-                      key, silently breaking `params.chainId` (discovered in test — see
-                      noesis-079). `/:chainId/:slug` below is a plain, unconstrained 2-segment
+                      key, silently breaking `params.chainId` (discovered in
+                      test). `/:chainId/:slug` below is a plain, unconstrained 2-segment
                       match, so every OTHER 2-/4-segment literal-prefixed route (this block,
                       /vault/:address, /learn/:slug, /profile/:address) must come first in the
                       `Switch` to avoid being shadowed; `useResolvedCollectionRoute` validates
@@ -289,14 +294,14 @@ function AppShell() {
                   <Route path="/collection/:instance" component={LegacyCollectionRedirect} />
                   <Route path="/profile" component={ProfilePage} />
                   <Route path="/profile/:address" component={ProfilePage} />
-                  {/* Chain-scoped collection routes (chain-scoped-slug-routes noesis-079) — MUST
+                  {/* Chain-scoped collection routes — MUST
                       stay below every other literal-prefixed route above (see comment above). */}
                   <Route path="/:chainId/:slug/edition/:id" component={EditionDetailPage} />
                   <Route path="/:chainId/:slug/token/:id" component={TokenDetailPage} />
                   <Route path="/:chainId/:slug" component={CollectionPage} />
                   <Route>
                     <section className={styles.notFound}>
-                      <div className="noesis-404">
+                      <div className="noesis-not-found">
                         <div className="plate">
                           <span className="k">Wall label</span>
                           <span className="e">404 · not found</span>
@@ -343,7 +348,8 @@ function AppShell() {
  * reverse-proxies that behaviour unchanged. Hash routing keeps the whole route in the fragment,
  * which no gateway ever sees — every deep link resolves to the one document that is actually
  * pinned. `useHashLocation.hrefs` also rewrites every `Link` href to `#/...`, so no call site
- * changes. */
+ * changes — except a raw `<a>` outside `Link` (a new-tab link, which `Link` doesn't support), which
+ * bypasses that rewrite and must build its own href with `lib/distTarget`'s `appHref`. */
 export function App() {
   return isIpfsTarget() ? (
     <Router hook={useHashLocation}>

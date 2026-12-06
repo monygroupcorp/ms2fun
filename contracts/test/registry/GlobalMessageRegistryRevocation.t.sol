@@ -14,6 +14,7 @@ import { CurveParamsComputer } from "../../src/factories/erc404/CurveParamsCompu
 import { BondingCurveMath } from "../../src/factories/erc404/libraries/BondingCurveMath.sol";
 import { ERC1155Instance } from "../../src/factories/erc1155/ERC1155Instance.sol";
 import { ERC721AuctionInstance } from "../../src/factories/erc721/ERC721AuctionInstance.sol";
+import { newERC1155InstanceClone } from "../helpers/ERC1155InstanceClone.sol";
 
 /// @dev Minimal vault surface: `registerVault` needs `alignmentToken()`, and no path under test
 ///      (buy / sell / mint / bid) calls a vault at all.
@@ -37,7 +38,7 @@ contract RevocationFactory {
 }
 
 /// @title GlobalMessageRegistryRevocation
-/// @notice noesis-289: pins that revoking an instance stops its comments and NOT its trades.
+/// @notice Pins that revoking an instance stops its comments and NOT its trades.
 /// @dev `GlobalMessageRegistry.postForAction` refuses any caller for which
 ///      `isInstanceFromApprovedFactory` is false, and `revokeInstance` is exactly that flip. Every
 ///      ERC-404 / ERC-1155 / ERC-721 instance forwards a user's comment through that call on its
@@ -79,7 +80,7 @@ contract GlobalMessageRegistryRevocationTest is Test {
         registry = MasterRegistryV1(LibClone.deployERC1967(address(impl)));
         registry.initialize(dao);
 
-        alignmentRegistry = new AlignmentRegistryV1(weth, address(0), address(0));
+        alignmentRegistry = new AlignmentRegistryV1(weth, address(0));
         alignmentRegistry.initialize(dao);
         vm.prank(dao);
         registry.setAlignmentRegistry(address(alignmentRegistry));
@@ -152,7 +153,8 @@ contract GlobalMessageRegistryRevocationTest is Test {
     }
 
     function _deployEditions() internal returns (ERC1155Instance inst) {
-        inst = new ERC1155Instance(
+        inst = newERC1155InstanceClone();
+        inst.initialize(
             "Revocation Editions",
             creator,
             factory,

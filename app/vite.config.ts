@@ -55,7 +55,7 @@ function buildCommit(): string {
   }
 }
 
-// Share-card origin (noesis-338). `index.html`'s og:/twitter: tags have to name an absolute
+// Share-card origin. `index.html`'s og:/twitter: tags have to name an absolute
 // origin — a scraper fetches them with no page context — and that origin used to be typed into the
 // markup three times. It was typed wrong: it named an ENS-gateway front that answers 404 and is not
 // ours, so a shared link rendered a title beside a picture nobody could fetch, and the card guard
@@ -177,7 +177,7 @@ export default defineConfig({
               name: 'noesis',
               short_name: 'noesis',
               description:
-                'noesis — onchain alignment launchpad. Curated art/token releases route a fixed share of every fee to the communities that inspired them, at a ratio set in the contract.',
+                'noesis — onchain alignment launchpad. Every curated release is bound to the community that inspired it and pays it 19%, at a ratio nobody can change.',
               theme_color: '#0a0a0a',
               background_color: '#0a0a0a',
               display: 'standalone',
@@ -210,6 +210,15 @@ export default defineConfig({
     allowedHosts: true,
     hmr: { clientPort: 5173 },
     proxy: devChainProxy,
+    // `src/lib/vaults/acquireVenues.test.ts` reads the registry interface out of the contracts tree
+    // so the app's venue-label mirror is pinned to the enum it mirrors rather than to a copy of it.
+    // `src/lib/metadata/artService.contract.test.ts` reads `services/art/` the same way, so the
+    // width rungs the app asks for and the ones that service will serve cannot drift apart silently.
+    // Vite refuses to load a file outside the project root unless it is allowed here, and that
+    // refusal reaches the test runner too. Scoped to trees that ship in this repository already.
+    fs: {
+      allow: ['.', resolve(__dirname, '../contracts/src'), resolve(__dirname, '../services/art')],
+    },
   },
   preview: {
     proxy: devChainProxy,

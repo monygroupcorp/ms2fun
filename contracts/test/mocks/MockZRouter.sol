@@ -11,9 +11,9 @@ import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
 contract MockZRouter {
     // Output amount = swapAmount * outRatio / 1e18 (default 1:1)
     uint256 public outRatio = 1e18;
-    /// @notice Wei of ETH refunded to `to` after an ETH→token swap, mirroring the real zRouter
-    ///         returning leftover ETH via SafeTransferLib (reverts ETHTransferFailed on failure).
-    ///         Default 0 = no refund (back-compat). A locked-guard vault must silently accept this.
+    /// @notice Wei of ETH refunded to the CALLER after an ETH→token swap, mirroring the real zRouter
+    ///         returning a leg's leftover ETH to `msg.sender` via SafeTransferLib (reverts
+    ///         ETHTransferFailed on failure). Default 0 = no refund.
     uint256 public refundWei;
 
     receive() external payable { }
@@ -55,9 +55,8 @@ contract MockZRouter {
             // ETH → token
             require(tokenOut != address(0), "MockZRouter: tokenOut must be token");
             IERC20(tokenOut).transfer(to, amountOut);
-            // Real zRouter returns leftover ETH to the caller; this refund lands in the vault's
-            // receive() while its reentrancy guard is held (mid convertAndAddLiquidity).
-            if (refundWei > 0) SafeTransferLib.safeTransferETH(to, refundWei);
+            // Real zRouter returns leftover ETH to the caller (the acquirer), never to `to`.
+            if (refundWei > 0) SafeTransferLib.safeTransferETH(msg.sender, refundWei);
         } else {
             // token → ETH
             IERC20(tokenIn).transferFrom(msg.sender, address(this), swapAmount);

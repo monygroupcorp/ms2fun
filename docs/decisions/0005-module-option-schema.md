@@ -1,13 +1,13 @@
 # ADR-0005 — Module-option schema (the creation-wizard's typed param model)
 
-**Status:** Accepted 2026-06-23 (Mony). Phase 2 / T3.
+**Status:** Accepted 2026-06-23; implemented in `app/src/lib/wizard/`.
 **Related:** [ADR-0004](0004-metadata-model.md) (metadata).
 
 ## Context
 The platform creates collections through three factories, each with fixed `createInstance` params,
 plus optional modules (gating, liquidity deployer, staking, vault) curated in `ComponentRegistry`.
-Phase 2's "crux" is an **information-architecture** problem: a single typed model the wizard (Phase 3)
-and NOEMA both consume to render, validate, and progressively disclose the option space — without a
+The crux is an **information-architecture** problem: a single typed model the creation wizard
+and agent clients both consume to render, validate, and progressively disclose the option space — without a
 backend and without drifting from on-chain truth.
 
 The real input surface (inventoried 2026-06-23):
@@ -32,16 +32,16 @@ The real input surface (inventoried 2026-06-23):
 descriptors (`projectTypes.ts`) — they're pinned by the ABI. The selectable modules are enumerated
 **live** from `ComponentRegistry` by tag; each module's on-chain metadata names a `configType`, and
 the client holds the typed config `FieldSchema`s keyed by that `configType` (`configTypes.ts`).
-Approving a module on-chain extends the wizard with no app redeploy; backend-free; NOEMA-introspectable.
+Approving a module on-chain extends the wizard with no app redeploy; backend-free; introspectable by agent clients.
 
 **2. Generic declarative `FieldSchema`.** One descriptor type (`kind` + `label` + `default` +
-`validation` + `visibleWhen`) drives a single renderer and NOEMA introspection. Progressive
+`validation` + `visibleWhen`) drives a single renderer and agent-client introspection. Progressive
 disclosure and validation are declarative and evaluated by one shared, pure-TS evaluator
 (`isFieldVisible`, `validateField`, `validateFields` in `schema.ts`) — never bespoke per form.
 
 **3. Model the vault slot now; provider pending.** `vault` is a first-class **required** `ModuleSlot`
 (`tag: 'vault'`, `pendingProvider: true`). The schema/types are complete today; the option list fills
-in when the Aave vault ships (T4). No schema rework later.
+in when the Aave vault ships. No schema rework later.
 
 ## Shape (types in `app/src/lib/wizard/schema.ts`)
 - `FieldSchema` — `key` (path into the submit payload), `kind`, `label`, `help`, `default`, `options`
@@ -54,21 +54,21 @@ in when the Aave vault ships (T4). No schema rework later.
 
 The wizard composes: pick project type → render `coreFields` → for each `ModuleSlot`, list approved
 components (live) + render the chosen module's `configType` form → validate via the evaluator →
-assemble the `createInstance` args. NOEMA reads the same descriptors to reason about/drive creation.
+assemble the `createInstance` args. Agent clients read the same descriptors to reason about and drive creation.
 
 ## Boundary (generated vs hand-authored)
 - **Generated** (wagmi): the ABI, types, and read/write hooks for `createInstance` + `ComponentRegistry`.
 - **Hand-authored** (this layer): the *semantics* — labels, defaults, units, dependencies, configType
-  forms, and the evaluator. This is the typed domain layer ADR-0004/phase-2 call the single source for
-  frontend + NOEMA.
+  forms, and the evaluator. This is the typed domain layer ADR-0004 calls the single source for
+  the frontend and agent clients.
 
 ## Out of scope / deferred
-- The wizard UI + submit-builder (assembling `key`-paths into ABI args) → Phase 3.
+- The wizard UI + submit-builder (assembling `key`-paths into ABI args) → a later change.
 - Multiple curve computers / staking module configs → post-launch (one of each; keep the seams).
-- The Aave vault option provider → T4 (the slot is modelled; the list is pending).
+- The Aave vault option provider → when that vault ships (the slot is modelled; the list is pending).
 
 ## Consequences
-- The wizard and NOEMA share one renderable, introspectable, on-chain-anchored model.
+- The wizard and agent clients share one renderable, introspectable, on-chain-anchored model.
 - Adding a module = approve it on-chain (+ a `ConfigSchema` if it needs config) — no core rework.
 - `unit` annotations capture the inventory's ambiguous fields (`unitPerNFT`, `bidIncrement`) so the
   submit-builder and UI agree on scaling.

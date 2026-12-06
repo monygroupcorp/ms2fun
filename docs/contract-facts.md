@@ -1,11 +1,11 @@
-# Contract Facts — the agent crib sheet
+# Contract facts — a crib sheet for frontend work
 
-Distilled from a 4-agent audit of the whole contract surface. **Agents
-building UI MUST read this**, then confirm exact arg/return shapes in `app/src/generated/contracts.ts`
-(the ABI is ground truth; this doc orients + records the non-obvious gotchas). `forkChainId` (from
+Distilled from an audit of the whole contract surface. Read this before building UI against the
+contracts, then confirm exact arg/return shapes in `app/src/generated/contracts.ts` (the ABI is
+ground truth; this doc orients and records the non-obvious gotchas). `forkChainId` (from
 `lib/addresses`) goes on every read and write.
 
-## Use the Phase-0 primitives (don't re-roll the idiom)
+## Use the shared primitives (don't re-roll the idiom)
 - **Writes** → `useTxAction` + `<TxButton>` (`components/ui`). `const tx = useTxAction({ onSuccess:
   refetch }); tx.send({ address, abi, functionName, args, value?, chainId: forkChainId })`. Never
   hand-roll useWriteContract + useWaitForTransactionReceipt + status again.

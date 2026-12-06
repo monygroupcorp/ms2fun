@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @notice Configurable stand-in for zQuoter.getQuotes used to unit-test BestRouteAcquirer.
+/// @notice Configurable stand-in for zQuoter.getQuotes used to unit-test RouteAcquirer.
 ///         Mirrors the ABI of the MAINNET quoter, whose `AMM` enum carries nine sources — four more
 ///         than the five the acquirer can dispatch to a typed zRouter leg. That width is deliberate:
 ///         a mock that could only ever report a mappable source could not exercise what happens when

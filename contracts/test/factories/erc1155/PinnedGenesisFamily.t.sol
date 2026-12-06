@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import { Test } from "forge-std/Test.sol";
 import { ERC1155Instance } from "../../../src/factories/erc1155/ERC1155Instance.sol";
 import { MockFamilyVault } from "../../mocks/MockFamilyVault.sol";
+import { newERC1155InstanceClone } from "../../helpers/ERC1155InstanceClone.sol";
 
 contract MockGMRPin1155 {
     function postForAction(address, address, bytes calldata) external { }
@@ -17,7 +18,7 @@ contract MockMRPin1155 {
         return false;
     }
 
-    // noesis-113: settle reads `isVaultRegistered(vault)` before the tithe; active target → true.
+    // Settle reads `isVaultRegistered(vault)` before the tithe; active target → true.
     function isVaultRegistered(address) external pure returns (bool) {
         return true;
     }
@@ -51,7 +52,8 @@ contract PinnedGenesisFamily1155Test is Test {
 
     function _deploy(string memory genesisType) internal returns (ERC1155Instance inst, MockFamilyVault genesis) {
         genesis = new MockFamilyVault(genesisType);
-        inst = new ERC1155Instance(
+        inst = newERC1155InstanceClone();
+        inst.initialize(
             "Fam",
             CREATOR,
             address(this),
@@ -110,7 +112,7 @@ contract PinnedGenesisFamily1155Test is Test {
 
     /// @notice Regression: a genuinely liquidity-family genesis still settles 1/19/80 (creator 80%).
     function test_liquidityGenesis_keepsCreator80() public {
-        (ERC1155Instance inst, MockFamilyVault genesis) = _deploy("CypherLP");
+        (ERC1155Instance inst, MockFamilyVault genesis) = _deploy("ZAMMLP");
 
         uint256 treasuryBefore = TREASURY.balance;
         uint256 creatorBefore = CREATOR.balance;

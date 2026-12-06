@@ -24,24 +24,14 @@ interface IUniV3Pool {
     function slot0() external view returns (uint160 sqrtPriceX96, int24 tick, uint16, uint16, uint16, uint8, bool);
 }
 
-interface IAlgebraFactory {
-    function poolByPair(address a, address b) external view returns (address);
-}
-
-interface IAlgebraPool {
-    function liquidity() external view returns (uint128);
-    function globalState() external view returns (uint160 price, int24 tick, uint16, uint16, uint8, bool);
-}
-
 /// @title ScanAlignmentPools
-/// @notice **Admin tool** — scan the on-chain LP pools an alignment target's token can be wired into,
+/// @notice Admin tool: scan the on-chain LP pools an alignment target's token can be wired into,
 ///         per venue, and recommend the deepest (which becomes the vault's pool key). Run per token
 ///         when bringing a new alignment target online, on a mainnet archive fork. Read-only.
 ///
-///         Answers "which fee tier / venue has the liquidity?" with measurement instead of the
-///         hardcoded tier the deploy scripts currently bake (resolves vault-flavors O3). The Uni V4
-///         native-ETH pools are the wireable target for the UniswapV4LP vault; V3/ZAMM/Cypher are
-///         reported so the admin sees the full LP-family picture across venues.
+///         Answers "which fee tier / venue has the liquidity?" by measurement rather than the fixed
+///         tier the deploy scripts bake. The Uni V4 native-ETH pools are the wireable target for the
+///         UniswapV4LP vault; V3 and ZAMM are reported for the full LP-family picture.
 ///
 ///         Run:
 ///           forge script script/ScanAlignmentPools.s.sol \
@@ -55,11 +45,10 @@ contract ScanAlignmentPools is Script {
     address constant V4_PM = 0x000000000004444c5dc75cB358380D2e3dE08A90;
     address constant V3_FACTORY = 0x1F98431c8aD98523631AE4a59f267346ea31F984;
     address constant ZAMM = 0x000000000000040470635EB91b7CE4D132D616eD;
-    address constant CYPHER_FACTORY = 0xfb8Ed3485EfA29a0e4bed93351dD51B59fC4b0f0; // Algebra Integral
 
     uint24[4] FEES = [uint24(100), 500, 3000, 10000];
     int24[4] SPACINGS = [int24(1), 10, 60, 200];
-    // Best-effort ZAMM fee/hook selectors to probe (ZAMM's fee scale is pool-defined; extend as needed).
+    // ZAMM fee/hook selectors probed; ZAMM's fee scale is pool-defined, so the list is best-effort.
     uint256[4] ZAMM_FEES = [uint256(1), 30, 100, 3000];
 
     struct Best {
@@ -79,7 +68,6 @@ contract ScanAlignmentPools is Script {
         Best memory best = _scanUniV4Native(token);
         _scanUniV3(token);
         _scanZamm(token);
-        _scanCypher(token);
 
         console.log("\n--- RECOMMENDATION (UniswapV4LP vault pool key) ---");
         if (best.found) {
@@ -92,12 +80,12 @@ contract ScanAlignmentPools is Script {
         } else {
             console.log("  NO native-ETH V4 pool found for this token across standard tiers.");
             console.log("  The UniswapV4LP vault needs a native-ETH pool - none exists yet.");
-            console.log("  Options: seed/init one, choose a different venue (ZAMM/Cypher), or a different token.");
+            console.log("  Options: seed/init one, choose a different venue (ZAMM), or a different token.");
         }
         console.log("");
     }
 
-    // ── Uni V4 (native ETH) — the wireable target ────────────────────────────
+    // ── Uni V4 (native ETH): the wireable target ─────────────────────────────
     function _scanUniV4Native(address token) internal view returns (Best memory best) {
         console.log("-- Uniswap V4 (native ETH / token) [WIREABLE] --");
         IPoolManager pm = IPoolManager(V4_PM);
@@ -119,15 +107,15 @@ contract ScanAlignmentPools is Script {
             console.log("   fee", FEES[i], _bps(FEES[i]));
             console.log("      liquidity L:", liq);
             console.log("      sqrtPriceX96:", sqrtP);
-            // Strict `>` from an initial `best.liq == 0` is deliberate: a tier that is initialized
-            // but holds zero active liquidity is reported above and must NOT win the recommendation,
-            // because wiring the vault to it would LP into an empty pool. Do not relax this to `>=`.
+            // Strict `>` from an initial `best.liq == 0`: a tier that is initialized but holds zero
+            // active liquidity is reported above and must not win the recommendation, because wiring
+            // the vault to it would LP into an empty pool.
             if (liq > best.liq) best = Best(FEES[i], SPACINGS[i], liq, true);
         }
         if (!best.found) console.log("   (none initialized)");
     }
 
-    // ── Uni V3 (WETH/token) — reference only (the vault LPs into V4, not V3) ──
+    // ── Uni V3 (WETH/token): reference only (the vault LPs into V4) ──────────
     function _scanUniV3(address token) internal view {
         console.log("-- Uniswap V3 (WETH / token) [reference] --");
         for (uint256 i = 0; i < FEES.length; i++) {
@@ -143,7 +131,7 @@ contract ScanAlignmentPools is Script {
         }
     }
 
-    // ── ZAMM — best-effort (fee/hook selector is pool-defined) ────────────────
+    // ── ZAMM: best-effort (fee/hook selector is pool-defined) ─────────────────
     function _scanZamm(address token) internal view {
         console.log("-- ZAMM (ETH / token) [ZAMMLP vault] --");
         bool any;
@@ -163,19 +151,6 @@ contract ScanAlignmentPools is Script {
                 "   no pool found for probed feeOrHook selectors {1,30,100,3000} - check the ZAMM app for the real one."
             );
         }
-    }
-
-    // ── Cypher (Algebra Integral, WETH/token) — dynamic-fee single pool ───────
-    function _scanCypher(address token) internal view {
-        console.log("-- Cypher / Algebra (WETH / token) [CypherLP vault] --");
-        address pool = IAlgebraFactory(CYPHER_FACTORY).poolByPair(WETH, token);
-        if (pool == address(0)) {
-            console.log("   no Algebra pool for this pair.");
-            return;
-        }
-        uint128 liq = IAlgebraPool(pool).liquidity();
-        console.log("   pool:", pool);
-        console.log("   liquidity L:", liq);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

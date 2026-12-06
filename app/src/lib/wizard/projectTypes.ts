@@ -40,7 +40,7 @@ const freeMintGroup: FieldSchema = {
 }
 
 // ERC1155-only gating-scope select. `ERC1155Instance.initializeFreeMint` ignores the collection-wide
-// `allocation` argument since noesis-135 (free mint is per-edition); the `scope` argument is still live
+// `allocation` argument since free mint became per-edition; the `scope` argument is still live
 // as collection-level `gatingScope`, so ERC1155 keeps a standalone scope field, always visible (no
 // `freeMint.allocation` sibling gates it here).
 const erc1155FreeMintScope: FieldSchema = {
@@ -145,6 +145,8 @@ const erc404: ProjectTypeSchema = {
       // Not `required`: an untouched field submits the displayed default (10000) — the builder
       // (`buildErc404Create`) applies the same default, so form and calldata agree.
       validation: { min: 0, max: 10000 },
+      // Hidden in the wizard's simple mode, where the default above is what deploys.
+      advanced: true,
     },
     {
       key: 'styleUri',
@@ -180,7 +182,7 @@ const erc404: ProjectTypeSchema = {
     // tier are its children, wired + frozen at create. Selecting the resolver turns the feature on;
     // the overlay/tier slots supply the concrete modules the router stacks. A single child can also
     // be pointed at directly with no resolver — except tier, which always requires one (see
-    // `validateMetadataConfig`). (Tier reveal is retired from the wizard — noesis-138 — Token Tiers
+    // `validateMetadataConfig`). (Tier reveal is retired from the wizard — Token Tiers
     // replaces it; see tier-denominations-productdef.md.)
     {
       key: 'resolver',
@@ -188,14 +190,18 @@ const erc404: ProjectTypeSchema = {
       tag: 'resolver',
       required: false,
       help: 'Router that stacks dynamic-metadata modules (overlay, tier). Off when unset.',
+      advanced: true,
     },
     {
       key: 'tier',
       label: 'Token Tiers',
       tag: 'tier',
       required: false,
-      help: 'NFTs that are coin denominations — fold coin into a band NFT and back.',
+      help:
+        'NFTs that are coin denominations — fold coin into a band NFT and back. Price still ' +
+        'follows the bonding curve: a tier is a bundle of tokens held as one piece, not a price level.',
       learnMore: 'token-tiers',
+      advanced: true,
     },
     {
       key: 'overlay',
@@ -204,6 +210,7 @@ const erc404: ProjectTypeSchema = {
       required: false,
       help: 'Augmentation layer: event waves + paid commissions (configured post-create)',
       learnMore: 'metadata-overlay',
+      advanced: true,
     },
   ],
 }
@@ -220,7 +227,7 @@ const erc1155: ProjectTypeSchema = {
     // `name` + `metadataURI` are authored on the "Collection page" step (CollectionMetaForm) — name is
     // mirrored into the create params, metadataURI is assembled at submit. See the ERC-404 note above.
     // `symbol` is OPTIONAL for ERC1155 (ERC1155 has no standard symbol) — no `required` validation,
-    // unlike ERC404/ERC721. Empty is accepted end-to-end (noesis-084).
+    // unlike ERC404/ERC721. Empty is accepted end-to-end.
     {
       key: 'symbol',
       label: 'Symbol',
@@ -306,18 +313,16 @@ const erc1155: ProjectTypeSchema = {
       },
       {
         key: 'openTime',
-        label: 'Open time',
-        kind: 'number',
-        unit: 'seconds',
-        help: '0 = open immediately',
+        label: 'Opens',
+        kind: 'datetime',
+        help: 'Leave blank to open the moment the edition is created',
         default: 0,
       },
       {
         key: 'closeTime',
-        label: 'Close time',
-        kind: 'number',
-        unit: 'seconds',
-        help: '0 = never closes; must be after the open time',
+        label: 'Closes',
+        kind: 'datetime',
+        help: 'Leave blank to run open-ended; otherwise it must fall after the open time',
         default: 0,
       },
       {
@@ -367,15 +372,15 @@ const erc721: ProjectTypeSchema = {
     {
       key: 'baseDuration',
       label: 'Base duration',
-      kind: 'number',
-      unit: 'seconds',
+      kind: 'duration',
+      help: 'How long each auction runs before the anti-snipe buffer can extend it',
       validation: { required: true, min: 1 },
     },
     {
       key: 'timeBuffer',
       label: 'Anti-snipe buffer',
-      kind: 'number',
-      unit: 'seconds',
+      kind: 'duration',
+      help: 'A bid this close to the end pushes the end out by the same span',
       validation: { required: true, min: 1 },
     },
     {

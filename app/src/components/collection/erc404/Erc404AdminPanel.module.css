@@ -4,6 +4,7 @@
   flex-direction: column;
   gap: var(--gap-sm);
   align-items: flex-end;
+  max-width: 100%;
 }
 
 .input {
@@ -17,7 +18,7 @@
   max-width: 22rem;
 }
 
-/* Allowlist config row (noesis-080) — build summary / error text below the listURI/paste input. */
+/* Allowlist config row — build summary / error text below the listURI/paste input. */
 .hint {
   margin: 0;
   font-size: var(--font-size-body-sm);
@@ -29,7 +30,7 @@
   font-weight: var(--font-weight-bold);
 }
 
-/* Carve permanence statement (noesis-220) — the graduation carve cannot be revisited, so the one
+/* Carve permanence statement — the graduation carve cannot be revisited, so the one
    moment it can be set carries the consequence in words. A statement, never a guardrail: the
    graduate button beside it stays enabled. */
 .warning {
@@ -39,4 +40,87 @@
   font-weight: var(--font-weight-bold);
   max-width: 22rem;
   text-align: right;
+}
+
+/* Bonding schedule — the rules stated before the open/maturity pickers, in the creator's own zone. */
+.schedule {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  padding-bottom: var(--gap-sm);
+  border-bottom: 1px solid var(--border-secondary);
+}
+
+.scheduleSteps {
+  margin: 0;
+  padding-left: 1.25rem;
+  list-style: decimal;
+  font-size: var(--font-size-body-sm);
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+}
+
+.scheduleSteps b {
+  color: var(--text-primary);
+}
+
+/*
+ * One-press schedule choices above the picker. The block has a set width, not one that shrinks to
+ * its row, so the open and maturity rows divide the same width into the same tracks and every
+ * choice is one size. A phone-width panel drops to two columns instead of wrapping a label.
+ */
+.quickPicks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  width: 22rem;
+  max-width: 100%;
+}
+
+.quickCaption {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
+}
+
+.quickGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+  gap: var(--gap-xs);
+}
+
+.quickPick {
+  height: var(--button-height-sm);
+  min-width: 0;
+  padding: 0 var(--space-1);
+  background: transparent;
+  border: 1px solid var(--border-secondary);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    color 0.1s ease,
+    border-color 0.1s ease;
+}
+
+.quickPick:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-primary);
+}
+
+.quickPick:focus-visible {
+  outline: 2px solid var(--state-focus-outline);
+  outline-offset: 2px;
+}
+
+.quickPick:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }

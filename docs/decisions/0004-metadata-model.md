@@ -1,14 +1,14 @@
 # ADR-0004 — Metadata model (3 scopes, backend-free, feature-rich)
 
-**Status:** Direction LOCKED 2026-06-23 (Mony). Implementation = Phase 2 (T2 spec → contract +
-typed domain layer).
+**Status:** Accepted 2026-06-23; implemented in the contracts and the typed domain layer in
+`app/src/lib/`.
 
 ## The constraint that shapes everything
 **The app runs with no backend (statically hosted, walk-away-able) yet profiles/collections must be
 feature-rich.** The resolution: split every metadata scope into an **on-chain canonical pointer**
 (a URI you own and edit) + **decentralized content** behind it (IPFS / Arweave / inline data-URI).
 The static client reads the pointer from chain and fetches the content from the URI — no server, no
-database, ever. NOEMA agents write metadata the same way: pin JSON, set the on-chain URI.
+database, ever. Agent clients write metadata the same way: pin JSON, set the on-chain URI.
 
 > Pointer on-chain (canonical, owned, cheap). Content off-chain-but-decentralized (rich, any JSON).
 > Client = read chain + fetch URI. This is the whole model.
@@ -21,7 +21,7 @@ database, ever. NOEMA agents write metadata the same way: pin JSON, set the on-c
 | **Per-NFT** | per-factory: ERC404 `baseURI`+tokenId (+on-chain `styleUri`); ERC1155 `Edition.metadataURI`; ERC721 `_tokenURIs[tokenId]` (exists) | `tokenId` | instance owner | token JSON |
 
 The **collection list** for a profile stays **event-derived** (`CreatorInstanceAdded`) — no on-chain
-index to maintain; the client/NOEMA reconstructs it from logs. So a profile = `profileURI` (rich
+index to maintain; the client reconstructs it from logs. So a profile = `profileURI` (rich
 identity) + the event-derived list of its collections. Minimal on-chain, feature-rich off it.
 
 ## Profile contract (minimal)
@@ -35,9 +35,9 @@ event ProfileUpdated(address indexed account, string uri)   // the index + histo
 `ProfileUpdated` event stream is the history. URI validated as a well-formed URI (reuse
 `MetadataUtils.isValidURI`).
 
-## Content schemas (where "feature-rich" lives — and NOEMA's contract)
-The richness is in the JSON behind each pointer; the typed schemas are also **NOEMA's API surface**
-(build once, serve frontend + agents). Sketch, to be finalized in T2:
+## Content schemas (where "feature-rich" lives — and the contract with agent clients)
+The richness is in the JSON behind each pointer; the typed schemas are also **the API surface for agent clients**
+(build once, serve frontend + agents). Sketch:
 - **profile.json:** `name, handle, bio, avatar, banner, links[], socials{}, theme?, version`.
 - **collection.json:** `name, description, image, banner, links[], category, traits?, version`.
 - **nft.json:** standard token metadata (`name, description, image, attributes[]`) + collection
@@ -56,7 +56,7 @@ Each schema is versioned (a `version` field) so the client can evolve them witho
 - **Reads:** chain (viem) for pointers + instance state; `fetch()` the URIs for content. Pin via
   IPFS/Arweave; the client resolves through a configurable list of **public gateways** (rotate on
   failure) or `ipfs://` natively. data-URIs need no fetch at all.
-- **Writes:** the creator/agent pins JSON (client-side pinning service or NOEMA), then sends one tx
+- **Writes:** the creator/agent pins JSON (a client-side pinning service, or an agent client), then sends one tx
   to set the URI. No server mediates.
 - **The ERC-8244 micro-build** can inline small profile/collection JSON as **data-URIs** (fully
   on-chain) for the contract-hosted variant.
@@ -70,5 +70,5 @@ Each schema is versioned (a `version` field) so the client can evolve them witho
 ## Decision log
 - **2026-06-23** — Minimal on-chain profiles (`address → profileURI`), collection list stays
   event-derived; all scopes = on-chain pointer + decentralized content; no backend. Chosen to keep
-  the app statically hostable/walk-away-able while giving NOEMA a real, agent-writable profile
+  the app statically hostable/walk-away-able while giving agent clients a real, writable profile
   object and feature-rich content via IPFS/Arweave/data-URI.

@@ -10,8 +10,6 @@ import { UniAlignmentVault } from "../../src/vaults/uni/UniAlignmentVault.sol";
 import { ZAMMAlignmentVaultFactory } from "../../src/vaults/zamm/ZAMMAlignmentVaultFactory.sol";
 import { IZAMM, ZAMMAlignmentVault } from "../../src/vaults/zamm/ZAMMAlignmentVault.sol";
 import { AlignmentEndowmentVaultFactory } from "../../src/vaults/aave/AlignmentEndowmentVaultFactory.sol";
-import { CypherAlignmentVaultFactory } from "../../src/vaults/cypher/CypherAlignmentVaultFactory.sol";
-import { CypherAlignmentVault } from "../../src/vaults/cypher/CypherAlignmentVault.sol";
 import { SafeOwnable } from "../../src/shared/SafeOwnable.sol";
 import { ProtocolTreasuryV1 } from "../../src/treasury/ProtocolTreasuryV1.sol";
 import { ProtocolOwnedLiquidityV1 } from "../../src/treasury/ProtocolOwnedLiquidityV1.sol";
@@ -22,6 +20,7 @@ import { MockEXECToken } from "../mocks/MockEXECToken.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @notice Findings B/L-2 (role renounce), C/D (seizable implementations), E/L-4 (the treasury setter
 ///         no address could call), F/L-3 (renounce on the vault factories).
@@ -159,7 +158,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(0x5555), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         address impl = f.vaultImplementation();
 
@@ -226,7 +225,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(0x2222), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
 
@@ -285,17 +284,14 @@ contract AccessControlClusterTest is Test {
         assertEq(ZAMMAlignmentVault(payable(clone)).protocolTreasury(), address(0xFEE), "nothing moved");
     }
 
-    /// @dev Cypher and Uni genuinely have no setter — their sink is written once at `initialize`.
-    ///      What L-4 names there is a docstring that claimed otherwise, copied from the ZAMM sibling.
-    ///      Whether those two families should gain a setter is a separate question and is not touched:
+    /// @dev Uni genuinely has no setter — its sink is written once at `initialize`. What L-4 names
+    ///      there is a docstring that claimed otherwise, copied from the ZAMM sibling. Whether that
+    ///      family should gain a setter is a separate question and is not touched:
     ///      `test/vaults/ProtocolFeeExitParity.t.sol` still pins the table as it stands.
-    function test_E_cypherAndUniStillCarryNoSetter() public {
-        CypherAlignmentVault cypher = new CypherAlignmentVault();
+    function test_E_uniStillCarriesNoSetter() public {
         UniAlignmentVault uni = new UniAlignmentVault();
 
-        (bool cypherOk,) = address(cypher).call(abi.encodeWithSignature("setProtocolTreasury(address)", address(0xFEE)));
         (bool uniOk,) = address(uni).call(abi.encodeWithSignature("setProtocolTreasury(address)", address(0xFEE)));
-        assertFalse(cypherOk, "CypherAlignmentVault has no setProtocolTreasury");
         assertFalse(uniOk, "UniAlignmentVault has no setProtocolTreasury");
     }
 
@@ -311,7 +307,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(0x5555), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
 
@@ -324,21 +320,12 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(0x2222), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         AlignmentEndowmentVaultFactory aave = new AlignmentEndowmentVaultFactory(
             address(0xE7), address(0x57A7A), address(0xFEE), address(0x4444), IAlignmentRegistry(address(0))
         );
-        CypherAlignmentVaultFactory cypher = new CypherAlignmentVaultFactory(
-            address(0xC0DE),
-            IVaultPriceValidator(address(0)),
-            address(0xA16),
-            address(0x2222),
-            address(0),
-            IAlignmentRegistry(address(0))
-        );
-
-        address[4] memory factories = [address(uni), address(zamm), address(aave), address(cypher)];
+        address[3] memory factories = [address(uni), address(zamm), address(aave)];
         for (uint256 i; i < factories.length; i++) {
             assertEq(Ownable(factories[i]).owner(), address(this), "deployer owns it");
             vm.expectRevert(SafeOwnable.RenounceDisabled.selector);

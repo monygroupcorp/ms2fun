@@ -6,7 +6,8 @@
  * Gated by `useOwnerGate(instance)` (the connected wallet must equal the on-chain `owner()`, which is
  * transferable — so this follows ownership, not the original registry creator). Actions:
  *   - withdraw(amount)              proceeds; default amount = full withdrawable (proceeds − withdrawn)
- *   - claimVaultFees()              sweep this instance's accrued alignment-vault yield
+ *   - claimVaultFees()              sweep this instance's accrued alignment-vault yield; greyed with the
+ *     reason while a simulated claim reverts (no vault shares yet, or nothing earned since)
  *   - claimAllFees()              ✦ sweep every fee bucket at once
  *   - updateEditionMetadata(id,uri) replace one edition's metadata URI
  *   - setStyle(uri)               ✦ collection-level style / theme URI
@@ -15,9 +16,9 @@
  *   - retryVaultContribution()    ✦ permissionless — re-send a vault cut an earlier withdraw could
  *     not deliver (a de-curated or reverting vault), reading `pendingVaultCut` so the row says how
  *     much is actually stranded instead of offering a button that reverts on an empty stash
- *   - configure allowlist        ✦ (noesis-080) submit a merkle root on-chain + persist its listURI —
+ *   - configure allowlist        ✦ submit a merkle root on-chain + persist its listURI —
  *     shown only when the instance's gating module is set (today the only deployed gating module IS
- *     MerkleGatingModule; PasswordTierGating was dropped in noesis-065).
+ *     MerkleGatingModule; PasswordTierGating was dropped).
  * (✦ = added in W-E; all but retry are onlyOwner.)
  *
  * Every write goes through `useTxAction` (one per action) with `erc1155InstanceAbi`, so the
@@ -38,9 +39,11 @@ import {
 import { useCollection } from '../../useCollection'
 import { useCollectionMetadata } from '../../useCollectionMetadata'
 import { useCollectionAddresses, useCollectionChainId } from '../useCollectionChain'
+import { useClaimVaultFeesGate } from '../useClaimVaultFeesGate'
 import { collectionToDataUri } from '../../../lib/metadata'
 import { ArtPointerNotice } from '../ArtPointerNotice'
 import { formatPrice } from '../../../lib/format'
+import { splitAmount, VAULT_MIN_CONTRIBUTION_WEI } from '../../../lib/revenueSplit'
 import {
   buildAllowlistFromPaste,
   buildAllowlistFromUri,
@@ -117,6 +120,15 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
   const parsed = amount.trim() === '' ? withdrawable : parseAmount(amount)
   const canSubmit = parsed !== undefined && parsed > 0n
 
+  // Same split the contract applies (RevenueSplitLib.split, mirrored in revenueSplit.ts): the vault
+  // cut is 19% of the withdrawn amount. Below the vault's MIN_CONTRIBUTION floor, `withdraw()` still
+  // succeeds — the vault's revert is caught and the cut is stashed in `pendingVaultCut` — but a
+  // retry of that stash reverts the same way until held cuts add up past the floor. Told here, from
+  // the same `parsed` amount the submit button is about to send, not a separate guess.
+  const vaultCut = parsed !== undefined ? splitAmount(parsed).vault : undefined
+  const cutUnderVaultMinimum =
+    vaultCut !== undefined && vaultCut > 0n && vaultCut < VAULT_MIN_CONTRIBUTION_WEI
+
   function handleWithdraw(): void {
     if (parsed === undefined || parsed <= 0n) return
     tx.send({
@@ -154,6 +166,13 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
           ariaLabel="withdraw amount in ETH"
         />
       )}
+      {tx.state !== 'success' && cutUnderVaultMinimum && vaultCut !== undefined && (
+        <p className={styles.notice} data-testid="erc1155-withdraw-vault-cut-notice">
+          this withdrawal&rsquo;s vault cut ({formatPrice(vaultCut)}) is under the vault&rsquo;s{' '}
+          {formatPrice(VAULT_MIN_CONTRIBUTION_WEI)} minimum — it will be held for retry, and retry
+          won&rsquo;t succeed until held cuts add up past the minimum.
+        </p>
+      )}
       <TxButton
         state={tx.state}
         onClick={handleWithdraw}
@@ -170,9 +189,10 @@ function WithdrawRow({ instance }: { instance: `0x${string}` }) {
 
 // ── Claim vault fees ─────────────────────────────────────────────────────────
 
-function ClaimFeesRow({ instance }: { instance: `0x${string}` }) {
+export function ClaimFeesRow({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
-  const tx = useTxAction()
+  const gate = useClaimVaultFeesGate(instance, erc1155InstanceAbi)
+  const tx = useTxAction({ onSuccess: gate.recheck })
 
   function handleClaim(): void {
     tx.send({
@@ -192,6 +212,8 @@ function ClaimFeesRow({ instance }: { instance: `0x${string}` }) {
         label="claim fees"
         successLabel="fees claimed — tx confirmed."
         className="btn btn-secondary"
+        disabled={gate.blockedReason !== undefined}
+        {...(gate.blockedReason !== undefined ? { disabledHint: gate.blockedReason } : {})}
         errorText="claim failed — try again"
         testId="erc1155-claim-fees"
       />
@@ -314,7 +336,7 @@ function UpdateMetadataRow({
   )
 }
 
-// ── Set edition free-mint allocation (noesis-135) ─────────────────────────────
+// ── Set edition free-mint allocation ─────────────────────────────
 //
 // Per-edition free-mint: the owner (or a delegated agent) can adjust an edition's zero-cost
 // allocation at any time via `setEditionFreeMintAllocation(editionId, allocation)`. The reserve cap
@@ -612,10 +634,10 @@ function RetryVaultRow({ instance }: { instance: `0x${string}` }) {
   )
 }
 
-// ── Configure allowlist (noesis-080) ──────────────────────────────────────────
+// ── Configure allowlist ──────────────────────────────────────────
 //
 // Only shown when the instance has a gating module set — today that can only be MerkleGatingModule
-// (PasswordTierGating was dropped in noesis-065). Two independently-retryable transactions:
+// (PasswordTierGating was dropped). Two independently-retryable transactions:
 //   1. configureFor(instance, {editionId:0, roots:[root], tierOpenTimes:[0]}) on the gating module —
 //      requires Ownable(instance).owner() (the connected wallet, since useOwnerGate already asserted it).
 //   2. updateInstanceMetadata(instance, newMetadataUri) on MasterRegistry — requires the ORIGINAL

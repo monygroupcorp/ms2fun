@@ -5,6 +5,8 @@ import { Test } from "forge-std/Test.sol";
 import { DeployCore } from "../../script/DeployCore.sol";
 import { DeployMainnet } from "../../script/DeployMainnet.s.sol";
 import { MainnetAddresses } from "../../script/MainnetAddresses.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
+import { SepoliaSalts } from "../../script/SepoliaSalts.sol";
 
 /// @notice Reads `DeployMainnet`'s own config and asserts that every vault family the protocol ships
 ///         is actually switched on in it.
@@ -15,7 +17,7 @@ import { MainnetAddresses } from "../../script/MainnetAddresses.sol";
 ///         named no Aave stataToken at all, so a mainnet deploy would have shipped with no endowment
 ///         family, no revert, and no line in the output saying so, while the app carries endowment
 ///         surfaces and `DeployAnvil` — the mainnet-fork REHEARSAL — wired the family from its own
-///         separate copy of the same addresses. noesis-404 found exactly this omission on Sepolia
+///         separate copy of the same addresses. This exact omission was found on Sepolia
 ///         and fixed it there; nobody checked mainnet, because nothing read mainnet's config back.
 ///
 ///         So these assertions are deliberately about the gates and not about the addresses: an
@@ -44,24 +46,84 @@ contract MainnetConfigCompletenessTest is Test {
         );
     }
 
-    function test_theCypherFamilyIsWired() public view {
+    /// @dev `NetworkConfig.zQuoter`'s own doc: "EVERY DEPLOYMENT WIRES A QUOTER. address(0) IS A TEST
+    ///      SHAPE, NOT A DEPLOYMENT OPTION." Unset ships multi-venue acquisition silently off, and
+    ///      `deploy()` only warns — the quoter is an immutable of the `RouteAcquirer`, so repairing it
+    ///      takes a new acquirer and a governed rotation of every vault.
+    function test_bestRouteAcquisitionIsWired() public view {
+        assertTrue(harness.config().zQuoter != address(0), "cfg.zQuoter unset disables best-route acquisition");
+    }
+
+    // ── The config carries these fields and no others ────────────────────────
+
+    /// @dev The CYPHER venue wound down and the whole family came out of the tree, `NetworkConfig`'s
+    ///      field for it included. This used to assert the opposite — that the mainnet config wired
+    ///      the rail — and inverting it into a runtime read of the remaining fields would have proved
+    ///      nothing: a re-added `cypherPositionManager` would compile, deploy, and leave every such
+    ///      assertion green.
+    ///
+    ///      So the guard is the compiler's, and it is deliberately blunt: the named-argument struct
+    ///      constructor below must supply EVERY field of `NetworkConfig` and may supply no other, so
+    ///      a field added, removed or renamed anywhere in that struct fails to build this file until
+    ///      someone comes here and says so. A wound-down rail cannot quietly reappear in the config a
+    ///      mainnet deploy reads. The cost is that an intended field change also stops here — that is
+    ///      the price of the guard, not a defect in it, and the fix is one line in the list below.
+    ///
+    ///      The runtime half keeps the enumeration honest: the rebuilt struct is compared to the real
+    ///      config, so a field copied from the wrong source is caught rather than merely named.
+    function test_theNetworkConfigCarriesExactlyTheseFields() public view {
         DeployCore.NetworkConfig memory cfg = harness.config();
-        assertTrue(
-            cfg.cypherPositionManager != address(0),
-            "cfg.cypherPositionManager unset omits the Cypher vault factory (DeployCore:388)"
-        );
-        assertTrue(
-            cfg.cypherAlgebraFactory != address(0),
-            "cfg.cypherAlgebraFactory unset omits the Cypher launch deployer (DeployCore:660)"
+        DeployCore.NetworkConfig memory rebuilt = DeployCore.NetworkConfig({
+            chainId: cfg.chainId,
+            weth: cfg.weth,
+            v4PoolManager: cfg.v4PoolManager,
+            v3Factory: cfg.v3Factory,
+            v2Factory: cfg.v2Factory,
+            zamm: cfg.zamm,
+            aaveStataToken: cfg.aaveStataToken,
+            aaveWeth: cfg.aaveWeth,
+            zrouter: cfg.zrouter,
+            zrouterChain: cfg.zrouterChain,
+            safe: cfg.safe,
+            zQuoter: cfg.zQuoter,
+            saltMasterRegistry: cfg.saltMasterRegistry,
+            saltTreasury: cfg.saltTreasury,
+            saltQueueManager: cfg.saltQueueManager,
+            saltGlobalMsgReg: cfg.saltGlobalMsgReg,
+            saltAlignmentReg: cfg.saltAlignmentReg,
+            saltComponentReg: cfg.saltComponentReg,
+            saltNonce: cfg.saltNonce,
+            priceDeviationBps: cfg.priceDeviationBps,
+            twapSeconds: cfg.twapSeconds,
+            zrouterFee: cfg.zrouterFee,
+            zrouterTickSpacing: cfg.zrouterTickSpacing,
+            uniVaultFee: cfg.uniVaultFee,
+            uniVaultTickSpacing: cfg.uniVaultTickSpacing,
+            zammFeeOrHook: cfg.zammFeeOrHook,
+            hookFeeBips: cfg.hookFeeBips,
+            lpFeeRate: cfg.lpFeeRate,
+            alignmentTargets: cfg.alignmentTargets,
+            jsonOutputPath: cfg.jsonOutputPath
+        });
+        assertEq(
+            keccak256(abi.encode(rebuilt)),
+            keccak256(abi.encode(cfg)),
+            "the field list above no longer enumerates the mainnet config faithfully"
         );
     }
 
-    /// @dev `NetworkConfig.zQuoter`'s own doc: "EVERY DEPLOYMENT WIRES A QUOTER. address(0) IS A TEST
-    ///      SHAPE, NOT A DEPLOYMENT OPTION." Unset ships multi-venue acquisition silently off, and
-    ///      `deploy()` only warns — the vault takes the quoter as a constructor immutable, so it is
-    ///      not repairable afterwards.
-    function test_bestRouteAcquisitionIsWired() public view {
-        assertTrue(harness.config().zQuoter != address(0), "cfg.zQuoter unset disables best-route acquisition");
+    // ── The Uni vaults sit on a tier that can fill ───────────────────────────
+
+    /// @dev A Uni vault reads its tier once at initialize: it LPs there by default and sells its
+    ///      collected token fees there. On mainnet the network tier (0.3% / 60) holds no CULT liquidity
+    ///      and has no MS2 pool, and a sale that cannot fill leaves the PoolManager unsettled, so every
+    ///      convert after a vault's first reverts `CurrencyNotSettled`. The graduation tier is a separate
+    ///      decision and stays where `lpFeeRate` was matched to it.
+    function test_theUniVaultsSitOnTheDeepTier() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        assertEq(uint256(cfg.uniVaultFee), 10000, "Uni vault fee tier");
+        assertEq(int256(cfg.uniVaultTickSpacing), int256(200), "Uni vault tick spacing");
+        assertEq(uint256(cfg.zrouterFee), 3000, "the graduation tier is unchanged");
     }
 
     // ── The endowment rail's two halves agree ────────────────────────────────
@@ -94,23 +156,83 @@ contract MainnetConfigCompletenessTest is Test {
         assertEq(cfg.zrouter, MainnetAddresses.ZROUTER, "zrouter");
         assertEq(cfg.zQuoter, MainnetAddresses.ZQUOTER, "zquoter");
         assertEq(cfg.aaveStataToken, MainnetAddresses.WETH_STATA_TOKEN, "aave stataToken");
-        assertEq(cfg.cypherPositionManager, MainnetAddresses.CYPHER_POSITION_MANAGER, "cypher NFPM");
-        assertEq(cfg.cypherRouter, MainnetAddresses.CYPHER_SWAP_ROUTER, "cypher router");
-        assertEq(cfg.cypherAlgebraFactory, MainnetAddresses.CYPHER_ALGEBRA_FACTORY, "cypher algebra factory");
+    }
+
+    // ── The alignment roster is populated ─────────────────────────────────────
+
+    /// @dev The curated launch roster: five communities, each already rehearsed on Sepolia under a
+    ///      fixture standing in for the mainnet address asserted here
+    ///      (`SeedSepoliaShared._alignmentRoster`). Pins the tokens and the order, not merely the
+    ///      count, so a roster entry silently dropped or swapped is a named failure.
+    function test_theAlignmentRosterIsPopulated() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        assertEq(cfg.alignmentTargets.length, 5, "the mainnet roster no longer carries the curated five");
+        assertEq(cfg.alignmentTargets[0].token, 0x0000000000c5dc95539589fbD24BE07c6C14eCa4, "CULT");
+        assertEq(cfg.alignmentTargets[1].token, 0x98Ed411B8cf8536657c660Db8aA55D9D4bAAf820, "MS2");
+        assertEq(cfg.alignmentTargets[2].token, 0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C, "SPX6900");
+        assertEq(cfg.alignmentTargets[3].token, 0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a, "MOG");
+        assertEq(cfg.alignmentTargets[4].token, 0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED, "ZAMM");
+        for (uint256 i = 0; i < cfg.alignmentTargets.length; i++) {
+            assertTrue(cfg.alignmentTargets[i].deployUniVault, "every roster entry opens the Uni venue");
+            assertEq(cfg.alignmentTargets[i].communityPayout, address(0), "payout is pinned post-deploy, not here");
+        }
+    }
+
+    /// @dev ZAMM's market is the original ZAMM deployment's 1% pool keyed by its Coins ledger entry,
+    ///      which the quoter does not search, so the acquirer has to be told it. The rest of the roster
+    ///      trades where the quoter looks and carries no known venue.
+    function test_zammCarriesItsKnownVenue() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        RouteAcquirer.Venue memory v = cfg.alignmentTargets[4].knownVenue;
+        assertEq(uint256(v.kind), uint256(RouteAcquirer.VenueKind.ZAMM_V0), "ZAMM: the original ZAMM deployment");
+        assertEq(v.feeOrHook, 100, "ZAMM: the 1% pool");
+        assertEq(v.coin, MainnetAddresses.COINS, "ZAMM: keyed by the Coins ledger");
+        assertEq(v.coinId, uint256(uint160(cfg.alignmentTargets[4].token)), "ZAMM: under its own address as id");
+        for (uint256 i = 0; i < 4; i++) {
+            assertEq(
+                uint256(cfg.alignmentTargets[i].knownVenue.kind),
+                uint256(RouteAcquirer.VenueKind.NONE),
+                "only ZAMM carries a known venue"
+            );
+        }
     }
 
     // ── What is still owed before this script may be run ─────────────────────
 
-    /// @dev Stated as a test so the launch-day preconditions are read back from the config rather than
-    ///      from the TODO comment above it. These are the three the script's header names, and they are
-    ///      TRUE while they are still owed — this file asserts the shape of the gap, and the seat that
-    ///      closes one flips its assertion. `cfg.safe == 0` deploys a MockSafe; zero salts are unmined;
-    ///      an empty roster launches with nothing to align to.
-    function test_theKnownLaunchTodosAreStillOpen() public view {
+    /// @dev `cfg.safe` administers the Timelock that owns the protocol (`DeployTimelock`,
+    ///      `MigrateOwnership`), so a zero here silently deploys a `MockSafe` instead — this is the
+    ///      governance root and it is pinned to the real Safe, not merely asserted non-zero.
+    function test_theGovernanceSafeIsWired() public view {
         DeployCore.NetworkConfig memory cfg = harness.config();
-        assertEq(cfg.safe, address(0), "TODO 3: cfg.safe still deploys a MockSafe on mainnet");
-        assertEq(cfg.saltMasterRegistry, bytes32(0), "TODO 1: the CREATE3 salt set is still unmined");
-        assertEq(cfg.alignmentTargets.length, 0, "TODO 2: the alignment roster is still empty");
+        assertEq(
+            cfg.safe,
+            0xBCE7DF8d399F145745C660DecB9ef50CA723d262,
+            "cfg.safe must be the 1-of-1 mainnet Safe owned by 0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6"
+        );
+    }
+
+    /// @dev Mainnet spends the salt set Sepolia rehearsed. The guarded salt takes no chain id, so the
+    ///      same deployer and the same salts give mainnet the six registry addresses Sepolia carries;
+    ///      `SepoliaSaltSet.t.sol` checks the set itself.
+    function test_theSaltSetIsTheOneSepoliaRehearsed() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        assertEq(cfg.saltMasterRegistry, SepoliaSalts.MASTER_REGISTRY, "master registry salt");
+        assertEq(cfg.saltTreasury, SepoliaSalts.TREASURY, "treasury salt");
+        assertEq(cfg.saltQueueManager, SepoliaSalts.QUEUE_MANAGER, "queue manager salt");
+        assertEq(cfg.saltGlobalMsgReg, SepoliaSalts.GLOBAL_MSG_REG, "global message registry salt");
+        assertEq(cfg.saltAlignmentReg, SepoliaSalts.ALIGNMENT_REG, "alignment registry salt");
+        assertEq(cfg.saltComponentReg, SepoliaSalts.COMPONENT_REG, "component registry salt");
+    }
+
+    /// @dev The perpetual swap tithe's RATE. Decided by the owner on 2026-11-10: mainnet launches on 1% fees,
+    ///      live from the first graduation, not deferred to a later `EnableAlignmentTithe`
+    ///      switch-on. The rate is IMMUTABLE per hook, baked into the hook's init code at graduation,
+    ///      so the number this config holds on the day is the number every pool graduating from
+    ///      launch keeps for good — matched here to the rate Sepolia rehearsed.
+    function test_theMainnetTitheRateIsLiveAtLaunch() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        assertEq(cfg.hookFeeBips, 100, "mainnet's perpetual swap-tithe rate must be live at 1% from launch");
+        assertEq(uint256(cfg.lpFeeRate), 3000, "mainnet's hooked-pool LP fee rate must match the rehearsed 0.3%");
     }
 }
 

@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { ValidateSepolia } from "../../script/ValidateSepolia.s.sol";
 import { LaunchPresets } from "../../script/LaunchPresets.sol";
 import { LaunchManager } from "../../src/factories/erc404/LaunchManager.sol";
@@ -46,7 +46,7 @@ contract ValidateSepoliaHarness is ValidateSepolia {
     }
 }
 
-/// @notice noesis-191. Two properties of the Sepolia validator, both of which the earlier
+/// @notice Two properties of the Sepolia validator, both of which the earlier
 ///         implementation left unenforced:
 ///
 ///           1. A check that gates `ERC404Factory.createInstance` must make the script exit
@@ -96,9 +96,9 @@ contract ValidateSepoliaTest is Test {
             name: "Chainlink",
             description: "Test alignment target",
             deployUniVault: true,
-            deployCypherVault: false,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;
@@ -106,8 +106,6 @@ contract ValidateSepoliaTest is Test {
         cfg.v4PoolManager = address(1);
         cfg.v3Factory = address(0);
         cfg.v2Factory = address(0);
-        cfg.cypherPositionManager = address(0);
-        cfg.cypherRouter = address(0);
         cfg.zamm = address(0);
         cfg.zrouter = address(0);
         cfg.safe = address(0);
@@ -302,7 +300,7 @@ contract ValidateSepoliaTest is Test {
 
     /// @dev An approved liquidity deployer is an unconditional requirement of `_createInstance`.
     function test_noApprovedLiquidityDeployer_failsTheValidator() public {
-        // The test config enables Uni and ZAMM deployers (Cypher is unconfigured, so undeployed).
+        // The test config enables the Uni and ZAMM deployers.
         _revoke(s.moduleUniV4Deployer());
         _revoke(s.moduleZAMMDeployer());
 

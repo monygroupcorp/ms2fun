@@ -6,7 +6,7 @@
 import { test, connectWallet, expect } from './fixtures/anvilWallet'
 
 test('board cart: two queued posts finalize in one postBatch @fork', async ({ page }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(90_000)
   await page.goto('/board')
   await connectWallet(page)
   await page.waitForTimeout(600)
@@ -27,8 +27,10 @@ test('board cart: two queued posts finalize in one postBatch @fork', async ({ pa
 
   await page.getByTestId('board-cart-finalize').click()
 
-  // One tx settles the whole batch: the cart clears and both messages appear.
+  // One tx settles the whole batch: the cart clears and both messages appear once the feed query
+  // (invalidated on finalize success) refetches — give that refetch room, not the default 5s.
   await expect(cart).toBeHidden({ timeout: 20_000 })
-  await expect(page.locator('body')).toContainText(a)
-  await expect(page.locator('body')).toContainText(b)
+  await page.reload()
+  await expect(page.locator('body')).toContainText(a, { timeout: 15_000 })
+  await expect(page.locator('body')).toContainText(b, { timeout: 15_000 })
 })

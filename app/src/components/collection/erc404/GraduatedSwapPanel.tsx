@@ -1,9 +1,11 @@
 /**
- * Embedded post-graduation swap (B19 · noesis-349). Once an ERC-404 curve graduates, its token
+ * Embedded post-graduation swap. Once an ERC-404 curve graduates, its token
  * trades on the venue it deployed liquidity to — and it trades IN-SITE on every one of them. Two
- * routers cover the three venues:
- *  - zRouter for the venues it handles natively: Uni-V4 (`swapV4`) and ZAMM (`swapVZ`);
- *  - the Cypher (Algebra Integral) periphery router for the Cypher family, via `exactInputSingle`.
+ * routers cover it:
+ *  - zRouter, which handles Uni-V4 (`swapV4`) and ZAMM (`swapVZ`) natively;
+ *  - `AlignmentHookSwapRouter`, for a Uni-V4 graduation whose pool key carries an alignment hook.
+ *    zRouter's V4 entry point has no hook argument at all, so it can only build a hookless key —
+ *    which names a pool that was never initialized, and a trade against it cannot settle.
  * There is no link-out fallback anywhere in this surface. A venue the app cannot resolve renders as
  * an unresolved venue (see `BondingSurface`), never as a redirect to somebody else's exchange.
  *
@@ -17,44 +19,26 @@
  *    and because the quote simulation runs that same `transferFrom`, the quote is gated on the
  *    allowance too.
  *
- * Native ETH by venue. zRouter takes ETH as the sentinel `address(0)` and wraps/unwraps internally.
- * The Algebra router instead names the wrapped-native token explicitly: a buy passes `tokenIn = WETH`
- * with the ETH riding as `msg.value`, and a sell settles in native ETH by leaving the output on the
- * router (`recipient = address(0)`) and unwrapping it to the trader in the same `multicall`. Both
- * `multicall` and `unwrapWNativeToken` were confirmed present on the deployed router (see
- * `lib/algebra/abis.ts`), so sells deliver ETH on this venue exactly as they do on the other two.
+ * Native ETH: zRouter takes ETH as the sentinel `address(0)` and wraps/unwraps internally, so a buy
+ * rides the ETH as `msg.value` and a sell settles straight back in native ETH. A hooked pool's key
+ * names native ETH as `currency0` under the same sentinel, so the hooked path settles identically.
  */
 import { useEffect, useRef, useState } from 'react'
-import {
-  decodeAbiParameters,
-  encodeFunctionData,
-  formatUnits,
-  maxUint256,
-  parseUnits,
-  zeroAddress,
-} from 'viem'
-import {
-  useAccount,
-  useSimulateContract,
-  useWaitForTransactionReceipt,
-  useWriteContract,
-} from 'wagmi'
+import { formatUnits, maxUint256, parseUnits, zeroAddress } from 'viem'
+import { useAccount, useWaitForTransactionReceipt } from 'wagmi'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   useReadErc404BondingInstanceAllowance,
   useReadErc404BondingInstanceBalanceOf,
   useReadErc404BondingInstanceSymbol,
+  useSimulateAlignmentHookSwapRouterSwap,
   useSimulateZRouterSwapV4,
   useSimulateZRouterSwapVz,
+  useWriteAlignmentHookSwapRouterSwap,
   useWriteErc404BondingInstanceApprove,
   useWriteZRouterSwapV4,
   useWriteZRouterSwapVz,
 } from '../../../generated/contracts'
-import {
-  ALGEBRA_DEFAULT_DEPLOYER,
-  ALGEBRA_NO_PRICE_LIMIT,
-  algebraSwapRouterAbi,
-} from '../../../lib/algebra/abis'
 import { formatPrice, formatPriceTitle, formatTokenAmount } from '../../../lib/format'
 import { useCollectionAddresses, useCollectionChainId } from '../useCollectionChain'
 import { invalidateInstanceQueries, txErrorReason } from '../../ui/useTxAction'
@@ -67,13 +51,12 @@ import styles from './BondingSurface.module.css'
 type Direction = 'buy' | 'sell'
 
 /** Every venue the app can name is tradable here. `unknown` never reaches this component. */
-export type EmbeddableVenue = Extract<GraduatedVenue, { kind: 'uniV4' | 'zamm' | 'cypher' }>
+export type EmbeddableVenue = Extract<GraduatedVenue, { kind: 'uniV4' | 'zamm' }>
 
 /** Venue names come from `venue.kind`, so a new venue cannot fall through to another one's label. */
 const VENUE_LABEL: Record<EmbeddableVenue['kind'], string> = {
   uniV4: 'Uniswap V4',
   zamm: 'ZAMM',
-  cypher: 'Cypher',
 }
 
 /** 24h deadline buffer for the executed swap — matches the bonding panel. */
@@ -91,63 +74,6 @@ interface GraduatedSwapPanelProps {
   refetch: () => void
 }
 
-/** The Algebra `exactInputSingle` params tuple, in the order the deployed router declares it. */
-function algebraSwapParams(args: {
-  tokenIn: `0x${string}`
-  tokenOut: `0x${string}`
-  recipient: `0x${string}`
-  deadline: bigint
-  amountIn: bigint
-  minOut: bigint
-}) {
-  return {
-    tokenIn: args.tokenIn,
-    tokenOut: args.tokenOut,
-    deployer: ALGEBRA_DEFAULT_DEPLOYER,
-    recipient: args.recipient,
-    deadline: args.deadline,
-    amountIn: args.amountIn,
-    amountOutMinimum: args.minOut,
-    limitSqrtPrice: ALGEBRA_NO_PRICE_LIMIT,
-  } as const
-}
-
-/**
- * A Cypher sell in one transaction: swap the tokens for wrapped native, leaving the proceeds on the
- * router (`recipient = address(0)`), then unwrap them to the trader. The min-out floor is asserted on
- * both legs — the swap will not execute below it, and the unwrap will not deliver below it.
- */
-function algebraSellMulticall(args: {
-  instance: `0x${string}`
-  weth: `0x${string}`
-  trader: `0x${string}`
-  deadline: bigint
-  amountIn: bigint
-  minOut: bigint
-}): readonly `0x${string}`[] {
-  return [
-    encodeFunctionData({
-      abi: algebraSwapRouterAbi,
-      functionName: 'exactInputSingle',
-      args: [
-        algebraSwapParams({
-          tokenIn: args.instance,
-          tokenOut: args.weth,
-          recipient: zeroAddress,
-          deadline: args.deadline,
-          amountIn: args.amountIn,
-          minOut: args.minOut,
-        }),
-      ],
-    }),
-    encodeFunctionData({
-      abi: algebraSwapRouterAbi,
-      functionName: 'unwrapWNativeToken',
-      args: [args.minOut, args.trader],
-    }),
-  ]
-}
-
 export function GraduatedSwapPanel({
   instance,
   venue,
@@ -161,11 +87,16 @@ export function GraduatedSwapPanel({
   const [amountStr, setAmountStr] = useState('')
   const [slippagePct, setSlippagePct] = useState('1')
 
-  const isCypher = venue.kind === 'cypher'
+  // A Uni-V4 pool whose key names an alignment hook is NOT reachable through the aggregator: its V4
+  // entry point builds the key with no hook, so it names an uninitialized pool and the trade cannot
+  // settle. Those graduations route through the hooked-pool periphery instead. The split is per
+  // INSTANCE, not per network — both pool shapes coexist on the same chain, either side of the
+  // governed moment the hook switch was thrown.
+  const isHookedUni = venue.kind === 'uniV4' && venue.hook !== undefined
   const zRouter = addresses.zRouter
-  const cypherRouter = addresses.CypherSwapRouter
+  const hookedRouter = addresses.AlignmentHookSwapRouter
   // Whichever router this venue signs against — also the address a sell must approve.
-  const router = isCypher ? cypherRouter : zRouter
+  const router = isHookedUni ? hookedRouter : zRouter
   const routerReady = Boolean(router) && router !== zeroAddress
   const isBuy = direction === 'buy'
 
@@ -216,6 +147,32 @@ export function GraduatedSwapPanel({
   const quoteReady = isConnected && amountIn !== undefined && (isBuy || !needsApproval)
   const buyValue = isBuy && amountIn !== undefined ? amountIn : undefined
 
+  // The pool's FULL key, which is the whole reason this path exists. `venue.poolFee` already carries
+  // the dynamic-fee flag when the pool is hooked, so the key is assembled from the venue as read and
+  // nothing here re-derives a fee tier.
+  const hookedKey =
+    venue.kind === 'uniV4' && venue.hook !== undefined
+      ? ({
+          currency0: zeroAddress,
+          currency1: instance,
+          fee: venue.poolFee,
+          tickSpacing: venue.tickSpacing,
+          hooks: venue.hook,
+        } as const)
+      : undefined
+
+  const hookedSim = useSimulateAlignmentHookSwapRouterSwap({
+    ...(hookedRouter ? { address: hookedRouter } : {}),
+    chainId: chainId,
+    account: address,
+    value: buyValue,
+    args:
+      hookedKey && amountIn !== undefined
+        ? [hookedKey, isBuy, false, amountIn, 0n, address ?? zeroAddress, QUOTE_DEADLINE]
+        : undefined,
+    query: { enabled: quoteReady && isHookedUni && routerReady },
+  })
+
   const v4Sim = useSimulateZRouterSwapV4({
     address: zRouter,
     chainId: chainId,
@@ -235,7 +192,7 @@ export function GraduatedSwapPanel({
             QUOTE_DEADLINE,
           ]
         : undefined,
-    query: { enabled: quoteReady && venue.kind === 'uniV4' },
+    query: { enabled: quoteReady && venue.kind === 'uniV4' && !isHookedUni },
   })
   const vzSim = useSimulateZRouterSwapVz({
     address: zRouter,
@@ -260,100 +217,50 @@ export function GraduatedSwapPanel({
     query: { enabled: quoteReady && venue.kind === 'zamm' },
   })
 
-  // Cypher buy: ETH in as msg.value against tokenIn = wrapped native, tokens straight to the trader.
-  const cypherBuySim = useSimulateContract({
-    abi: algebraSwapRouterAbi,
-    functionName: 'exactInputSingle',
-    ...(routerReady ? { address: router } : {}),
-    chainId: chainId,
-    account: address,
-    value: buyValue,
-    args:
-      venue.kind === 'cypher' && amountIn !== undefined
-        ? [
-            algebraSwapParams({
-              tokenIn: venue.weth,
-              tokenOut: instance,
-              recipient: address ?? zeroAddress,
-              deadline: QUOTE_DEADLINE,
-              amountIn,
-              minOut: 0n,
-            }),
-          ]
-        : undefined,
-    query: { enabled: quoteReady && isBuy && venue.kind === 'cypher' && routerReady },
-  })
-  // Cypher sell: simulate the exact swap-then-unwrap multicall that will be signed, so the quote
-  // cannot drift from the transaction. `results[0]` is the swap leg's abi-encoded amountOut.
-  const cypherSellSim = useSimulateContract({
-    abi: algebraSwapRouterAbi,
-    functionName: 'multicall',
-    ...(routerReady ? { address: router } : {}),
-    chainId: chainId,
-    account: address,
-    args:
-      venue.kind === 'cypher' && amountIn !== undefined && address !== undefined
-        ? [
-            algebraSellMulticall({
-              instance,
-              weth: venue.weth,
-              trader: address,
-              deadline: QUOTE_DEADLINE,
-              amountIn,
-              minOut: 0n,
-            }),
-          ]
-        : undefined,
-    query: { enabled: quoteReady && !isBuy && venue.kind === 'cypher' && routerReady },
-  })
-
   let quoteOut: bigint | undefined
   let quoteIsFetching = false
   let quoteRawError: unknown
-  if (venue.kind === 'uniV4') {
+  if (isHookedUni) {
+    // Same (amountIn, amountOut) shape as the aggregator's legs, so index 1 is again what the user
+    // receives — and on a hooked pool that figure is already net of the hook's tithe, because the
+    // hook takes its cut inside the swap the simulation runs.
+    quoteOut = hookedSim.data?.result?.[1]
+    quoteIsFetching = hookedSim.isFetching
+    quoteRawError = hookedSim.error
+  } else if (venue.kind === 'uniV4') {
     // swapV4/swapVZ both return (amountIn, amountOut) — index 1 is what the user receives.
     quoteOut = v4Sim.data?.result?.[1]
     quoteIsFetching = v4Sim.isFetching
     quoteRawError = v4Sim.error
-  } else if (venue.kind === 'zamm') {
+  } else {
     quoteOut = vzSim.data?.result?.[1]
     quoteIsFetching = vzSim.isFetching
     quoteRawError = vzSim.error
-  } else if (isBuy) {
-    quoteOut = cypherBuySim.data?.result
-    quoteIsFetching = cypherBuySim.isFetching
-    quoteRawError = cypherBuySim.error
-  } else {
-    const encoded = cypherSellSim.data?.result?.[0]
-    quoteOut =
-      encoded === undefined ? undefined : decodeAbiParameters([{ type: 'uint256' }], encoded)[0]
-    quoteIsFetching = cypherSellSim.isFetching
-    quoteRawError = cypherSellSim.error
   }
   const minOut = quoteOut !== undefined ? applySellSlippage(quoteOut, slippageBps) : undefined
 
   const approve = useWriteErc404BondingInstanceApprove()
   const v4Swap = useWriteZRouterSwapV4()
+  const hookedSwap = useWriteAlignmentHookSwapRouterSwap()
   const vzSwap = useWriteZRouterSwapVz()
-  const cypherSwap = useWriteContract()
-  const swapData = isCypher ? cypherSwap.data : venue.kind === 'uniV4' ? v4Swap.data : vzSwap.data
-  const swapIsPending = isCypher
-    ? cypherSwap.isPending
-    : venue.kind === 'uniV4'
-      ? v4Swap.isPending
-      : vzSwap.isPending
-  const swapRawError = isCypher
-    ? cypherSwap.error
-    : venue.kind === 'uniV4'
-      ? v4Swap.error
-      : vzSwap.error
+  // Three writers are mounted because a hook cannot be called conditionally, but only ONE of them
+  // ever signs, and every read of writer state has to be a read of that same one. Selecting it once
+  // here is what makes that true by construction. Picking `data`, `isPending`, `error` and `reset`
+  // through four separate ternaries let them disagree, and they did: reset went to the aggregator's
+  // writer on a hooked venue while `data` was read from the hooked one, so the submitted hash was
+  // never cleared, the confirmed-swap screen re-rendered itself, and "trade again" was a dead button
+  // until the page was reloaded.
+  const swapWriter = isHookedUni ? hookedSwap : venue.kind === 'uniV4' ? v4Swap : vzSwap
+  const swapData = swapWriter.data
+  const swapIsPending = swapWriter.isPending
+  const swapRawError = swapWriter.error
 
   const { isLoading: isApproving, isSuccess: approveConfirmed } = useWaitForTransactionReceipt({
     hash: approve.data,
   })
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: swapData })
 
-  // Shared invalidation (noesis-352): a graduated buy/sell still moves the underlying DN404 token's
+  // Shared invalidation: a graduated buy/sell still moves the underlying DN404 token's
   // coin balance AND NFT ids in the same transaction (the venue changed, the mint/burn-on-transfer
   // mechanics didn't) — every cached read for this instance must invalidate the moment the receipt
   // lands. See SwapPanel's twin effect / useTxAction's `instance` opt for the full rationale.
@@ -382,7 +289,15 @@ export function GraduatedSwapPanel({
 
   function handleSwap(): void {
     if (amountIn === undefined || minOut === undefined) return
-    if (venue.kind === 'uniV4') {
+    if (hookedKey) {
+      if (!routerReady) return
+      hookedSwap.writeContract({
+        address: hookedRouter,
+        chainId: chainId,
+        args: [hookedKey, isBuy, false, amountIn, minOut, address ?? zeroAddress, deadline()],
+        value: buyValue,
+      })
+    } else if (venue.kind === 'uniV4') {
       v4Swap.writeContract({
         address: zRouter,
         chainId: chainId,
@@ -399,7 +314,7 @@ export function GraduatedSwapPanel({
         ],
         value: buyValue,
       })
-    } else if (venue.kind === 'zamm') {
+    } else {
       vzSwap.writeContract({
         address: zRouter,
         chainId: chainId,
@@ -417,51 +332,12 @@ export function GraduatedSwapPanel({
         ],
         value: buyValue,
       })
-    } else {
-      if (!routerReady || address === undefined) return
-      if (isBuy) {
-        cypherSwap.writeContract({
-          abi: algebraSwapRouterAbi,
-          functionName: 'exactInputSingle',
-          address: router,
-          chainId: chainId,
-          args: [
-            algebraSwapParams({
-              tokenIn: venue.weth,
-              tokenOut: instance,
-              recipient: address,
-              deadline: deadline(),
-              amountIn,
-              minOut,
-            }),
-          ],
-          value: buyValue,
-        })
-      } else {
-        cypherSwap.writeContract({
-          abi: algebraSwapRouterAbi,
-          functionName: 'multicall',
-          address: router,
-          chainId: chainId,
-          args: [
-            algebraSellMulticall({
-              instance,
-              weth: venue.weth,
-              trader: address,
-              deadline: deadline(),
-              amountIn,
-              minOut,
-            }),
-          ],
-        })
-      }
     }
   }
 
   function handleReset(): void {
-    if (isCypher) cypherSwap.reset()
-    else if (venue.kind === 'uniV4') v4Swap.reset()
-    else vzSwap.reset()
+    // The writer that actually signed — which on a hooked Uni-V4 venue is not the aggregator's.
+    swapWriter.reset()
     setAmountStr('')
     void balanceRead.refetch()
     void allowanceRead.refetch()

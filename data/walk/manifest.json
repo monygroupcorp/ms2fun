@@ -227,6 +227,19 @@
           "do": "in the alignment panel's ambassador row, add the address against the target id. Have that wallet walk H-2. Then remove it and have the same wallet try H-2 again",
           "expect": "the appointed wallet can edit the target in H-2 and the removed one cannot — the edit is refused by the contract rather than accepted and ignored. The seat survives de-curation: after O-10 the ambassador can still edit the description, and only the spending is frozen",
           "blocking": true
+        },
+        {
+          "id": "O-14",
+          "title": "point a graduation's fee leg at a POL position",
+          "route": "/admin",
+          "calls": [
+            "liquidityDeployerModuleAbi.setProtocolOwnedLiquidity",
+            "liquidityDeployerModuleAbi.setPolFeeBps"
+          ],
+          "given": "a deployed ProtocolOwnedLiquidityV1 address, and a collection from C-1 that has not yet graduated",
+          "do": "in the platform-config panel's protocol-owned-liquidity section, set the POL address and a fee cut in basis points, then reload and graduate the collection",
+          "expect": "each value reads back what was set; the graduation's protocol fee leg lands as a POL position instead of the treasury, keyed to the graduating collection",
+          "blocking": false
         }
       ]
     },
@@ -294,7 +307,7 @@
             "erc404BondingInstanceAbi.setBondingActive"
           ],
           "given": "your own ERC-404 collection from C-1",
-          "do": "set an open time a few minutes out and a maturity after it, arm bonding, and try to buy before the open time",
+          "do": "set an open time about ten minutes out (the form allows five minutes from now at the earliest) and a maturity after it, arm bonding, and try to buy before the open time",
           "expect": "the buy is not offered before the open time — the app refuses it rather than letting the chain revert it — and becomes available on its own once the time passes; a maturity at or before the open time is refused in the form, not on-chain",
           "blocking": true
         },
@@ -478,7 +491,7 @@
             "alignmentEndowmentVaultAbi.flushTargetFees"
           ],
           "given": "a collection on an endowment vault — C-4 asked for one at launch — with yield harvested into it in B-11",
-          "do": "on the collection page, open the community-endowment panel. Press claim yield as the collection owner, then look at it again from a wallet that is not the owner. Press deliver community share when one is shown as undelivered. There is no vest control and no maturity date: the panel says 19% of fees route to the community and the principal is the target's to deploy from the block it arrives",
+          "do": "on the collection page, open the community-endowment panel. Press claim yield as the collection owner, then look at it again from a wallet that is not the owner. Press deliver community share when one is shown as undelivered. There is no vest control and no maturity date, and the panel states no split at all: what it shows is this collection's principal, marked permanent \u2014 leaves only when the target withdraws it, the harvestable yield, the community payout address, and the total endowment across every aligned collection. The 19% here is a share of the YIELD that principal earns, never of a fee \u2014 the split itself is watched in B-11 \u2014 and the principal is the target's to deploy from the block it arrives",
           "expect": "the claim pays the owner and the accrued figure falls to zero; from any other wallet the claim button is not on the page at all, rather than present and reverting. The delivery is disabled while no community payout is wired, and names that as the reason",
           "blocking": true
         }
@@ -564,13 +577,11 @@
             "erc404BondingInstanceAbi.approve",
             "zRouterAbi.swapV4",
             "zRouterAbi.swapVZ",
-            "algebraSwapRouterAbi.exactInputSingle",
-            "algebraSwapRouterAbi.multicall",
-            "algebraSwapRouterAbi.unwrapWNativeToken"
+            "alignmentHookSwapRouterAbi.swap"
           ],
-          "given": "a graduated collection from C-15. Which router runs is set by the venue it graduated to — Uni-V4 and ZAMM go through zRouter, the Cypher family through the Algebra router — so walk this once per venue you can reach and record which one you actually traded.",
+          "given": "a graduated collection from C-15. A ZAMM graduation and a Uni-V4 graduation taken while the alignment hook was off both trade through zRouter; a Uni-V4 graduation taken after the hook was switched on has that hook in its pool key and trades through AlignmentHookSwapRouter instead. Walk this once per pool shape you can reach and record which one you actually traded.",
           "do": "buy with ETH, then approve and sell back to ETH",
-          "expect": "the sell settles in native ETH, not in a wrapped token; the min-out shown before signing is a separate figure from the amount you receive, and the receipt lands between them",
+          "expect": "the sell settles in native ETH, not in a wrapped token; the min-out shown before signing is a separate figure from the amount you receive, and the receipt lands between them. On a hooked pool the amount received is already net of the alignment tithe, so the quote and the receipt agree with each other and both sit below the untithed pool price",
           "blocking": true
         },
         {
@@ -699,7 +710,7 @@
             "communityPayoutAbi.flushTargetFees"
           ],
           "given": "a vault whose target carries the community payout address set in O-4, with fees accrued to it by the trading in B-1",
-          "do": "open the vault from /vaults and press deliver — the button sends flushTargetFees on an endowment vault and withdrawTargetFees on a Cypher, ZAMM or Uni one, so walk whichever kind the deploy has and say which in the row",
+          "do": "open the vault from /vaults and press deliver — the button sends flushTargetFees on an endowment vault and withdrawTargetFees on a ZAMM or Uni one, so walk whichever kind the deploy has and say which in the row",
           "expect": "the waiting amount falls to zero and the payout address receives it; with no payout address set the button is disabled and says the delivery is waiting on one, rather than sending a transaction that reverts",
           "blocking": true
         },
@@ -722,7 +733,7 @@
           "calls": [
             "communityPayoutAbi.releaseCorpusToCommunity"
           ],
-          "given": "an endowment vault reached in B-16 whose target was de-curated in O-10 — the Cypher, ZAMM and Uni families do not offer this and their panel does not show the control. The frozen-principal figure is the corpus still in the position plus any round residue parked in B-17 and not yet delivered",
+          "given": "an endowment vault reached in B-16 whose target was de-curated in O-10 — the ZAMM and Uni families do not offer this and their panel does not show the control. The frozen-principal figure is the corpus still in the position plus any round residue parked in B-17 and not yet delivered",
           "do": "press release, then press it a second time with nothing left to release",
           "expect": "the first release sends the frozen principal to the payout address in one call — corpus and parked residue together; the second is refused by a disabled button that says no principal is left to release, not by a revert",
           "blocking": true
@@ -734,7 +745,7 @@
           "calls": [
             "lpVaultAbi.withdrawProtocolFees"
           ],
-          "given": "a Uni, ZAMM or Cypher vault that has taken trading fees — the same vault B-16 delivers the community share from",
+          "given": "a Uni or ZAMM vault that has taken trading fees — the same vault B-16 delivers the community share from",
           "do": "open the vault from /vaults and press deliver on the protocol-cut section",
           "expect": "the undelivered figure falls to zero and the treasury the vault was wired with receives it. The call takes no destination, so pressing it from a stranger's wallet sends the money to the same place — walk it from a wallet that owns nothing and check the treasury balance, not the sender's. With nothing accrued the section is not on the page at all",
           "blocking": true
@@ -786,6 +797,43 @@
           "do": "on the same vault, paste the delegating benefactor's address into claim for benefactors who delegated to you and press claim for them. Then repeat with the address that never delegated, and once with the box empty",
           "expect": "the whole sum arrives in the delegate's own wallet, which is what being a delegate means here, and the benefactor's balance does not move. The empty box leaves the button disabled asking for an address rather than sending nothing. The address that never delegated reverts, and the panel reports a failed claim — a success state on a transaction that reverted is the finding. The app builds no list of who delegated to whom because the vault publishes no such index, so the addresses being typed rather than offered is correct",
           "blocking": true
+        },
+        {
+          "id": "B-24",
+          "title": "publish a curation without having deployed anything",
+          "route": "/curations",
+          "calls": [
+            "curationRegistryAbi.createCuration"
+          ],
+          "given": "connected as an address that has launched no collection and holds only testnet ETH for gas",
+          "do": "open CURATIONS from the nav, name a set, put a few works in it, and publish it",
+          "expect": "the set is published without paying anything beyond gas — there is no fee field and no approval step — and it appears in the public list with a page of its own at /curation/<id>",
+          "blocking": true
+        },
+        {
+          "id": "B-25",
+          "title": "edit a set you published, and take it off view",
+          "route": "/curation/:id",
+          "calls": [
+            "curationRegistryAbi.setCurationURI",
+            "curationRegistryAbi.setRetired"
+          ],
+          "given": "the curation published in B-24, connected as the address that published it",
+          "do": "edit the set — change its name or its works — save, then press Take off view, then Put back on view",
+          "expect": "the edit shows on the page; off view the header reads 'off view' and the set drops out of the public list in B-24 while staying on your own shelf; putting it back restores it to the list. Retiring hides, it does not delete",
+          "blocking": true
+        },
+        {
+          "id": "B-26",
+          "title": "hand a collaborator edit rights on your set, and take them back",
+          "route": "/curation/:id",
+          "calls": [
+            "curationRegistryAbi.setCollaborator"
+          ],
+          "given": "the curation from B-24 and a second testnet address that did not publish it",
+          "do": "add the second address as a collaborator, edit the set from that address, then revoke it from the first",
+          "expect": "the collaborator can edit while allowed and cannot once revoked; the curator cannot add or revoke itself — the app refuses with 'you are the curator' rather than sending the call",
+          "blocking": false
         }
       ]
     },
@@ -860,16 +908,20 @@
   ],
   "blindSpots": [
     {
-      "site": "app/src/components/wizard/useDeployGasEstimate.ts:63",
+      "site": "app/src/components/wizard/useDeployGasEstimate.ts:78",
       "why": "the abi is picked at runtime from a FACTORY table, so the scan cannot pair it. It is an estimateContractGas read, not a write, and the write it estimates is covered by C-1/C-2/C-3."
     },
     {
-      "site": "app/src/components/collection/erc404/useStrandedTithe.ts:91",
-      "why": "the abi is picked at runtime from the venue the collection graduated to — one of three liquidity deployer modules — so the scan cannot pair it. The write is flushPendingVaultCut on whichever module holds the stranded cut; it is walked as C-18 on the auction family, and the ERC-404 row beside it sends the same call against the module instead of the instance."
+      "site": "app/src/components/collection/erc404/useStrandedTithe.ts:81",
+      "why": "the abi is picked at runtime from the venue the collection graduated to — one of two liquidity deployer modules — so the scan cannot pair it. The write is flushPendingVaultCut on whichever module holds the stranded cut; it is walked as C-18 on the auction family, and the ERC-404 row beside it sends the same call against the module instead of the instance."
     },
     {
       "site": "app/src/lib/useEthUsd.ts:76",
       "why": "the abi is viem's own multicall3Abi, not a project artifact, so the scan has nothing to pair it against. It is a read and not a write — getCurrentBlockTimestamp is how the ETH/USD round's age is measured against the chain's own clock in the same batch that fetches the round — so there is no tester action behind it. A failed or stale read renders the ETH figure alone, which is the degraded state a walker sees rather than a step they perform."
+    },
+    {
+      "site": "app/src/components/collection/useClaimVaultFeesGate.ts:48",
+      "why": "the abi is the caller's \u2014 the ERC-1155 or the ERC-721 auction instance's \u2014 so the scan cannot pair it. It is a simulateContract read that greys the button when the claim would revert, not a write; the claimVaultFees writes it gates are the creator panels' own TxButtons, which the scan resolves."
     }
   ]
 }

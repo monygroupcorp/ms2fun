@@ -16,6 +16,8 @@ import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
 import { LibClone } from "solady/utils/LibClone.sol";
 import { Ownable } from "solady/auth/Ownable.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
+import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
 
 /**
  * @title UniAlignmentVaultTest
@@ -61,7 +63,7 @@ contract UniAlignmentVaultTest is Test {
         mockAlignmentRegistry = new MockAlignmentRegistry();
         mockAlignmentRegistry.setTargetActive(TARGET_ID, true);
         mockAlignmentRegistry.setTokenInTarget(TARGET_ID, address(alignmentToken), true);
-        // Canonical-reference wiring (noesis-037): the floor now reads the DAO-pinned ReferencePool and
+        // Canonical-reference wiring: the floor now reads the DAO-pinned ReferencePool and
         // prices it via the pinned-pool TWAP path — mandatory (no fail-open), so convert tests need it.
         mockAlignmentRegistry.setReferencePool(
             TARGET_ID,
@@ -89,6 +91,9 @@ contract UniAlignmentVaultTest is Test {
             IAlignmentRegistry(address(mockAlignmentRegistry)),
             TARGET_ID,
             TREASURY
+        );
+        vault.setAcquirer(
+            address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
 
         // Set V4 pool key for conversion tests (using native ETH)
@@ -146,6 +151,7 @@ contract UniAlignmentVaultTest is Test {
             TARGET_ID,
             TREASURY
         );
+        v.setAcquirer(address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0))));
     }
 
     function test_Initialize_RevertsOnInvalidWETH() public {
@@ -391,26 +397,24 @@ contract UniAlignmentVaultTest is Test {
         assertTrue(lpValue > 0, "LP value should be positive");
     }
 
-    /// @notice Regression: the real zRouter refunds leftover ETH to the vault during the swap, which
-    ///         lands in receive() while convertAndAddLiquidity holds the reentrancy guard. receive()
-    ///         must silently accept it — otherwise the refund reverts (Reentrancy) and the real
-    ///         zRouter's SafeTransferLib bubbles ETHTransferFailed, bricking the entire conversion.
-    ///         Fails under the pre-fix vault (receive() unconditionally tracked → nonReentrant revert).
-    function test_ConvertAndAddLiquidity_acceptsZRouterDustRefund() public {
-        mockZRouter.setRefundWei(0.0003 ether); // mimic real zRouter returning swap dust to the vault
+    /// @notice The router returns a leg's leftover ETH to its caller, which is the acquirer, not the
+    ///         vault. The acquirer has no `receive()`, so change on the acquire leg fails the convert
+    ///         as a whole: nothing reaches the vault's `receive()` under the guard, and the pending ETH
+    ///         stays booked for the next attempt rather than going missing.
+    function test_ConvertAndAddLiquidity_acquireLegChangeFailsTheConvert() public {
+        mockZRouter.setRefundWei(0.0003 ether);
 
         vm.prank(alice);
         (bool s1,) = address(vault).call{ value: 10 ether }("");
         assertTrue(s1);
+        uint256 ethBefore = address(vault).balance;
 
-        // Completing at all is the fix: under the pre-fix vault the dust refund reverts here.
         vm.prank(dave);
-        uint256 lpValue = vault.convertAndAddLiquidity(1);
+        vm.expectRevert(SafeTransferLib.ETHTransferFailed.selector);
+        vault.convertAndAddLiquidity(1);
 
-        assertGt(lpValue, 0, "conversion must complete despite the dust refund");
-        assertGt(vault.benefactorShares(alice), 0, "alice earns shares");
-        // The refund was silently accepted, NOT mis-tracked as a fresh benefactor contribution.
-        assertEq(vault.totalPendingETH(), 0, "refund not mis-tracked as a new pending contribution");
+        assertEq(address(vault).balance, ethBefore, "vault ETH unchanged");
+        assertEq(vault.totalPendingETH(), 10 ether, "contribution still pending");
         assertEq(vault.benefactorTotalETH(address(mockZRouter)), 0, "router not credited as a benefactor");
     }
 
@@ -882,7 +886,7 @@ contract UniAlignmentVaultTest is Test {
         assertEq(unclaimed, 0, "Unclaimed should be 0 after full claim");
     }
 
-    /// @dev noesis-115 finding: calculateClaimableAmount must net the reward-debt watermark, matching
+    /// @dev Finding: calculateClaimableAmount must net the reward-debt watermark, matching
     ///      getUnclaimedFees and the claimFees write path. Previously it returned lifetime-gross, so a
     ///      benefactor who had already claimed showed an inflated "claimable" to integrators.
     function test_CalculateClaimableAmount_NetsPastClaims_MatchesUnclaimed() public {
@@ -1238,7 +1242,7 @@ contract UniAlignmentVaultTest is Test {
         assertEq(vault.accumulatedProtocolFees(), 0, "no protocol cut on direct accrual");
     }
 
-    // ── 80/19/1 fee split + per-target sink (noesis-051) ──────────────────────
+    // ── 80/19/1 fee split + per-target sink ───────────────────────────────────
 
     function test_FeeSplit_80_19_1() public {
         // Establish a sole shareholder so the 80% leg is attributable.
@@ -1510,7 +1514,7 @@ contract UniAlignmentVaultTest is Test {
         assertGt(vault.totalShares(), 0, "honest conversion should succeed");
     }
 
-    /// @dev noesis-037: the floor no longer fails open. With the DAO-pinned ReferencePool unset, a
+    /// @dev The floor no longer fails open. With the DAO-pinned ReferencePool unset, a
     ///      convert reverts {NoReferencePool} rather than swapping unguarded — a permissionless caller
     ///      cannot disable the anti-sandwich floor by clearing/racing the reference.
     function test_convertRevertsWhenNoReferencePool() public {
@@ -1530,7 +1534,7 @@ contract UniAlignmentVaultTest is Test {
         vault.convertAndAddLiquidity(1);
     }
 
-    /// @dev noesis-037 self-sandwich sim: the attacker degrades the thin VENUE pool (modeled by a
+    /// @dev Self-sandwich sim: the attacker degrades the thin VENUE pool (modeled by a
     ///      degraded router out-ratio) and calls convert with minOut=1, but the floor is priced from
     ///      the UNMOVED canonical ReferencePool TWAP — so the swap cannot clear it and reverts. The
     ///      attacker cannot extract beyond maxPriceDeviationBps of the canonical price.

@@ -6,6 +6,7 @@ import { ERC1155Instance } from "../../src/factories/erc1155/ERC1155Instance.sol
 import { ERC721AuctionInstance } from "../../src/factories/erc721/ERC721AuctionInstance.sol";
 import { RevenueSplitLib } from "../../src/shared/libraries/RevenueSplitLib.sol";
 import { MockFamilyVault } from "../mocks/MockFamilyVault.sol";
+import { newERC1155InstanceClone } from "../helpers/ERC1155InstanceClone.sol";
 
 contract MockGMRFam {
     function postForAction(address, address, bytes calldata) external { }
@@ -16,7 +17,7 @@ contract MockMRFam {
         return false;
     }
 
-    // noesis-113: the settle path now reads `masterRegistry.isVaultRegistered(vault)` before the tithe.
+    // The settle path now reads `masterRegistry.isVaultRegistered(vault)` before the tithe.
     // These tests exercise the NORMAL (active-target) settle, so the registry answers true — unchanged path.
     function isVaultRegistered(address) external pure returns (bool) {
         return true;
@@ -53,7 +54,8 @@ contract FamilyBlindSplitTest is Test {
 
     function _deploy1155(string memory vt) internal returns (ERC1155Instance inst, MockFamilyVault vault) {
         vault = new MockFamilyVault(vt);
-        inst = new ERC1155Instance(
+        inst = newERC1155InstanceClone();
+        inst.initialize(
             "Fam",
             CREATOR,
             address(this),
@@ -96,7 +98,7 @@ contract FamilyBlindSplitTest is Test {
 
     function test_1155_liquidityFamily_takes_1_19_80() public {
         // A non-Uni liquidity venue settles identically — that is the point.
-        (ERC1155Instance inst, MockFamilyVault vault) = _deploy1155("CypherLP");
+        (ERC1155Instance inst, MockFamilyVault vault) = _deploy1155("ZAMMLP");
 
         uint256 vaultBefore = address(vault).balance;
         uint256 treasuryBefore = TREASURY.balance;

@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 import { MasterRegistryV1 } from "../../src/master/MasterRegistryV1.sol";
@@ -13,6 +13,7 @@ import { ZAMMAlignmentVaultFactory } from "../../src/vaults/zamm/ZAMMAlignmentVa
 import { UniAlignmentVault } from "../../src/vaults/uni/UniAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../src/interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegistry.sol";
+import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 
 /// @title VaultFlavorsTest
 /// @notice Coverage for the vault-flavors promotion (Yield + LP families): all four vault families
@@ -25,10 +26,7 @@ contract VaultFlavorsTest is Test {
     // these (no calls at deploy), except the Aave path which calls weth.approve(stataToken) — covered
     // by the RETURN_TRUE etch on weth below.
     address constant STUB_ZAMM = address(0xADD0);
-    address constant STUB_CYPHER_PM = address(0xADD1);
-    address constant STUB_CYPHER_ROUTER = address(0xADD2);
     address constant STUB_STATA = address(0xADD3);
-    address constant STUB_CYPHER_FACTORY = address(0xADD4);
     // Nonzero best-route quoter used to prove the deploy path wires it into every vault (F1 enablement).
     address constant STUB_QUOTER = address(0xADD5);
 
@@ -57,17 +55,14 @@ contract VaultFlavorsTest is Test {
             name: "Chainlink",
             description: "Test alignment target",
             deployUniVault: true,
-            deployCypherVault: true,
             deployZAMMVault: true,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;
         cfg.weth = STUB_LINK; // etched RETURN_TRUE — Aave init's approve() succeeds
         cfg.v4PoolManager = address(1);
-        cfg.cypherPositionManager = STUB_CYPHER_PM;
-        cfg.cypherRouter = STUB_CYPHER_ROUTER;
-        cfg.cypherAlgebraFactory = STUB_CYPHER_FACTORY; // O2: Cypher vault needs its Algebra factory wired
         cfg.zamm = STUB_ZAMM;
         cfg.aaveStataToken = STUB_STATA;
         cfg.saltMasterRegistry = bytes32(uint256(1));
@@ -85,13 +80,12 @@ contract VaultFlavorsTest is Test {
         cfg.jsonOutputPath = "";
     }
 
-    // ── All four families register per target ────────────────────────────────
+    // ── All three families register per target ───────────────────────────────
 
-    function test_fourVaultFamiliesRegisteredPerTarget() public view {
+    function test_threeVaultFamiliesRegisteredPerTarget() public view {
         uint256 targetId = s.alignmentTargetIds(0);
         _assertRegistered(s.uniVaults(0), targetId);
         _assertRegistered(s.zammVaults(0), targetId);
-        _assertRegistered(s.cypherVaults(0), targetId);
         _assertRegistered(s.aaveVaults(0), targetId);
     }
 
@@ -107,7 +101,6 @@ contract VaultFlavorsTest is Test {
     function test_vaultTypeDiscriminators() public view {
         assertEq(IAlignmentVault(payable(s.uniVaults(0))).vaultType(), "UniswapV4LP");
         assertEq(IAlignmentVault(payable(s.zammVaults(0))).vaultType(), "ZAMMLP");
-        assertEq(IAlignmentVault(payable(s.cypherVaults(0))).vaultType(), "CypherLP");
         assertEq(IAlignmentVault(payable(s.aaveVaults(0))).vaultType(), "AaveEndowment");
     }
 
@@ -116,7 +109,6 @@ contract VaultFlavorsTest is Test {
     function test_allDeployedVaultsAreLiquidityReady() public view {
         assertTrue(_ready(s.uniVaults(0)), "uni ready");
         assertTrue(_ready(s.zammVaults(0)), "zamm ready");
-        assertTrue(_ready(s.cypherVaults(0)), "cypher ready");
         assertTrue(_ready(s.aaveVaults(0)), "aave ready");
     }
 
@@ -137,7 +129,7 @@ contract VaultFlavorsTest is Test {
             address(2),
             IVaultPriceValidator(address(3)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(1), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
 
         IZAMM.PoolKey memory zero; // token1 == address(0) → unwired
@@ -163,7 +155,7 @@ contract VaultFlavorsTest is Test {
             address(2),
             IVaultPriceValidator(address(3)),
             IAlignmentRegistry(address(0)),
-            address(0)
+            address(new RouteAcquirer(address(1), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         IZAMM.PoolKey memory zero;
         address vault = f.deployVault(bytes32(uint256(0xF1B)), STUB_LINK, 1, zero);
@@ -175,21 +167,23 @@ contract VaultFlavorsTest is Test {
         f.setVaultPoolKey(vault, key);
     }
 
-    // ── F1: best-route enablement wiring (noesis-063) ────────────────────────
+    // ── F1: best-route enablement wiring ────────────────────────────────────
 
     /// @dev The finding-1 regression: the default deploy config carries no zQuoter (`cfg.zQuoter == 0`),
-    ///      so every deployed vault ships best-route DISABLED (fixed-pool fallback only). This pins that
-    ///      the multi-venue purchase capability is off by default — the state that silently shipped.
+    ///      so the acquirer every vault is wired to runs best-route DISABLED (fixed-pool fallback only).
+    ///      This pins that the multi-venue purchase capability is off by default — the state that
+    ///      silently shipped — and that both families share the one acquirer DeployCore deploys.
     function test_bestRouteDisabledByDefault() public view {
-        assertEq(UniAlignmentVault(payable(s.uniVaults(0))).zQuoter(), address(0), "uni: quoter unset by default");
-        assertEq(ZAMMAlignmentVault(payable(s.zammVaults(0))).zQuoter(), address(0), "zamm: quoter unset by default");
-        assertEq(_vaultQuoter(s.cypherVaults(0)), address(0), "cypher: quoter unset by default");
+        address acq = address(s.routeAcquirer());
+        assertEq(address(UniAlignmentVault(payable(s.uniVaults(0))).acquirer()), acq, "uni: wired to the acquirer");
+        assertEq(address(ZAMMAlignmentVault(payable(s.zammVaults(0))).acquirer()), acq, "zamm: wired to the acquirer");
+        assertEq(RouteAcquirer(acq).zQuoter(), address(0), "quoter unset by default");
     }
 
-    /// @dev Setting `cfg.zQuoter` to a real quoter must thread it through DeployCore into all three vault
-    ///      factories and onto every deployed vault at deploy time — best-route ENABLED, no post-deploy
-    ///      `setZQuoter` admin action required. This is the load-bearing F1 fix (the deploy scripts passed
-    ///      `address(0)` at every site).
+    /// @dev Setting `cfg.zQuoter` to a real quoter must thread it through DeployCore into the acquirer
+    ///      both LP vault factories wire onto every deployed vault at deploy time — best-route ENABLED,
+    ///      no post-deploy admin action required. This is the load-bearing F1 fix (the deploy scripts
+    ///      passed `address(0)` at every site).
     function test_bestRouteEnabledWhenConfigWiresQuoter() public {
         DeployCore s2 = new DeployCore();
         DeployCore.NetworkConfig memory cfg = _allFamiliesConfig();
@@ -203,13 +197,12 @@ contract VaultFlavorsTest is Test {
         cfg.saltComponentReg = bytes32(uint256(16));
         s2.deploy(address(s2), cfg);
 
-        assertEq(UniAlignmentVault(payable(s2.uniVaults(0))).zQuoter(), STUB_QUOTER, "uni: quoter wired at deploy");
-        assertEq(ZAMMAlignmentVault(payable(s2.zammVaults(0))).zQuoter(), STUB_QUOTER, "zamm: quoter wired at deploy");
-        assertEq(_vaultQuoter(s2.cypherVaults(0)), STUB_QUOTER, "cypher: quoter wired at deploy");
+        assertEq(_vaultQuoter(s2.uniVaults(0)), STUB_QUOTER, "uni: quoter wired at deploy");
+        assertEq(_vaultQuoter(s2.zammVaults(0)), STUB_QUOTER, "zamm: quoter wired at deploy");
     }
 
     function _vaultQuoter(address vault) internal view returns (address) {
-        (, bytes memory ret) = vault.staticcall(abi.encodeWithSignature("zQuoter()"));
-        return abi.decode(ret, (address));
+        (, bytes memory ret) = vault.staticcall(abi.encodeWithSignature("acquirer()"));
+        return RouteAcquirer(abi.decode(ret, (address))).zQuoter();
     }
 }

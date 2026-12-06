@@ -25,7 +25,7 @@ import { deriveAuctionState } from '../components/collection/erc721/auctionState
 import { MetadataHolderPanel } from '../components/collection/erc404/MetadataHolderPanel'
 import { useOwnerGate } from '../components/ui/useOwnerGate'
 import { forkChainId } from '../lib/addresses'
-import { fetchJson, jsonOrNull } from '../lib/metadata'
+import { ART_BOX, fetchJson, jsonOrNull } from '../lib/metadata'
 import { IpfsImage } from '../components/ui/IpfsImage'
 import { formatPrice, formatPriceTitle, truncateAddress } from '../lib/format'
 import { StateBlock } from '../components/ui/StateBlock'
@@ -83,7 +83,7 @@ function invalidTokenState() {
 }
 
 /** Chain-scoped route: `/:chainId/:slug/token/:id`. Resolves the slug, then renders the existing
- * per-type token body inside a `<CollectionChainProvider>` (chain-scoped-slug-routes noesis-079). */
+ * per-type token body inside a `<CollectionChainProvider>`. */
 export function TokenDetailPage() {
   const params = useParams<{ chainId?: string; slug?: string; id?: string }>()
   const resolution = useResolvedCollectionRoute(params.chainId, params.slug)
@@ -139,7 +139,7 @@ function TokenDetail({ instance, id }: { instance: `0x${string}`; id: bigint }) 
 }
 
 /** Legacy address-keyed route (`/collection/:instance/token/:id`) — permanently redirects to the
- * slug URL (chain-scoped-slug-routes noesis-079 step 8). Chain-blind by design; see
+ * slug URL. Chain-blind by design; see
  * `LegacyCollectionRedirect` in `./CollectionPage`. */
 export function LegacyTokenRedirect() {
   const params = useParams<{ instance?: string; id?: string }>()
@@ -220,6 +220,7 @@ function FramedArt({ image, alt }: { image: string | undefined; alt: string }) {
         <span className="noesis-tick br" />
         <div className={styles.artInner}>
           <IpfsImage
+            width={ART_BOX.full}
             uri={image ?? ''}
             alt={alt}
             className={`noesis-art ${styles.art}`}
@@ -326,7 +327,7 @@ function Erc404Token({ instance, id, collectionName, creator, vaultName }: Token
         </div>
       </div>
 
-      {/* noesis-010: holder-side metadata controls (unlock / pin) — only for the connected wallet
+      {/* Holder-side metadata controls (unlock / pin) — only for the connected wallet
           that owns THIS token; self-hides when the collection has no overlay module wired. */}
       {connected && data?.owner && connected.toLowerCase() === data.owner.toLowerCase() && (
         <MetadataHolderPanel instance={instance} id={id} holder={connected} />

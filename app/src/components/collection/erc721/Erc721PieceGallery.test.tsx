@@ -1,6 +1,6 @@
 /**
- * Erc721PieceGallery — the grid must browse a whole collection without paying for it up front
- * (noesis-382), and must still state the collection's TRUE piece count (noesis-381).
+ * Erc721PieceGallery — the grid must browse a whole collection without paying for it up front,
+ * and must still state the collection's TRUE piece count.
  *
  * The load-bearing assertion here is the READ BUDGET on mount: one chunk of candidate ids in one
  * multicall, at most one metadata resolution per resolved id in that chunk, and at most
@@ -91,7 +91,11 @@ vi.mock('../useCollectionChain', () => ({
 
 vi.mock('./useNowSec', () => ({ useNowSec: () => 10n }))
 
-vi.mock('../../../lib/metadata', () => ({
+// Partial by construction: this file stands in only for the two JSON helpers it counts calls on.
+// ART_BOX comes from the real module rather than being restated here, so the rung vocabulary cannot
+// drift between what the component asks for and what a test thinks it asks for.
+vi.mock('../../../lib/metadata', async () => ({
+  ART_BOX: (await import('../../../lib/metadata/uri')).ART_BOX,
   fetchJson: async () => {
     metadata.calls += 1
     metadata.inFlight += 1

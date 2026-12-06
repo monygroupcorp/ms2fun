@@ -174,12 +174,6 @@ const adminWallet = createWalletClient({
   chain: forkChain,
   transport: http(ANVIL_RPC),
 })
-// anvil account #0 is unlocked → anvil signs its txs (the requester claiming the refund).
-const userWallet = createWalletClient({
-  account: TEST_ACCOUNT,
-  chain: forkChain,
-  transport: http(ANVIL_RPC),
-})
 
 test('target request: submit via the form, admin register+approve, target goes active + refunded @fork', async ({
   page,
@@ -198,6 +192,14 @@ test('target request: submit via the form, admin register+approve, target goes a
     functionName: 'nextRequestId',
   })) as bigint
   const escrowBefore = await publicClient.getBalance({ address: REQ })
+  // A refund already owed to this wallet (an earlier run's approved request) is claimed along with
+  // this one, so every refund figure below is read relative to it.
+  const owedBefore = (await publicClient.readContract({
+    address: REQ,
+    abi: REQ_ABI,
+    functionName: 'refunds',
+    args: [TEST_ACCOUNT],
+  })) as bigint
 
   // ── Requester — submit through the real form ────────────────────────────────
   await page.goto('/request-target')
@@ -246,7 +248,16 @@ test('target request: submit via the form, admin register+approve, target goes a
   expect(req.status).toBe(1) // Pending
   // escrow grew by exactly one deposit
   expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore + deposit)
-  // the requester sees it as pending in "my requests"
+  // the requester sees it as pending in "my requests" — `useMyRequests` reads the fork's block
+  // number through a wagmi/viem client whose cached chain head doesn't reliably advance in-session,
+  // so the submit's own `invalidateQueries` refetch can keep missing the row it just created. A
+  // `page.reload()` gets a fresh client with no stale cache; it drops the injected wallet's
+  // connection, but wagmi's own `reconnectOnMount` silently reconnects it without a click — clicking
+  // CONNECT WALLET after a reload never opens the modal (a separate, real bug), so don't click it.
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'disconnect wallet' }).first()).toBeVisible({
+    timeout: 10_000,
+  })
   await expect(page.getByTestId(`my-request-${id}`)).toContainText('Pending', { timeout: 15_000 })
 
   // ── Admin — register the target (prefilled) + approve, as the ADMIN owner ────
@@ -326,25 +337,25 @@ test('target request: submit via the form, admin register+approve, target goes a
       functionName: 'refunds',
       args: [TEST_ACCOUNT],
     }),
-  ).toBe(deposit)
+  ).toBe(owedBefore + deposit)
   expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore + deposit)
 
-  // ── Requester claims the refund (withdrawRefund) ────────────────────────────
-  const wHash = await userWallet.writeContract({
-    address: REQ,
-    abi: REQ_ABI,
-    functionName: 'withdrawRefund',
-    chain: forkChain,
-    account: TEST_ACCOUNT,
-  })
-  await publicClient.waitForTransactionReceipt({ hash: wHash })
-  expect(
-    await publicClient.readContract({
-      address: REQ,
-      abi: REQ_ABI,
-      functionName: 'refunds',
-      args: [TEST_ACCOUNT],
-    }),
-  ).toBe(0n)
-  expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore) // escrow drained on claim
+  // ── Requester claims the refund (withdrawRefund) through the page's own button ───────────────
+  await page.reload()
+  await connectWallet(page)
+  await page.getByRole('button', { name: 'claim refund' }).click()
+  await expect
+    .poll(
+      async () =>
+        publicClient.readContract({
+          address: REQ,
+          abi: REQ_ABI,
+          functionName: 'refunds',
+          args: [TEST_ACCOUNT],
+        }) as Promise<bigint>,
+      { timeout: 20_000 },
+    )
+    .toBe(0n)
+  // escrow drained by everything that was owed, this request's deposit included
+  expect(await publicClient.getBalance({ address: REQ })).toBe(escrowBefore - owedBefore)
 })

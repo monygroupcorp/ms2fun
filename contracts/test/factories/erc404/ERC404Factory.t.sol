@@ -1168,7 +1168,7 @@ contract ERC404FactoryTest is Test {
     }
 
     // ============================================================
-    // noesis-038 — tag-scoped approval (§3.1)
+    // Tag-scoped approval (§3.1)
     // A component approved under tag A must NOT pass a slot requiring tag B.
     // Each ERC404 slot surfaces its OWN error selector (not a uniform one).
     // ============================================================
@@ -1230,7 +1230,7 @@ contract ERC404FactoryTest is Test {
         );
     }
 
-    // ── noesis-072 — constructor weth zero-check (mirrors setWeth guard) ────────
+    // ── Constructor weth zero-check (mirrors setWeth guard) ────────
 
     function test_constructor_revertsOnZeroWeth() public {
         ERC404BondingInstance impl = new ERC404BondingInstance(address(new ERC404BondingOps()));
@@ -1281,8 +1281,8 @@ contract ERC404FactoryTest is Test {
 
     /// @notice Every liquidity-family vault type creates too — no family is special here.
     function test_createInstance_acceptsLiquidityFamilyVaults() public {
-        string[3] memory types = ["UniswapV4LP", "ZAMMLP", "CypherLP"];
-        string[3] memory names = ["UniLpToken", "ZammLpToken", "CypherLpToken"];
+        string[2] memory types = ["UniswapV4LP", "ZAMMLP"];
+        string[2] memory names = ["UniLpToken", "ZammLpToken"];
         for (uint256 i; i < types.length; ++i) {
             address instance = _createWithVault(names[i], address(new TypedVault(types[i])));
             assertTrue(instance != address(0), "LP-family vault must still create");

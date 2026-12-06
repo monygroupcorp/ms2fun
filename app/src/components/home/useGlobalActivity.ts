@@ -11,7 +11,7 @@ import type { FeedMessage } from '../useMessageFeed'
  * but the cache ENTRY under this exact key is not, and must never be. The board's `useGlobalFeed`
  * (BoardPage) is an infinite query caching `{ pages, pageParams }`; this is a plain query caching
  * `FeedMessage[]`. Two shapes under one key means whichever query populates the cache first
- * poisons the other's read — see noesis-422.
+ * poisons the other's read.
  */
 export const homeActivityQueryKey = ['message-feed', 'global', 'preview'] as const
 
@@ -37,7 +37,7 @@ export function useGlobalActivity(): {
 
       // Home preview shows only the most-recent handful, so EARLY-STOP after a couple of windows
       // (ADR-0010 Tier 1B) — never scan to the floor for a preview.
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward(
         (fromBlock, toBlock) =>
           client.getContractEvents({

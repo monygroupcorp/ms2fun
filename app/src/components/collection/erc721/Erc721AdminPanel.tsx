@@ -8,7 +8,9 @@
  * piece's minimum bid. When the target line is idle the queued piece auto-starts as the live auction.
  * The rest are the standard per-instance creator setters: claim vault fees, migrate the alignment
  * vault, sweep all fees, and toggle agent delegation. All go through the Phase-0 useTxAction +
- * TxButton idiom inside AdminSection / ActionRow.
+ * TxButton idiom inside AdminSection / ActionRow. Claim vault fees is disabled with a stated reason
+ * while the vault reports this instance has no shares or nothing to pay, rather than offering a
+ * transaction that reverts `NoShares`/`NoFeesToClaim`.
  *
  * One row is deliberately NOT a creator setter: **flush stranded tithe**. When a settlement's vault
  * cut cannot be delivered (a de-curated or reverting vault) the instance stashes it in
@@ -26,6 +28,7 @@ import { parseAmount } from '../../ui/parseAmount'
 import { useOwnerGate } from '../../ui/useOwnerGate'
 import { useTxAction } from '../../ui/useTxAction'
 import { useCollectionChainId } from '../useCollectionChain'
+import { useClaimVaultFeesGate } from '../useClaimVaultFeesGate'
 import {
   useReadErc721AuctionInstanceAgentDelegationEnabled,
   useReadErc721AuctionInstancePendingVaultCut,
@@ -122,9 +125,10 @@ function QueuePieceRow({ instance }: { instance: `0x${string}` }) {
 
 // ── claimVaultFees ──────────────────────────────────────────────────────────────
 
-function ClaimVaultFeesRow({ instance }: { instance: `0x${string}` }) {
+export function ClaimVaultFeesRow({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
-  const tx = useTxAction()
+  const gate = useClaimVaultFeesGate(instance, erc721AuctionInstanceAbi)
+  const tx = useTxAction({ onSuccess: gate.recheck })
   return (
     <ActionRow label="claim vault fees" hint="sweep accrued alignment-vault yield to the creator">
       <TxButton
@@ -139,6 +143,8 @@ function ClaimVaultFeesRow({ instance }: { instance: `0x${string}` }) {
         }
         label="claim fees"
         className="btn btn-secondary"
+        disabled={gate.blockedReason !== undefined}
+        {...(gate.blockedReason !== undefined ? { disabledHint: gate.blockedReason } : {})}
         successLabel="fees claimed — tx confirmed."
         onReset={tx.reset}
         errorText="claim failed — try again"

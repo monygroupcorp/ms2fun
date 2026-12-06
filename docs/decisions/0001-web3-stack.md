@@ -2,8 +2,7 @@
 
 **Status:** Locked (2026-06-22)
 **Date:** 2026-06-22
-**Decision owner:** Mony
-**Supersedes:** the bespoke `micro-web3` (ethers v5 wrapper) being retired with the re-platform.
+**Supersedes:** the bespoke `micro-web3` (ethers v5 wrapper) retired with the move to the current frontend.
 
 > Evidence-based comparison of the libraries we depend on for chain access and React
 > integration. Written because "everyone uses it" is not a defense.

@@ -1,8 +1,10 @@
 # ADR-0009 — Alignment target request registry (request → review → approve)
 
-**Status:** Design LOCKED 2026-07-01 (Mony). Implementation = the "Request an Alignment Target" task
-(`docs/phases/alignment-target-requests.md`). Contract + deploy wiring shipped on
-`feat/alignment-target-requests`; UI in progress.
+**Status:** Accepted 2026-07-01. Contract behaviour, app surfaces and verification are in the design
+note [alignment-target-requests.md](../design/alignment-target-requests.md).
+**Amended:** the duplicate guard is now exact. The registry reads `hasActiveTarget(token)`, which
+scans every target the token is registered under, so the "best-effort, first registered target only"
+limitation described below no longer applies.
 **Related:** [ADR-0003](0003-aave-alignment-vault.md) (endowment / community payout),
 [ADR-0008](0008-two-vault-families.md) (vault families a target's vaults use), and the admin
 pool-scout `contracts/script/ScanAlignmentPools.s.sol` (run per requested token before approval).
@@ -22,7 +24,7 @@ door with **admin-only approval**, sitting **in front of** the existing choke po
 a target itself. The request lifecycle is Pending → Approved / Rejected / Expired; approval finalizes by
 the owner calling the unchanged `registerAlignmentTarget`.
 
-Locked sub-decisions (from the task's O1–O4):
+Sub-decisions (D5–D8, as in the design note's [Decisions](../design/alignment-target-requests.md#decisions) section):
 
 - **D5 — Standalone contract, not a core-registry change.** A new `Ownable` + `ReentrancyGuard` contract
   mirroring the `FeaturedQueueManager` pay-to-enter idiom. **Zero changes to the Safe/Timelock-owned

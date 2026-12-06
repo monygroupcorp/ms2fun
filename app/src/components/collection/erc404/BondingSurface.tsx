@@ -67,7 +67,7 @@ function CarveDisclosureNote({ instance }: { instance: `0x${string}` }) {
 }
 
 /**
- * Post-graduation carve receipt (noesis-220), read from chain history rather than from a transaction
+ * Post-graduation carve receipt, read from chain history rather than from a transaction
  * in flight — so it survives a reload and is visible to EVERY visitor, not only the wallet that
  * clicked graduate. A buyer who priced the declared ceiling in before buying can see what actually
  * left the pool. The zero case renders its own sentence: silence there is indistinguishable from a
@@ -148,13 +148,26 @@ export function BondingSurface({ instance }: BondingSurfaceProps) {
   const phase = derivePhase(view, nowSec)
 
   if (phase === 'preopen') {
+    // `bondingOpenTime === 0n` is the unconfigured case (the creator has not scheduled an open
+    // time yet, same reading FreeMintPanel already gives it below) — formatting it as a date would
+    // render the unix epoch ("12/31/1969 …") with a countdown pinned at "now", which states a
+    // schedule that does not exist. Say plainly that none is set yet instead.
+    const isUnconfigured = view.bondingOpenTime === 0n
     const remaining = Number(view.bondingOpenTime - nowSec)
     return (
       <div className={styles.surface} data-testid="erc404-phase-preopen">
         <div className={styles.banner}>
-          <span className={styles.bannerLabel}>bonding opens at</span>
-          <span className={styles.bannerValue}>{formatOpenTime(view.bondingOpenTime)}</span>
-          <span className={styles.countdown}>in {formatCountdown(remaining)}</span>
+          {isUnconfigured ? (
+            <span className={styles.bannerValue} data-testid="erc404-preopen-unconfigured">
+              bonding has not been scheduled yet
+            </span>
+          ) : (
+            <>
+              <span className={styles.bannerLabel}>bonding opens at</span>
+              <span className={styles.bannerValue}>{formatOpenTime(view.bondingOpenTime)}</span>
+              <span className={styles.countdown}>in {formatCountdown(remaining)}</span>
+            </>
+          )}
         </div>
         {/*
           Mounted here so a visitor can see a free allocation exists and when it opens. It is NOT
@@ -175,8 +188,8 @@ export function BondingSurface({ instance }: BondingSurfaceProps) {
 
   if (phase === 'graduated') {
     // The curve is closed, but the token is still an ERC-20 that trades on its graduated pool —
-    // and every venue we can name trades IN-SITE (noesis-349): Uni-V4 and ZAMM through zRouter,
-    // Cypher through the Algebra periphery router. A venue we cannot resolve gets a plain statement
+    // and every venue we can name trades IN-SITE: Uni-V4 and ZAMM both through
+    // zRouter. A venue we cannot resolve gets a plain statement
     // of that fact rather than a redirect to an unrelated exchange, which would be a dead end for a
     // token with no pool there and would name a chain this collection may not even be on.
     // The candles below are the pre-graduation bonding history.
@@ -209,6 +222,12 @@ export function BondingSurface({ instance }: BondingSurfaceProps) {
             below says what was actually taken against it. Both are public. */}
         <CarveDisclosureNote instance={instance} />
         <GraduationCarveReceipt instance={instance} />
+        {/* Staking outlives the curve: stake, unstake and claim carry no graduation gate on chain,
+            and the rewards are the fees swept in after graduation. Without this mount a stake made
+            during bonding has no way back through the app. */}
+        <div data-testid="erc404-staking-mount">
+          <StakingPanel instance={instance} decimals={decimals} unit={unit} />
+        </div>
         {/* Charts (bonding history) render full-width below the shell — see Erc404Charts. */}
       </div>
     )

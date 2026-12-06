@@ -36,7 +36,7 @@ Classic editions: you define pieces, each with its own supply and price. Buyers 
 ## ERC-721 — auction collection
 One-of-one pieces sold by timed auction. Best for scarce, individually-valued work.
 
-Every standard routes the same **fixed alignment share** to a vault and settles fees the same way — the difference is purely how minting and pricing work.
+Every standard routes the same **fixed 19%** to an alignment vault, but each takes it at its own moment — a graduating raise, a withdrawal of mint proceeds, a settled auction — and only ERC-404 carries anything at all after the primary sale. None of the three takes a secondary royalty.
 `,
     related: ['erc404', 'erc1155', 'erc721', 'alignment-vault', 'bonding-curve-graduation'],
   },
@@ -45,7 +45,7 @@ Every standard routes the same **fixed alignment share** to a vault and settles 
     summary:
       'A hybrid NFT/fungible token that mints along a bonding curve and graduates to a live DEX market.',
     body: `
-**What it is.** ERC-404 is a hybrid: every piece is at once an NFT and a slice of a fungible token. Buyers mint along a **bonding curve** — the price of the next mint rises as supply sells — and there is no fixed edition price. When the curve reaches its funding target the collection **graduates**: liquidity is deployed to the DEX you chose (Uniswap V4, ZAMM, or Cypher) and the token trades openly. It also supports an optional **free-mint reserve**.
+**What it is.** ERC-404 is a hybrid: every piece is at once an NFT and a slice of a fungible token. Buyers mint along a **bonding curve** — the price of the next mint rises as supply sells — and there is no fixed edition price. When the curve reaches its funding target the collection **graduates**: liquidity is deployed to the DEX you chose and the token trades openly. It also supports an optional **free-mint reserve**.
 
 **Who it's for.** Creators who want **price discovery and a liquid market** rather than a fixed-price drop — a launch that funds itself as it fills and then trades like any token.
 
@@ -94,16 +94,24 @@ Every standard routes the same **fixed alignment share** to a vault and settles 
   'alignment-vault': {
     title: 'Alignment vaults',
     summary:
-      "19% of every collection's fees route to a vault aligned with an established community, the thing that makes it not a grift.",
+      'Every collection pays an established community 19% of what it sells, taken at settlement by the contract that moves the money — the thing that makes it not a grift.',
     body: `
-Every launch here is **bound to an alignment vault**. On mint and on every resale, **19% of fees route to the community** through that vault, which holds or LPs the target community's token.
+Every launch here is **bound to an alignment vault**, which holds or LPs the target community's token. You pick the community you're aligning to, then one of its vaults. The share is **19%**, and it is taken at **settlement** — inside the contract that is already moving the money, out of the sale itself rather than a fee added on top of it.
 
-This is the core idea of the launchpad: a derivative collection that **materially supports** the community it draws from, instead of extracting from it. You pick the community you're aligning to, then one of its vaults.
+This is the core idea of the launchpad: a derivative collection that **materially supports** the community it draws from, instead of extracting from it.
 
-- The **share is a contract constant** — no setter and no owner path, so nobody can change what a settlement pays out.
-- The **destination is curation, not code** — the protocol owner can repoint a target's payout address or retire the target. The ratio is the promise; the payee is a listing decision you can watch and leave over.
+**Where the 19% is taken depends on the standard, and only one standard has an after.**
+
+- **ERC-404** — taken at **graduation**, on the whole raise, before a single wei reaches the pool. Buying along the curve is fee-free. After graduation the token trades in a real pool, and on the **Uniswap V4** venue that pool can carry an **alignment hook** that taxes the ETH side of every swap — buys and sells alike — straight into the vault. ZAMM graduates into an untaxed pool, where the graduation 19% is the whole of it. The hook is a protocol-level switch, not a creator setting.
+- **ERC-1155 editions** — taken on **every withdrawal of mint proceeds**. Nothing is taken after that: an edition pays on the way out of the primary sale and never again.
+- **ERC-721 auctions** — taken at **settlement of each auction**, on the winning bid, after your reserve is refunded to you. Nothing is taken after that either.
+
+**There is no secondary royalty here, on any standard, and that is a position rather than a gap.** A royalty written into NFT metadata is a request a marketplace is free to decline, and most now do; it moves no money on its own. So this protocol does not ask. It takes its share where it cannot be declined — at settlement — and the perpetual earn, where a collection has one, is a **pool charging its own traders**, not a marketplace being asked nicely.
+
+- The **share is a contract constant** — \`RevenueSplitLib.split\` hardcodes 1/19/80 with no setter, and the vaults' own \`TARGET_CUT_BPS\` is \`constant\` too, so no creator, deployer, or protocol owner can call anything to move what a settlement pays out. Changing the ratio itself would take a new contract version.
+- The **destination is curation, not code** — the protocol owner can repoint a target's payout address or retire the target. The ratio is the promise; the payee is a listing decision you can watch and leave over. If a target is retired after you bind, the share taken at **settlement** is **returned to you**, never to the protocol. The ERC-404 pool's swap charge is the one exception, and it goes the other way: retiring the target lets anyone switch that charge off, and the ETH then stays with the trader rather than coming to you.
 - The capital is **not custodial to us** — it lives in the vault contract.
-- Ongoing LP yield is split by the same **1% protocol · 19% aligned community · 80% benefactors** law as the graduation carve: the 19% flows to that target's own alignment sink, and benefactor collections earn a proportional share of the remaining 80%.
+- Ongoing LP yield is split by the same **1% protocol · 19% aligned community · 80% benefactors** law as the graduation carve: the 19% flows to that target's own alignment sink, and benefactor collections earn a proportional share of the remaining 80% — so what your collection tithed keeps working, and most of what it earns comes back to you.
 
 If the community you want isn't listed, you can request a new alignment target.
 `,
@@ -118,9 +126,11 @@ An ERC-404 collection sells along a **bonding curve**: the price of the next min
 
 When the curve reaches its **funding target**, the collection **graduates**:
 
-- Liquidity is deployed into the DEX you chose (Uniswap V4, ZAMM, or Cypher), so the token trades openly.
-- The revenue split settles: **1% protocol · 19% alignment vault · 80% liquidity/creator**.
+- Liquidity is deployed into the DEX you chose, so the token trades openly.
+- The revenue split settles: **1% protocol · 19% alignment vault · 80% liquidity/creator** — on the whole raise, before the pool is funded.
 - A creator carve-out is tithed at graduation, within the allowance you declared at create.
+
+**The venue decides whether the community keeps earning.** Only a **Uniswap V4** pool can carry an alignment hook, which taxes the ETH side of every swap — buys and sells alike — into the vault for as long as that vault stays curated. If the protocol retires the vault, anyone can halt the charge and swaps stop paying it; anyone can start it back up if the vault is curated again. ZAMM graduates into an untaxed pool: there the graduation 19% is the whole of the community's take, and seeding depth on a venue the community does not already depend on is the service instead. The hook is a protocol-level switch rather than a creator setting.
 
 Before the curve opens, nothing can be minted or claimed — including free mints. After graduation, the bonding phase is over and the token trades on its pool.
 `,
@@ -260,6 +270,8 @@ The collection's **base art is never overwritten** — the overlay augments it, 
     body: `
 Token Tiers turns pieces of your collection into **coin denominations**. A tier of weight \`w\` is one NFT worth \`w\` coin units — the same coin your collection already trades, just held as a single larger piece instead of \`w\` ordinary ones.
 
+Tiers are **not price levels**. The bonding curve prices every token, tiered or not; a tier only decides how many tokens one piece bundles. With a weight of 10, a holder of 10 base pieces' worth of coin can hold them as one tier piece instead — same coin, same price, one bigger piece.
+
 ## Converting up and down
 - **Mint up** converts coin into a tier NFT: it escrows \`(weight − 1) × unitSize\` and hands you the band piece.
 - **Mint down** reverses it: the band piece is returned and the escrow releases back to coin.
@@ -307,8 +319,87 @@ The wizard's image fields take a **link**, not a file — host the art somewhere
 - **Any HTTPS link you control** — a link to a file you host yourself works too, as long as it stays up.
 
 Paste whichever link you end up with into the field — the wizard shows a live preview so you can confirm it resolves before you deploy.
+
+For an ERC-404 collection's piece art you can also upload the files instead — see "Preparing your files".
 `,
-    related: ['cover-vs-banner', 'withholding-art'],
+    related: ['preparing-your-files', 'cover-vs-banner', 'withholding-art'],
+  },
+  'preparing-your-files': {
+    title: 'Preparing your files',
+    summary:
+      'How to lay out a collection for upload: images with your own metadata as JSON or a spreadsheet, or images alone.',
+    body: `
+Drop a **zip**, a **folder**, or the **files themselves** on the upload panel. Nothing is sent until you have reviewed every piece, its traits, and anything that needs fixing.
+
+## What it accepts
+
+- **Images and one JSON per piece** — \`1.png\` beside \`1.json\`, or an \`images/\` folder beside a \`json/\` or \`metadata/\` folder. This is what HashLips and most generators produce.
+- **Images and one metadata list** — a \`_metadata.json\` (or \`metadata.json\`) holding every piece's JSON in a list.
+- **Images and a spreadsheet** — a CSV with a \`file\` column naming each image, then \`name\`, \`description\`, and one column per trait. An \`id\` column numbers the pieces; without one they follow the row order.
+- **Images alone** — type a name pattern such as \`Sprite #{n}\` and, if you like, a description, and the metadata is written for you.
+
+Images are PNG, JPEG, WebP or GIF. Each piece's metadata is matched to its image by the file name its \`image\` field ends in, then by its number, then by its base name (\`dragon.json\` with \`dragon.png\`). Placeholder links like \`ipfs://NewUriToReplace/1.png\` are expected: the link is replaced with the hosted copy.
+
+**Your metadata is kept exactly as you wrote it** — every field, in your order. Only \`image\` changes. A piece whose image has no metadata gets it from the name pattern, and the review says which.
+
+## Downloads
+
+- [Example collection (zip)](asset:art-examples/example-collection.zip) — four tiny images with one JSON each.
+- [CSV template](asset:art-examples/metadata-template.csv) — the spreadsheet layout, ready to fill in.
+
+## Numbering
+
+The first NFT is **token #1**, and piece N is the art for token N. Files numbered from 0 are moved up by one for you, with a notice; names inside your metadata (such as \`#0\`) are kept as you wrote them. The number of pieces must match the NFT supply — the review names any token that would have no art.
+
+## What marketplaces show
+
+- \`name\` — the piece's title.
+- \`description\` — the text under it.
+- \`attributes\` — the traits, as a list of \`{"trait_type": "Eyes", "value": "Laser"}\`; marketplaces use them for filters and rarity.
+- \`external_url\` — a "website" link on the piece.
+- \`animation_url\` — video or interactive art. It is **not** hosted here and is kept pointing wherever you put it.
+
+## Limits
+
+- 10 MiB per image, up to 10,000 pieces, and 2 GiB in all.
+- 512 KiB of metadata per piece.
+- The upload goes up in parts and resumes after a dropped connection or a reload: choose the same files again and it carries on.
+- An upload no launched collection uses is deleted after 7 days.
+
+## Already on IPFS?
+
+If every piece's \`image\` already links your art on IPFS, nothing needs hosting. The panel packs your metadata into one folder named by token id, gives you its CAR to pin, and fills the piece-art link with its \`ipfs://\` address.
+`,
+    related: ['onchain-image-cost', 'withholding-art'],
+  },
+  'keeping-a-collection-alive': {
+    title: 'Keeping a collection alive',
+    summary:
+      'How any holder can keep a copy of a collection on IPFS, so its art outlives any one website.',
+    body: `
+A collection's art is named on chain by its **content address** — a CID, worked out from the bytes themselves. Anyone who has the bytes can serve them under that address, and anyone who asks for the address can check they got the right bytes. So the art lasts as long as somebody keeps a copy on IPFS, whoever that is.
+
+The panel at the foot of an ERC-404 collection's page, **Keep this collection alive**, makes keeping a copy one click for anyone who wants the collection to outlive any one website.
+
+## Three ways to keep a copy
+
+- **Pin to my IPFS node.** For [IPFS Desktop](https://docs.ipfs.tech/install/ipfs-desktop/) or a kubo node on your computer. The page fetches the collection, checks every block against its CID in your browser, sends it to your node, and asks the node to confirm the pins. Your node serves it to the network while it is running.
+- **Pin with my pinning service.** For an account you already have with a service that speaks the IPFS Pinning Service API — Pinata and Filebase are filled in for you. The service fetches the collection from IPFS by CID, so this opens up once the collection is on public IPFS. Your token goes from your browser straight to your service and is forgotten when you close the tab.
+- **Download the CAR, or copy the CIDs.** A CAR file holds the whole collection in one file, under the same CIDs. Keep it on a disk, run \`ipfs dag import\` on it, or upload it to a service that imports CAR files.
+
+## The one-time node setup
+
+A node does not answer web pages until you allow them. If the panel cannot reach yours, it shows two \`ipfs config\` commands for this site; run them once, restart IPFS, and press the button again. If your browser asks whether the site may reach devices on your local network, that is the request to your own node.
+
+## What the status line means
+
+For the images and the metadata, the panel asks public IPFS gateways — never this site's own host — for a small sample. A ✓ means somebody else is serving it right now. A ✗ on a collection whose art was uploaded here is expected until a copy is pinned somewhere online.
+
+## What this site does and does not do
+
+Art uploaded here is hosted as a convenience for launching, and it belongs on IPFS; its creator can move it there from the collection page. This site does not pin collections into an account of its own, and nothing here promises how long anything will be hosted. A copy you keep is yours.
+`,
+    related: ['preparing-your-files'],
   },
   'cover-vs-banner': {
     title: 'Cover vs banner',
@@ -374,6 +465,15 @@ export const CONCEPT_GROUPS: { title: string; slugs: string[] }[] = [
       'agent-delegation',
     ],
   },
-  { title: 'Collection page', slugs: ['onchain-image-cost', 'cover-vs-banner', 'withholding-art'] },
+  {
+    title: 'Collection page',
+    slugs: [
+      'onchain-image-cost',
+      'preparing-your-files',
+      'cover-vs-banner',
+      'withholding-art',
+      'keeping-a-collection-alive',
+    ],
+  },
   { title: 'Support', slugs: ['support'] },
 ]

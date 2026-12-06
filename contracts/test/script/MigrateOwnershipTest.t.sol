@@ -3,7 +3,7 @@ pragma solidity ^0.8.20;
 
 import { Test } from "forge-std/Test.sol";
 import { VmSafe } from "forge-std/Vm.sol";
-import { DeployCore } from "../../script/DeployCore.sol";
+import { DeployCore, noKnownVenue } from "../../script/DeployCore.sol";
 import { MigrateOwnership } from "../../script/MigrateOwnership.s.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
@@ -12,6 +12,12 @@ import { SafeOwnableUUPS } from "../../src/shared/SafeOwnableUUPS.sol";
 import { ERC404Factory } from "../../src/factories/erc404/ERC404Factory.sol";
 import { Ownable } from "solady/auth/Ownable.sol";
 import { zRouter } from "../../src/peripherals/zRouter.sol";
+import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
+import { IAlignmentVault } from "../../src/interfaces/IAlignmentVault.sol";
+import { UniTitheHookFactory } from "../../src/factories/erc404/hooks/UniTitheHookFactory.sol";
+import { UniAlignmentV4Hook } from "../../src/factories/erc404/hooks/UniAlignmentV4Hook.sol";
+import { MockComponentModule } from "../mocks/MockComponentModule.sol";
+import { SepoliaRouteQuoter } from "../../script/SepoliaRouteQuoter.sol";
 
 /// @dev Test-only subclass exposing MigrateOwnership's env-driven categorization and its migration
 ///      body so both can be exercised as the real script code.
@@ -28,9 +34,29 @@ contract MigrateOwnershipHarness is MigrateOwnership {
     function migrate(address timelock) external {
         _migrate(timelock);
     }
+
+    /// @dev The read-back on its own, so a test can ask what `verify()` would say about a
+    ///      deployment WITHOUT first migrating it.
+    function verifyAs(address timelock) external view {
+        _verify(timelock);
+    }
 }
 
-/// @notice Proves noesis-093 + noesis-192: the two-step handover lands ownership on the timelock for
+/// @dev The same harness with one variable read as ABSENT — the exact value `vm.envOr(name,
+///      address(0))` yields for a variable nobody exported. It overrides the read rather than calling
+///      `vm.setEnv`, because `setEnv` writes the PROCESS environment: forge runs the test cases of a
+///      suite in parallel and rolls back EVM state between them but never an env var, so a test that
+///      blanked `UNI_TITHE_HOOK_FACTORY` in its own body would blank it for every test running
+///      alongside it. Everything under test — the guard, the transfer list, `_migrate`, `_verify` — is
+///      the script's own code, reached the way a real run reaches it.
+contract MigrateOwnershipHarnessNoTitheFactoryEnv is MigrateOwnershipHarness {
+    function _optionalAddress(string memory name) internal view override returns (address) {
+        if (keccak256(bytes(name)) == keccak256(bytes("UNI_TITHE_HOOK_FACTORY"))) return address(0);
+        return super._optionalAddress(name);
+    }
+}
+
+/// @notice Proves the two-step handover lands ownership on the timelock for
 ///         every SafeOwnableUUPS contract (D1), the single-step transfers cover every plain-Ownable
 ///         contract DeployCore leaves with the deployer (D2), the emergency revoker is re-pointed
 ///         (D3), PROTOCOL_ROLE on the ERC404 factory moves with it (D4), and the pre-fix single-step
@@ -67,7 +93,6 @@ contract MigrateOwnershipTest is Test {
     address internal alignmentRegistry;
     address internal targetRequestRegistry;
     address internal uniVaultFactory;
-    address internal cypherVaultFactory;
     address internal zrouter;
     address internal launchManager;
     address internal curveParamsComputer;
@@ -79,11 +104,18 @@ contract MigrateOwnershipTest is Test {
     address internal moduleMerkleGating;
     address internal moduleUniV4Deployer;
     address internal moduleZAMMDeployer;
-    address internal moduleCypherDeployer;
     address internal erc404StakingModule;
     address internal metadataResolverRouter;
     address internal metadataOverlayModule;
     address internal tokenTierBandResolver;
+    address internal uniTitheHookFactory;
+
+    /// @dev The self-deployed best-route quoter (D7). Stood up here rather than by `DeployCore`,
+    ///      which takes `cfg.zQuoter` as OPERATOR INPUT — a network with a canonical quoter points at
+    ///      it and a network without one brings its own, exactly as `DeploySepolia` does. Created
+    ///      BEFORE the state-diff recording starts, so it stays out of `created` and the completeness
+    ///      gate keeps enumerating only what the deploy itself built.
+    SepoliaRouteQuoter internal routeQuoter;
 
     // UUPS implementation accounts — see `_isStatedExclusion`.
     address internal masterRegistryImpl;
@@ -100,6 +132,7 @@ contract MigrateOwnershipTest is Test {
         vm.etch(STUB_LINK, RETURN_TRUE);
 
         s = new DeployCore();
+        routeQuoter = new SepoliaRouteQuoter(address(s)); // operator = the deployer, as DeploySepolia does
 
         // Record every account created by the deploy so the completeness gate can enumerate the
         // deployed set instead of trusting a hand-written mirror list.
@@ -114,6 +147,11 @@ contract MigrateOwnershipTest is Test {
 
         deployer = address(s);
         timelock = makeAddr("timelock");
+        // A governance owner is a contract — a Timelock or a Safe — and `_verify` refuses an EOA
+        // there, because an EOA satisfies every `owner() == timelock` assertion in this file while
+        // leaving the protocol under one key. `makeAddr` alone produces a codeless address, so the
+        // fixture gives it code; `vm.prank(timelock)` below is unaffected either way.
+        vm.etch(timelock, hex"00");
         _cacheAddresses();
         _setScriptEnv();
     }
@@ -129,7 +167,6 @@ contract MigrateOwnershipTest is Test {
         targetRequestRegistry = address(s.targetRequestRegistry());
         uniVaultFactory = address(s.uniVaultFactory());
         zrouter = address(s.zrouter());
-        cypherVaultFactory = address(s.cypherVaultFactory());
         launchManager = address(s.launchManager());
         curveParamsComputer = address(s.curveParamsComputer());
         erc404Factory = address(s.erc404Factory());
@@ -140,11 +177,11 @@ contract MigrateOwnershipTest is Test {
         moduleMerkleGating = address(s.moduleMerkleGating());
         moduleUniV4Deployer = s.moduleUniV4Deployer();
         moduleZAMMDeployer = s.moduleZAMMDeployer();
-        moduleCypherDeployer = s.moduleCypherDeployer();
         erc404StakingModule = address(s.erc404StakingModule());
         metadataResolverRouter = address(s.metadataResolverRouter());
         metadataOverlayModule = address(s.metadataOverlayModule());
         tokenTierBandResolver = address(s.tokenTierBandResolver());
+        uniTitheHookFactory = s.uniTitheHookFactory();
 
         masterRegistryImpl = address(s.masterRegistryImpl());
         treasuryImpl = address(s.treasuryImpl());
@@ -180,13 +217,15 @@ contract MigrateOwnershipTest is Test {
         vm.setEnv("METADATA_OVERLAY_MODULE", vm.toString(metadataOverlayModule));
         vm.setEnv("TOKEN_TIER_BAND_RESOLVER", vm.toString(tokenTierBandResolver));
 
-        // Optional — present in this config: uni + cypher vault factories. Aave/ZAMM factories and the
-        // Cypher liquidity-deployer module are not deployed here, so their env vars stay unset.
+        // Optional — present in this config: the uni vault factory. The Aave/ZAMM factories are not
+        // deployed here, so their env vars stay unset.
         vm.setEnv("UNI_VAULT_FACTORY", vm.toString(uniVaultFactory));
-        vm.setEnv("CYPHER_VAULT_FACTORY", vm.toString(cypherVaultFactory));
         // This config self-deploys the router (`cfg.zrouter == address(0)`), so it is deployer-owned
         // and migrates. A network reusing the canonical external singleton leaves ZROUTER unset.
         vm.setEnv("ZROUTER", vm.toString(zrouter));
+        // This config sets both `v4PoolManager` and `weth`, so DeployCore builds the Uni-V4 swap-tithe
+        // hook factory. A network with no Uni rail has none and leaves the variable unset.
+        vm.setEnv("UNI_TITHE_HOOK_FACTORY", vm.toString(uniTitheHookFactory));
     }
 
     // ── the SafeOwnableUUPS (two-step) set covered by the test config ─────────────────────────────
@@ -217,9 +256,15 @@ contract MigrateOwnershipTest is Test {
     ///      INTO the harness, not the calls the harness makes. `_migrate` reads only env vars, so the
     ///      DeployCore storage it lands on top of is never touched.
     function _migrate() internal {
+        _etchHarness();
+        MigrateOwnershipHarness(deployer).migrate(timelock);
+    }
+
+    /// @dev The etch on its own, for a test that wants the script's body without running the
+    ///      migration first.
+    function _etchHarness() internal {
         MigrateOwnershipHarness impl = new MigrateOwnershipHarness();
         vm.etch(deployer, address(impl).code);
-        MigrateOwnershipHarness(deployer).migrate(timelock);
     }
 
     // ── Pre-migration sanity: every SafeOwnableUUPS contract starts owned by the deployer ─────────
@@ -382,8 +427,8 @@ contract MigrateOwnershipTest is Test {
         assertEq(safe[6], masterRegistry, "master is the last two-step element");
 
         address[] memory plain = h.plainOwnable();
-        // 15 required + uni and cypher vault factories + the self-deployed zRouter (aave/zamm
-        // factories and the cypher liquidity-deployer module are not deployed in this config).
+        // 15 required + the uni vault factory + the self-deployed zRouter + the Uni-V4 swap-tithe
+        // hook factory (the aave/zamm factories are not deployed in this config).
         assertEq(plain.length, 18, "plain len");
         assertEq(plain[0], targetRequestRegistry, "plain[0]");
         assertEq(plain[1], launchManager, "plain[1]");
@@ -401,9 +446,266 @@ contract MigrateOwnershipTest is Test {
         assertEq(plain[13], metadataOverlayModule, "plain[13]");
         assertEq(plain[14], tokenTierBandResolver, "plain[14]");
         assertEq(plain[15], uniVaultFactory, "plain[15] uni");
-        assertEq(plain[16], cypherVaultFactory, "plain[16] cypher");
-        assertEq(plain[17], zrouter, "plain[17] zrouter");
-        assertEq(moduleCypherDeployer, address(0), "cypher liquidity module absent in this config");
+        assertEq(plain[16], zrouter, "plain[16] zrouter");
+        assertEq(plain[17], uniTitheHookFactory, "plain[17] uni tithe hook factory");
+    }
+
+    // ── The tithe hook factory: ownership AND the owner it stamps into the hooks it makes ─────────
+    //
+    // `UniTitheHookFactory` is the one contract in the deploy whose job is to write an owner into
+    // ANOTHER contract. Every `UniAlignmentV4Hook` it deploys is constructed with the factory's
+    // `hookOwner`, and that address holds `setLpFeeRate` and `rescueQueuedFees` on that hook for the
+    // hook's whole life — the hook's own owner is fixed at ITS construction and the factory cannot
+    // reach back to it afterwards. So the handover has to move two things here, not one: the factory,
+    // and the value the factory stamps.
+
+    /// @dev The starting state the handover has to change. `DeployCore` stands the factory up owned by
+    ///      the deployer and stamping the deployer, which is correct only until the handover runs.
+    function test_titheHookFactory_startsOwnedByAndStampingTheDeployer() public view {
+        UniTitheHookFactory factory = UniTitheHookFactory(uniTitheHookFactory);
+        assertEq(factory.owner(), deployer, "the factory starts deployer-owned");
+        assertEq(factory.hookOwner(), deployer, "and stamps the deployer into the hooks it makes");
+    }
+
+    /// @dev Both halves, after the migration. The `hookOwner` half is the one no `owner()` assertion
+    ///      in this file would catch: a factory handed to the Timelock while still stamping the
+    ///      deployer reads as migrated and keeps minting EOA-owned hooks at every graduation.
+    function test_titheHookFactory_bothHalvesMoveToTheTimelock() public {
+        _requestHandovers();
+        _migrate();
+
+        UniTitheHookFactory factory = UniTitheHookFactory(uniTitheHookFactory);
+        assertEq(factory.owner(), timelock, "the factory itself is the Timelock's");
+        assertEq(factory.hookOwner(), timelock, "and so is the owner it stamps into future hooks");
+
+        vm.prank(deployer);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        factory.setHookOwner(deployer);
+    }
+
+    /// @notice The property the migration exists for. After Phase 2, a hook the factory deploys is
+    ///         owned by the Timelock: the deployer key cannot reach `setLpFeeRate` or
+    ///         `rescueQueuedFees` on it, and the Timelock can. Driven through the REAL `deployHook`
+    ///         (real salt mine, real CREATE2, real hook constructor) rather than a hand-placed hook,
+    ///         so what is asserted is the address the migrated factory actually stamps.
+    ///
+    /// @dev SCOPE, stated rather than elided: this holds for hooks deployed AFTER the migration.
+    ///      `hookOwner` is read at `deployHook` time and written into the hook's constructor, so a
+    ///      hook that already exists keeps the owner it was built with — moving that one would take
+    ///      a Solady handover on the hook itself, walked by whoever owns it. At this filing no hook
+    ///      has been deployed on any live network, so every hook is a future hook.
+    function test_afterTheHandoverOnlyTheTimelockOwnsADeployedHook() public {
+        _requestHandovers();
+        _migrate();
+
+        UniTitheHookFactory factory = UniTitheHookFactory(uniTitheHookFactory);
+        address hookAddr = factory.deployHook(
+            IAlignmentVault(payable(makeAddr("vault"))), makeAddr("benefactor"), 100, 3000, makeAddr("poolToken"), 60
+        );
+        UniAlignmentV4Hook hook = UniAlignmentV4Hook(payable(hookAddr));
+
+        assertEq(hook.owner(), timelock, "the deployed hook is owned by the Timelock, not the deployer");
+
+        // The deployer key is off the hook's governed surface, both functions.
+        vm.prank(deployer);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        hook.setLpFeeRate(10_000);
+
+        vm.prank(deployer);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        hook.rescueQueuedFees(makeAddr("elsewhere"));
+
+        // And the Timelock is on it. `setLpFeeRate` lands outright; `rescueQueuedFees` gets past the
+        // ownership gate and stops on its own preconditions (nothing queued), which is the proof
+        // wanted here — authorization, not a rescue.
+        vm.prank(timelock);
+        hook.setLpFeeRate(10_000);
+        assertEq(hook.lpFeeRate(), 10_000, "the governed call lands from the new owner");
+
+        vm.prank(timelock);
+        vm.expectRevert(UniAlignmentV4Hook.NoQueuedFees.selector);
+        hook.rescueQueuedFees(makeAddr("elsewhere"));
+    }
+
+    /// @notice And the read-back refuses a migration that moved the factory but not the stamp — the
+    ///         half-done state that every `owner()` check in this file would call clean.
+    function test_verify_refusesAFactoryThatStillStampsTheDeployer() public {
+        _requestHandovers();
+        _migrate();
+
+        vm.prank(timelock);
+        UniTitheHookFactory(uniTitheHookFactory).setHookOwner(deployer);
+
+        vm.expectRevert(bytes("MigrateOwnership: UniTitheHookFactory hookOwner is not the timelock"));
+        MigrateOwnershipHarness(deployer).verifyAs(timelock);
+    }
+
+    // ── D7: the best-route quoter's route table ───────────────────────────────────────────────────
+    //
+    // The quoter is the last deployer capability in the deployment and the only one with NO owner at
+    // all: `setRoute`/`clearRoute` are gated on an `operator` stamped in at construction, so the
+    // contract appears in neither transfer list and in no `owner()` assertion anywhere in this file.
+    // Before D7 that made it invisible twice over — `transferOwnership` had nothing to move, and the
+    // read-back had nothing to check — so a migration could report `ownership verified` over a
+    // deployment whose route table the deployer EOA could still rewrite for the quoter's whole life.
+    //
+    // The power is small and bounded to the networks that self-deploy a quoter. That is the reason to
+    // close it rather than a reason not to: the whole design goal of the handover is that the answer
+    // to "does the deployer key still hold anything?" is a flat no, and one documented exception is
+    // the kind of thing that gets copied forward to a network where it is not small.
+
+    /// @dev The starting state the handover has to change, and the reason D7 needs no environment
+    ///      variable: the quoter's address is carried by the acquirer the vault factory wires into its
+    ///      vaults, as a public immutable, so the migration reads it off chain rather than being told.
+    function test_routeQuoter_startsOperatedByTheDeployerAndIsReachableFromTheFactory() public view {
+        assertEq(routeQuoter.operator(), deployer, "the quoter starts operated by the deployer");
+        (bool ok, bytes memory ret) = _defaultAcquirer().staticcall(abi.encodeWithSignature("zQuoter()"));
+        assertTrue(ok && ret.length == 32, "the factory's acquirer exposes the quoter it was wired with");
+        assertEq(abi.decode(ret, (address)), address(routeQuoter), "and it is the one under test");
+    }
+
+    function _defaultAcquirer() internal view returns (address) {
+        (bool ok, bytes memory ret) = uniVaultFactory.staticcall(abi.encodeWithSignature("defaultAcquirer()"));
+        require(ok && ret.length == 32, "the vault factory exposes its default acquirer");
+        return abi.decode(ret, (address));
+    }
+
+    /// @notice The property the migration exists for. After Phase 2 the deployer key cannot write the route
+    ///         table and the Timelock can — asserted through real `setRoute` calls, not just by
+    ///         reading `operator()` back.
+    function test_routeQuoter_operatorMovesToTheTimelock() public {
+        _requestHandovers();
+        _migrate();
+
+        assertEq(routeQuoter.operator(), timelock, "the route table is the Timelock's");
+
+        address acquirer = makeAddr("someAcquirer");
+        address token = makeAddr("someToken");
+
+        vm.prank(deployer);
+        vm.expectRevert(SepoliaRouteQuoter.NotOperator.selector);
+        routeQuoter.setRoute(acquirer, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
+
+        vm.prank(deployer);
+        vm.expectRevert(SepoliaRouteQuoter.NotOperator.selector);
+        routeQuoter.clearRoute(acquirer, token);
+
+        vm.prank(timelock);
+        routeQuoter.setRoute(acquirer, token, SepoliaRouteQuoter.AMM.UNI_V4, 30);
+        (SepoliaRouteQuoter.AMM source,, bool set) = routeQuoter.routeOf(acquirer, token);
+        assertTrue(set, "the governed call lands from the new operator");
+        assertEq(uint256(source), uint256(SepoliaRouteQuoter.AMM.UNI_V4), "and stores what it was given");
+    }
+
+    /// @notice And the read-back refuses the half-done state — a migration that moved every owner but
+    ///         left the route table behind, which is exactly what every other assertion in this file
+    ///         calls clean.
+    function test_verify_refusesAQuoterStillOperatedByTheDeployer() public {
+        _requestHandovers();
+        _migrate();
+
+        vm.prank(timelock);
+        routeQuoter.setOperator(deployer);
+
+        vm.expectRevert(bytes("MigrateOwnership: route quoter operator is not the timelock"));
+        MigrateOwnershipHarness(deployer).verifyAs(timelock);
+    }
+
+    /// @dev Guard on the guard ([[vacuity-check]]): D7 is CONDITIONAL on the network having deployed a
+    ///      quoter of its own, and a step that simply always demanded one would break every network
+    ///      that points at a canonical upstream quoter — mainnet included, where `cfg.zQuoter` is
+    ///      `MainnetAddresses.ZQUOTER`, a stateless lens with no operator and no setter. The condition
+    ///      is read off the ABI rather than an address list: put code at the quoter that answers no
+    ///      `operator()` — `hex"00"` returns empty, the shape a foreign contract without the function
+    ///      presents — and both `_migrate` and the read-back correctly do nothing there.
+    function test_routeQuoterStepIsSkippedWhereTheQuoterIsNotOurs() public {
+        _requestHandovers();
+        _etchHarness();
+        vm.etch(address(routeQuoter), hex"00");
+
+        MigrateOwnershipHarness(deployer).migrate(timelock);
+        MigrateOwnershipHarness(deployer).verifyAs(timelock); // reverts if D7 were unconditional
+    }
+
+    /// @dev The other half of the same conditionality: a network that disables best-route acquisition
+    ///      outright (`cfg.zQuoter == address(0)`, the shape `DeployCore` warns about) has no quoter
+    ///      to migrate either, and the step must read that as nothing to do rather than as an error.
+    function test_routeQuoterStepIsSkippedWhereBestRouteIsDisabled() public {
+        _requestHandovers();
+        _etchHarness();
+        // The acquirer's `zQuoter` is immutable, so blank it where the migration reads it from.
+        vm.mockCall(_defaultAcquirer(), abi.encodeWithSignature("zQuoter()"), abi.encode(address(0)));
+
+        MigrateOwnershipHarness(deployer).migrate(timelock);
+        MigrateOwnershipHarness(deployer).verifyAs(timelock);
+    }
+
+    // ── UNI_TITHE_HOOK_FACTORY is conditionally required, not silently optional ───────────────────
+    //
+    // The variable was read `envOr(..., address(0))` in all three places — the transfer list, the D6
+    // `setHookOwner` call and the D5 read-back — so a run with it unset did not fail. It dropped the
+    // factory from the handover, skipped the stamp, skipped the assertion that would have caught
+    // either, and printed `ownership verified` over a deployment whose deployer EOA still held
+    // `setLpFeeRate` and `rescueQueuedFees` on every hook it would ever produce. There is no state on
+    // chain that distinguishes that run from a complete one, which is what makes an unset variable a
+    // worse failure here than a wrong one.
+
+    string constant UNSET_TITHE_FACTORY =
+        "MigrateOwnership: UNI_TITHE_HOOK_FACTORY unset on a network with the Uni rail configured";
+
+    /// @dev `_etchHarness`, with `UNI_TITHE_HOOK_FACTORY` read as absent. See the harness subclass.
+    function _etchHarnessWithoutTitheFactoryEnv() internal {
+        MigrateOwnershipHarnessNoTitheFactoryEnv impl = new MigrateOwnershipHarnessNoTitheFactoryEnv();
+        vm.etch(deployer, address(impl).code);
+    }
+
+    /// @notice The migration refuses to run at all. This config sets `v4PoolManager` and `weth`, so
+    ///         `DeployCore` built the factory and this deployment has one to migrate.
+    function test_migrate_refusesWhenTheTitheHookFactoryIsUnsetOnAUniRailNetwork() public {
+        _requestHandovers();
+        _etchHarnessWithoutTitheFactoryEnv();
+
+        vm.expectRevert(bytes(UNSET_TITHE_FACTORY));
+        MigrateOwnershipHarness(deployer).migrate(timelock);
+    }
+
+    /// @notice And the standalone read-back — the runbook's §6.6 ownership check, run against the
+    ///         chain after the fact — refuses too. This is the line that used to print `ownership
+    ///         verified` over a migration that never touched the factory: every contract it knew
+    ///         about really had moved, and the one it was not told about was the one left behind.
+    function test_verify_refusesWhenTheTitheHookFactoryIsUnsetOnAUniRailNetwork() public {
+        _requestHandovers();
+        _migrate();
+        _etchHarnessWithoutTitheFactoryEnv();
+
+        vm.expectRevert(bytes(UNSET_TITHE_FACTORY));
+        MigrateOwnershipHarness(deployer).verifyAs(timelock);
+    }
+
+    /// @notice The factory is also dropped from the transfer list, which is the half of the old
+    ///         behaviour that left the factory itself deployer-owned rather than merely mis-stamped.
+    function test_plainOwnableList_refusesWhenTheTitheHookFactoryIsUnsetOnAUniRailNetwork() public {
+        _etchHarnessWithoutTitheFactoryEnv();
+
+        vm.expectRevert(bytes(UNSET_TITHE_FACTORY));
+        MigrateOwnershipHarness(deployer).plainOwnable();
+    }
+
+    /// @dev Guard on the guard ([[vacuity-check]]): the requirement is CONDITIONAL, and a check that
+    ///      simply always demanded the variable would pass all three tests above while breaking every
+    ///      network that legitimately has no tithe hook factory. The condition is read off
+    ///      MODULE_UNIV4_DEPLOYER, which `DeployCore` fills from the same `if` that builds the
+    ///      factory: the real `LiquidityDeployerModule` where the Uni rail is configured, the
+    ///      metadata-only stub where it is not. Put the stub's code at that address — the shape a
+    ///      no-Uni-rail deployment actually has — and the absent variable is legal again.
+    function test_titheHookFactoryIsOptionalWhereThereIsNoUniRail() public {
+        _etchHarnessWithoutTitheFactoryEnv();
+        vm.etch(moduleUniV4Deployer, address(new MockComponentModule(deployer, "stub")).code);
+
+        address[] memory plain = MigrateOwnershipHarness(deployer).plainOwnable();
+        for (uint256 i; i < plain.length; i++) {
+            assertTrue(plain[i] != uniTitheHookFactory, "a network with no Uni rail migrates no tithe hook factory");
+        }
     }
 
     // ── config ───────────────────────────────────────────────────────────────────────────────────
@@ -416,9 +718,9 @@ contract MigrateOwnershipTest is Test {
             name: "Chainlink",
             description: "Test alignment target",
             deployUniVault: true,
-            deployCypherVault: false,
             deployZAMMVault: false,
-            communityPayout: address(0)
+            communityPayout: address(0),
+            knownVenue: noKnownVenue()
         });
 
         cfg.chainId = 1337;
@@ -426,10 +728,9 @@ contract MigrateOwnershipTest is Test {
         cfg.v4PoolManager = address(1);
         cfg.v3Factory = address(0);
         cfg.v2Factory = address(0);
-        cfg.cypherPositionManager = address(1); // nonzero → DeployCore deploys the Ownable CypherAlignmentVaultFactory (noesis-094/112)
-        cfg.cypherRouter = address(0);
         cfg.zamm = address(0);
         cfg.zrouter = address(0);
+        cfg.zQuoter = address(routeQuoter);
         cfg.safe = address(0);
         cfg.saltMasterRegistry = bytes32(uint256(1));
         cfg.saltTreasury = bytes32(uint256(2));
@@ -443,6 +744,37 @@ contract MigrateOwnershipTest is Test {
         cfg.zrouterTickSpacing = 60;
         cfg.alignmentTargets = targets;
         cfg.jsonOutputPath = "";
+    }
+
+    // ── D5: the handover is read back, so skipping it cannot resemble completing it ───────────────
+
+    /// @notice The live trap of PRE-MAINNET-CHECKLIST entry 4, pinned: before the migration runs,
+    ///         every contract is still deployer-owned, and that state must be LOUD. Without the
+    ///         read-back a deploy that never called this script and one that completed it are
+    ///         indistinguishable — nothing fails, nothing warns, and the deploy looks clean either
+    ///         way. This asserts the opposite: asked about an unmigrated deployment, `verify`
+    ///         refuses rather than returning.
+    function test_verify_refusesAnUnmigratedDeployment() public {
+        _etchHarness();
+        vm.expectRevert(bytes("MigrateOwnership: SafeOwnableUUPS owner is not the timelock"));
+        MigrateOwnershipHarness(deployer).verifyAs(timelock);
+    }
+
+    /// @notice And once the migration has actually run, the same call returns.
+    function test_verify_acceptsAMigratedDeployment() public {
+        _requestHandovers();
+        _migrate();
+        MigrateOwnershipHarness(deployer).verifyAs(timelock);
+    }
+
+    /// @notice An EOA passes every `owner() == timelock` assertion while leaving the protocol under
+    ///         one key, which is the failure the checklist names by name. Refused on its own terms,
+    ///         before any of the per-contract checks can pass it.
+    function test_verify_refusesAnEoaAsTheGovernanceOwner() public {
+        _etchHarness();
+        address eoa = makeAddr("not-a-timelock");
+        vm.expectRevert(bytes("MigrateOwnership: TIMELOCK_ADDRESS is an EOA, not a contract"));
+        MigrateOwnershipHarness(deployer).verifyAs(eoa);
     }
 }
 

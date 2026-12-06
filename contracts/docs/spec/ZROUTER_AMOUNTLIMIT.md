@@ -79,7 +79,7 @@ reference and returns `max(callerMin, floor)`, so a caller passing zero still ge
 rather than none. The allowance at `:472` is `tokRemoved`, the same value passed as `swapAmount` at
 `:482` — exact, and consumed in the same call.
 
-### 3c/3d. `BestRouteAcquirer.acquireViaV4` / `acquireViaVZ` — `src/shared/libraries/BestRouteAcquirer.sol:112-136`, `:148-165`
+### 3c/3d. `RouteAcquirer.acquireV4` / `acquireVZ` — `src/shared/RouteAcquirer.sol:209-228`, `:231-251`
 
 Buy the alignment token with ETH on the fallback leg, exact-in, paying `{ value: ethAmount }`. ETH
 in means no ERC20 allowance is granted at all, so the invariant in section 4 does not reach them.

@@ -31,6 +31,7 @@ import {
   ANVIL_RPC,
   TEST_ACCOUNT,
 } from './fixtures/anvilWallet'
+import { alignmentRegistryV1Abi } from '../src/generated/contracts'
 
 const forkChain = {
   id: 1337,
@@ -45,20 +46,23 @@ const deployment = JSON.parse(
     'utf8',
   ),
 ) as {
+  deployBlock: number
   contracts: {
     MasterRegistryV1: Address
     AlignmentRegistryV1: Address
     AlignmentTargetRequestRegistry: Address
     ComponentRegistry: Address
     FeaturedQueueManager: Address
+    ERC1155Factory: Address
   }
-  factories: { ERC1155Factory: Address }
 }
 const MASTER_REGISTRY = deployment.contracts.MasterRegistryV1
 const ALIGNMENT_REGISTRY = deployment.contracts.AlignmentRegistryV1
 const REQUEST_REGISTRY = deployment.contracts.AlignmentTargetRequestRegistry
 const COMPONENT_REGISTRY = deployment.contracts.ComponentRegistry
 const FQM = deployment.contracts.FeaturedQueueManager
+// ADR-0010 Tier 1B log-scan floor — never fromBlock: 0n (chain genesis on a mainnet fork).
+const DEPLOY_BLOCK = BigInt(deployment.deployBlock)
 
 const client = createPublicClient({ chain: forkChain, transport: http(ANVIL_RPC) })
 // anvil #0 is unlocked — used only to submit the target request this spec's admin side then processes.
@@ -87,9 +91,9 @@ const INSTANCE_CREATED_1155 = {
 
 async function findErc1155ByName(name: string): Promise<Address> {
   const logs = await client.getLogs({
-    address: deployment.factories.ERC1155Factory,
+    address: deployment.contracts.ERC1155Factory,
     event: INSTANCE_CREATED_1155,
-    fromBlock: 0n,
+    fromBlock: DEPLOY_BLOCK,
     toBlock: 'latest',
   })
   const hit = logs.find((l) => l.args.name === name)
@@ -122,24 +126,6 @@ const MASTER_ABI = [
 ] as const
 
 const REGISTRY_ABI = [
-  {
-    type: 'function',
-    name: 'getAlignmentTarget',
-    stateMutability: 'view',
-    inputs: [{ type: 'uint256' }],
-    outputs: [
-      {
-        type: 'tuple',
-        components: [
-          { name: 'title', type: 'string' },
-          { name: 'description', type: 'string' },
-          { name: 'metadataURI', type: 'string' },
-          { name: 'active', type: 'bool' },
-          { name: 'approvedAt', type: 'uint256' },
-        ],
-      },
-    ],
-  },
   {
     type: 'event',
     name: 'AlignmentTargetRegistered',
@@ -250,7 +236,7 @@ test('admin console: one write per handed-over registry, all through the real UI
       'E2E Admin-Console Target',
       'submitted for the admin console @fork walk',
       'ipfs://meta',
-      [{ token: REQ_TOKEN, symbol: 'E2EAC', info: 'e2e asset' }],
+      [{ token: REQ_TOKEN, symbol: 'E2EAC', info: 'e2e asset', metadataURI: '' }],
     ],
     value: deposit,
     chain: forkChain,
@@ -300,8 +286,8 @@ test('admin console: one write per handed-over registry, all through the real UI
 
   const regLogs = await client.getLogs({
     address: ALIGNMENT_REGISTRY,
-    event: REGISTRY_ABI[1],
-    fromBlock: 0n,
+    event: REGISTRY_ABI[0],
+    fromBlock: DEPLOY_BLOCK,
     toBlock: 'latest',
   })
   const registered = regLogs.filter((l) => l.args.title === targetTitle)
@@ -309,7 +295,7 @@ test('admin console: one write per handed-over registry, all through the real UI
   const targetId = registered[registered.length - 1]!.args.targetId!
   const target = (await client.readContract({
     address: ALIGNMENT_REGISTRY,
-    abi: REGISTRY_ABI,
+    abi: alignmentRegistryV1Abi,
     functionName: 'getAlignmentTarget',
     args: [targetId],
   })) as { title: string; active: boolean }
@@ -329,11 +315,25 @@ test('admin console: one write per handed-over registry, all through the real UI
   await expect(requestsSection.getByTestId(`request-${reqId}-register-success`)).toBeVisible({
     timeout: 20_000,
   })
+  // Approve names the target id register produced (two txs, D7): the operator reads it off the
+  // registration and types it in, so the spec takes it from the event.
+  const requestTargetId = (
+    await client.getLogs({
+      address: ALIGNMENT_REGISTRY,
+      event: REGISTRY_ABI[0],
+      fromBlock: DEPLOY_BLOCK,
+      toBlock: 'latest',
+    })
+  )
+    .filter((l) => l.args.title === 'E2E Admin-Console Target')
+    .at(-1)!.args.targetId!
+  await requestsSection.getByTestId(`request-${reqId}-target-id`).fill(requestTargetId.toString())
   await requestsSection.getByTestId(`request-${reqId}-approve`).click()
-  await expect(requestsSection.getByTestId(`request-${reqId}-approve-success`)).toBeVisible({
+  // Approving delists the request, so its row (and the success label with it) unmounts as soon as the
+  // pending read refetches — the row leaving is the UI's confirmation, the chain is the proof.
+  await expect(requestsSection.getByTestId(`request-${reqId}-readout`)).toHaveCount(0, {
     timeout: 20_000,
   })
-
   const req = (await client.readContract({
     address: REQUEST_REGISTRY,
     abi: REQ_ABI,
@@ -344,9 +344,9 @@ test('admin console: one write per handed-over registry, all through the real UI
   expect(req.deposit).toBe(0n)
 
   // ── 4 · ComponentRegistry — approve a component ─────────────────────────────────────────────
-  // Any deployed contract address qualifies as a "component" for this registry's purposes; the
-  // MasterRegistry itself is already deployed and stable, so reuse it as the subject address.
-  const componentAddr = MASTER_REGISTRY
+  // The registry takes any nonzero address and refuses one it has already approved, so each run
+  // approves a fresh one and a rerun against the same fork still has something to approve.
+  const componentAddr = freshToken()
   await page.getByTestId('admin-component-address').fill(componentAddr)
   await page.getByTestId('admin-component-tag').fill('e2e_component')
   await page.getByTestId('admin-component-name').fill('E2E Component')
@@ -366,7 +366,12 @@ test('admin console: one write per handed-over registry, all through the real UI
     abi: FQM_ABI,
     functionName: 'dailyRate',
   })) as bigint
-  await page.getByTestId('admin-daily-rate-input').fill('0.002')
+  // Alternate between two rates so a rerun against the same fork still changes the value.
+  const [rate, rateWei] =
+    before === 2_000_000_000_000_000n
+      ? ['0.003', 3_000_000_000_000_000n]
+      : ['0.002', 2_000_000_000_000_000n]
+  await page.getByTestId('admin-daily-rate-input').fill(rate)
   await page.getByTestId('admin-set-daily-rate').click()
   await expect(page.getByTestId('admin-set-daily-rate-success')).toBeVisible({ timeout: 20_000 })
 
@@ -375,6 +380,6 @@ test('admin console: one write per handed-over registry, all through the real UI
     abi: FQM_ABI,
     functionName: 'dailyRate',
   })) as bigint
-  expect(after).toBe(2_000_000_000_000_000n) // 0.002 ETH in wei
+  expect(after).toBe(rateWei)
   expect(after).not.toBe(before)
 })

@@ -1,7 +1,9 @@
 # Sepolia testnet deployment — runbook
 
-The order of operations for putting the protocol on the Sepolia public testnet, and the parameters
-it will be put there with. One document, written to be followed top to bottom on the day.
+The order of operations for deploying the protocol to the Sepolia public testnet, and the parameters
+it is deployed with. Follow it top to bottom: §1–§3 are prerequisites, §4 is the fork rehearsal, §5
+is the live deployment, §6 is verification, §7 publishes the app, and §8 lists the steps that cannot
+be undone.
 
 It is a **sequencing** document. Each step it names has its own reference already in this repo, and
 this runbook links to it rather than restating it:
@@ -10,12 +12,11 @@ this runbook links to it rather than restating it:
 | ------------------ | ------------------------------------------ |
 | fork rehearsal     | `app/scripts/dev-chain/SEPOLIA-CHANNEL.md` |
 | the showcase seed  | `app/scripts/sepolia-seed/README.md`       |
-| the Cypher rail    | `app/scripts/sepolia-algebra/RUNBOOK.md`   |
 | publishing the app | `app/scripts/ipfs-dist/RUNBOOK.md`         |
 
 ---
 
-## 0. The decision this runbook implements
+## 0. Scope: a full fresh deployment
 
 **A full fresh deployment.** The protocol is deployed again from `script/DeploySepolia.s.sol`, onto
 fresh addresses, and the network's pointer moves to it.
@@ -26,7 +27,7 @@ fresh addresses, and the network's pointer moves to it.
 `contracts/deployments/superseded/2026-03-26/`. Read on chain on 2026-09-15 it still carries the old
 launch-preset ladder — `unitPerNFT` 1 000 000 000 / 1 000 000 / 1 000, under which NICHE admits a
 collection of 79 pieces. Retuning it in place is possible — that is what
-`script/ApplyLaunchPresets.s.sol` exists for — and it is **not what is happening here**.
+`script/ApplyLaunchPresets.s.sol` exists for — and it is **not done here**.
 
 > **Do not run `ApplyLaunchPresets` as part of this deployment.** A fresh deploy is born with the
 > ladder `script/LaunchPresets.sol` ships, written by `DeployCore` at deploy time. The apply script
@@ -60,26 +61,24 @@ aid; that function is the source.
 | TWAP window            | 1800 s                                       |
 | zRouter fee / spacing  | 3000 / 60                                    |
 | ZAMM feeOrHook         | 30 (0.3%)                                    |
+| alignment tithe rate   | 100 bps (1% of the ETH leg) — **inert until §5.6** |
+| hooked-pool LP fee     | 3000 (0.3%) — the same tier an untaxed pool trades on |
 | deploy-time targets    | none — the roster is minted by the seed      |
+
+The last two rows are the **rate** of the perpetual post-graduation swap tithe, not a decision to
+charge it. `DeployCore` copies both onto the liquidity deployer module and leaves the module's
+`alignmentHookFactory` at `address(0)`, which is its OFF position: until §5.6 every graduation
+opens a plain static-fee pool with no hook and no tithe. The pair is set here because a switch
+thrown over a zero rate mints hooks that take nothing, immutably and silently, and that is not a
+thing a rehearsal should be able to discover on mainnet.
 
 Two peripherals are **self-deployed** rather than pointed at something already on the chain, and
 both are deliberate: neither pre-existing Sepolia zRouter is this repo's router (one predates
 `swapVZ`, the other binds the mainnet V4 PoolManager), and Sepolia has no canonical quoter at all.
 The reasoning is written out at the `cfg.zrouter` and `cfg.zQuoter` comments in the deploy script.
 
-Three addresses are **supplied by environment**, because they do not exist until the Cypher rail has
-been stood up and they differ between a rehearsal and the live chain:
-
-```
-SEPOLIA_CYPHER_POSITION_MANAGER
-SEPOLIA_CYPHER_ROUTER
-SEPOLIA_CYPHER_ALGEBRA_FACTORY
-```
-
-All three unset is a valid shape — `DeployCore` reads it as "this network has no Cypher rail" and
-leaves the family unwired, rather than reusing mainnet Algebra addresses. **For this deployment they
-are set**, from the standup in `app/scripts/sepolia-algebra/`; a Sepolia showcase without the Cypher
-venue is a fourth of the alignment story missing.
+No address is supplied by environment. Every address this deployment needs is either a constant in
+`DeploySepolia` or produced by the run itself.
 
 ### 1.2 The launch-preset ladder
 
@@ -105,12 +104,12 @@ The six registry proxies land on vanity addresses through CreateX, under the sal
 
 | proxy                 | address                                      |
 | --------------------- | -------------------------------------------- |
-| MasterRegistry        | `0x0000000000564ad22a8d86622a869b166a1ed2d2` |
-| Treasury              | `0x0000000000e0c98e51036bdb2fdd232891fb9585` |
-| QueueManager          | `0x00000000002c9176071e23396e10f124a2c48517` |
-| GlobalMessageRegistry | `0x00000000003aec021b3aa39e096c5bce2886a014` |
-| AlignmentRegistry     | `0x00000000005e8b175d22400baf60a457fb6328f2` |
-| ComponentRegistry     | `0x000000000083a32325c0eee5ad21d093d8052ea0` |
+| MasterRegistry        | `0x0000000000666868b0a9ec07fa495da351718bce` |
+| Treasury              | `0x00000000004c604d01a8a75106e62365b0ca6d18` |
+| QueueManager          | `0x0000000000d63383941e33a38082ff446712b259` |
+| GlobalMessageRegistry | `0x000000000016f898e9a381d0638c215df95d3259` |
+| AlignmentRegistry     | `0x00000000005d8eb87dab4ff3d6aa9b7c6381fea3` |
+| ComponentRegistry     | `0x0000000000a0022a42827319be7f3cd40b5fef9c` |
 
 Everything below them is nonce-derived and cannot be predicted before the run.
 
@@ -123,12 +122,76 @@ live broadcast in it and no more.
 
 ### 1.4 The deployer
 
-`SepoliaSalts.DEPLOYER` is `0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6`. The address is embedded in
+`SepoliaSalts.DEPLOYER` is `0x000888695d3e361434f67D9dbd110f1A443822b9`. The address is embedded in
 every salt as CreateX's permissioned-deploy guard, so **this address and no other can broadcast the
 deploy**; CreateX reverts `InvalidSalt` for anyone else, and `DeploySepolia.run()` asserts the match
 up front so the mismatch surfaces in simulation rather than on chain.
 
-It is also the operator of the route quoter and the owner of the deployed protocol.
+It is also the operator of the route quoter and the owner of the deployed protocol until §5.5 hands
+ownership to the Timelock.
+
+**Its only history is this protocol.** The address was minted for this deploy and nothing else has
+ever been broadcast from it — verified at mint: nonce 0 on mainnet and nonce 0 on Sepolia. That is
+the property to preserve: a contract's creator link is rendered on every Etherscan page it has, so an
+address with unrelated history would publish that history beside the protocol's genesis forever.
+Nothing else is ever sent from this address, and the same address serves mainnet.
+
+### 1.5 Signing
+
+**Every broadcast in this runbook signs from an encrypted keystore, and the key is never put in the
+environment.** One deployer serves both chains, so this key is the mainnet genesis key from the
+moment it exists and is handled at that grade on Sepolia too.
+
+```
+# once, when the key is minted. Asks for the passphrase twice, mines the vanity address, and
+# writes the encrypted keystore — printing ONLY the address. The private key is never displayed,
+# never written to a file, and never placed in an argument list, so it reaches no terminal
+# scrollback, no screen recording and no shell history.
+contracts/script/mint-deployer.py --prefix 000888 --account noesis-deployer
+
+# every broadcast, in this runbook and on mainnet
+DEPLOYER=$(sed -n 's/.*constant DEPLOYER = \(0x[0-9a-fA-F]\{40\}\);.*/\1/p' contracts/script/SepoliaSalts.sol)
+forge script <script> --rpc-url <rpc> --account noesis-deployer --sender "$DEPLOYER" --broadcast
+```
+
+**Why a script and not two `cast` commands.** The deployer's address is CHOSEN, so `cast wallet new`
+— which does write straight into an encrypted keystore — cannot produce it. The tool that can,
+`cast wallet vanity`, prints the private key to stdout; its `--save-path` writes the key as plaintext
+JSON; and `cast wallet import --interactive` reads from `/dev/tty`, so the key cannot be piped from
+one to the other. Every composition of those leaves the key on a terminal, in a file in the clear, or
+in `argv` where `/proc` and `ps` expose it. `mint-deployer.py` drives both halves instead, keeping the
+key in memory and handing it over a pseudo-terminal. It implements no cryptography of its own — the
+keygen, the address derivation and the keystore encryption are all Foundry's — and
+`mint-deployer.py --selftest` asserts that no key reaches its output, that the keystore is an
+encrypted V3 file, and that the key is not inside it in clear.
+
+`--sender` is derived from the salt file rather than typed, because the deployer is bytes 0..19 of
+every salt and the two cannot be allowed to disagree: a typed address that has drifted from the salt
+set reverts `InvalidSalt` inside CreateX, and the salt file is the one place either is edited.
+
+What this forbids, and why the scripts enforce it rather than the prose: **no `export PRIVATE_KEY=`,
+no `--private-key`, no key in `contracts/.env`, no key in shell history.** `DeploySepolia`,
+`DeployTimelock` and `MigrateOwnership` all call a bare `vm.startBroadcast()`, which takes the signer
+from the flags above and has no way to read a key out of the environment. Every step signs the same
+way, including the one that moves ownership of every deployed contract.
+
+The Anvil scripts (`DeployAnvil`, `SeedAnvil`, `SeedAnvilBuys`, `SeedRich`) still read `PRIVATE_KEY`
+and should: they sign as a well-known local account on a throwaway chain, and putting a keystore
+ceremony in front of the dev loop would buy nothing.
+
+**The hardware wallet belongs on the Safe, not here.** §5.5 hands every ownership, `PROTOCOL_ROLE`,
+the hook owner and the emergency revoker to the Timelock, whose admin, proposer and canceller is the
+Safe from §5.5.1. On mainnet the deployer's privilege ends there by design; the Safe's owner keys are
+what hold it afterwards, and they are the keys worth putting on a device.
+
+**One capability does not move, and it is this network's alone.** `SepoliaRouteQuoter.operator` is
+`immutable`, set to the deployer at construction, and `setRoute` is gated on it with no setter to
+re-point — so for the life of that quoter the deployer is the only account that can write its route
+table, and `MigrateOwnership` cannot hand it over. That is a reason to keep this key rather than
+retire it after the handover, not a reason to distrust it: `DeployMainnet` wires the canonical
+upstream `zQuoter` (`MainnetAddresses.ZQUOTER`) and constructs no quoter of its own, so nothing on
+mainnet carries an operator bound to the deployer. A Sepolia route table that must outlive this key
+is re-pointed by deploying a fresh quoter and setting `cfg.zQuoter`, which is a deploy step.
 
 ---
 
@@ -137,17 +200,19 @@ It is also the operator of the route quoter and the owner of the deployed protoc
 The deployer must be funded before anything is broadcast, and it is the one prerequisite with a lead
 time — Sepolia ETH is faucet-rationed.
 
-| figure                         | amount         |
-| ------------------------------ | -------------- |
-| deploy cost, measured @15 gwei | **3.78 ETH**   |
-| deployer balance, 2026-09-15   | **0.5849 ETH** |
-| **shortfall**                  | **≈3.20 ETH**  |
+| figure                         | amount       |
+| ------------------------------ | ------------ |
+| deploy cost, measured @15 gwei | **3.78 ETH** |
+| deployer balance at mint       | **0 ETH**    |
+| **shortfall**                  | **3.78 ETH** |
 
-Both figures are measurements taken before this runbook was written, not estimates derived here, and
-both go stale. Re-read the balance on the day:
+**The deployer starts empty, by design.** It was minted for this deploy and has nonce 0 on both
+chains, so there is no carried-over balance to draw down; the whole amount is funded in.
+
+Both figures are measurements, not estimates, and both go stale. Re-read the balance on the day:
 
 ```
-cast balance 0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6 --rpc-url <sepolia-rpc> --ether
+cast balance "$DEPLOYER" --rpc-url <sepolia-rpc> --ether        # $DEPLOYER as derived in §1.5
 ```
 
 The deploy cost scales linearly with gas price, and 15 gwei is a Sepolia figure that moves. Check the
@@ -166,7 +231,12 @@ through. Budget the deploy and the seed together.
 
 Fund to a round figure above the sum with headroom for a retry — a deploy that runs out of gas
 partway leaves a half-built protocol on spent salts, which is the one failure in this runbook that
-cannot be retried onto the same addresses.
+cannot be retried onto the same addresses. A fresh set is minutes of GPU time, but the addresses
+change, and on mainnet the addresses are the thing being preserved.
+
+Whoever funds it is one hop from the deployer on any block explorer. On this network that is a faucet
+and does not matter; the same transfer on mainnet is a deliberate link and is decided before the
+mainnet window, not on the day.
 
 ---
 
@@ -226,23 +296,24 @@ Everything here is read-only. None of it sends a transaction.
    non-archive, load-balanced public endpoint fails partway through with missing-trie-node errors —
    partway through a broadcast, which is the expensive place to discover it.
 
-4. **The keystore is the deployer.** `cast wallet address --account <keystore>` must print
-   `0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6`.
+4. **The keystore is the deployer.** `cast wallet address --account noesis-deployer` must print the
+   `$DEPLOYER` read out of the salt file above. They are the same address or the run reverts
+   `InvalidSalt` inside CreateX; see §1.5.
 
 ---
 
 ## 4. Rehearse the whole thing on a Sepolia fork
 
-**This step is mandatory and it happens before any broadcast.** Not a smoke test — the full
-pipeline, fully seeded, walked in a browser.
+**This step is mandatory and precedes any broadcast.** It is the full pipeline, fully seeded and
+walked in a browser, not a smoke test.
 
-The rehearsal runs the same three tools in the same order the live broadcast will, none of them
-written for the fork: the Algebra standup, `DeploySepolia`, and both phases of the showcase seed.
+The rehearsal runs the same two tools in the same order the live broadcast will, neither of them
+written for the fork: `DeploySepolia`, and both phases of the showcase seed.
 
 ```
 cd app
 pnpm chain:fork:sepolia      # anvil, :8546, forked chain id 11155111, --auto-impersonate
-pnpm chain:deploy:sepolia    # Algebra standup -> DeploySepolia -> seed phase 1 -> phase 2
+pnpm chain:deploy:sepolia    # DeploySepolia -> seed phase 1 -> seed phase 2
 pnpm chain:check:sepolia     # asserts the fork holds what the seed claims
 ```
 
@@ -285,18 +356,12 @@ before the broadcast, not after — after, a fix that touches a deployed contrac
 
 ### 5.1 Broadcast
 
-Stand the Cypher rail up first (`app/scripts/sepolia-algebra/RUNBOOK.md`), keep its three periphery
-addresses, and pass them in the environment.
-
 ```
 cd contracts
-SEPOLIA_CYPHER_POSITION_MANAGER=<addr> \
-SEPOLIA_CYPHER_ROUTER=<addr> \
-SEPOLIA_CYPHER_ALGEBRA_FACTORY=<addr> \
 forge script script/DeploySepolia.s.sol \
   --rpc-url <sepolia-rpc> \
-  --account <keystore> \
-  --sender 0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6 \
+  --account noesis-deployer \
+  --sender "$DEPLOYER" \
   --broadcast --slow --verify \
   --code-size-limit 30000
 ```
@@ -314,8 +379,8 @@ The run writes two files:
 
 - `contracts/deployments/sepolia.json` — the full deployment record (registries, factories, vaults,
   the deployed quoter under `contracts.zQuoter`).
-- `contracts/deployments/sepolia-venues.json` — the ZAMM and Cypher vault factories plus the venue
-  addresses, which the seed needs and the core record does not carry.
+- `contracts/deployments/sepolia-venues.json` — the ZAMM vault factory plus the venue addresses,
+  which the seed needs and the core record does not carry.
 
 The one thing worth watching in the log: `DeployCore` prints a **WARNING** if `cfg.zQuoter` is zero.
 On this network it must not — `DeploySepolia` mints a `SepoliaRouteQuoter` and passes it in. That
@@ -331,7 +396,7 @@ broadcast leg.
 ```
 cd app
 pnpm exec tsx scripts/sepolia-seed/seed.ts --broadcast --rpc-url <sepolia-rpc> \
-  --sender 0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6 --account <keystore>
+  --sender "$DEPLOYER" --account noesis-deployer
 ```
 
 Do **not** pass `--yes`; it exists for the rehearsal and skips the prompts.
@@ -385,6 +450,152 @@ git diff --exit-code app/src/generated/contracts.ts    # must be clean
 This is the same sequence `app-ci.yml`'s drift gate runs; running it here is confirming the gate's
 answer against the tree actually being deployed, on the day.
 
+### 5.5 Hand ownership to the Timelock
+
+**This step rehearses the mainnet handover.** `MigrateOwnership.s.sol` is tested, but **no deploy
+path calls it**, so unless it runs here the protocol's first two-phase ownership handover is the one
+on mainnet, with real funds behind it and no dry run. This is the reason Sepolia is run as a dress
+rehearsal rather than a smoke test.
+
+**Both steps below are required, and neither is same-day.** `SAFE_ADDRESS` is read in one line of
+one script and is documented nowhere else.
+
+**5.5.1 — a Safe.** The Timelock's admin, proposer and canceller is a Safe, and `DeployTimelock`
+will not run without one. Create it on Sepolia (`app.safe.global`, Sepolia network) and keep the
+address. This is NOT `cfg.safe` in `DeployCore` — that field is read by nothing (see §9) and wiring
+a real Safe into it installs no governance at all.
+
+**On mainnet, skip 5.5.1.** The mainnet Safe already exists:
+`0xBCE7DF8d399F145745C660DecB9ef50CA723d262`, 1-of-1, sole owner the project owner's wallet
+(`0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6`), created 2026-11-10 and wired into
+`DeployMainnet._mainnetConfig()`. That is the `SAFE_ADDRESS` for 5.5.2 on mainnet; proceed to 5.5.2.
+
+**5.5.2 — the Timelock.** `SAFE_ADDRESS` is the Safe from 5.5.1 (on mainnet, the address above);
+the signer is the same keystore §5.1 broadcast with, and it is passed the same way — see §1.5.
+
+```
+cd contracts
+export SAFE_ADDRESS=<the Safe from 5.5.1>
+export TIMELOCK_MIN_DELAY=3600        # testnet only; unset is the 24h mainnet default
+forge script script/DeployTimelock.s.sol --rpc-url <sepolia-rpc> \
+  --account noesis-deployer --sender "$DEPLOYER" --broadcast
+export TIMELOCK_ADDRESS=<the address it printed>
+```
+
+`TIMELOCK_MIN_DELAY` is the one place this runbook deliberately differs from mainnet, because the
+delay buys nothing here: it is the window in which a proposal that should
+not land can be seen and cancelled, and nothing on Sepolia is worth cancelling. Left unset it is the
+24h mainnet value, so a mainnet deploy that forgets the variable gets the safe number rather than
+whatever the last testnet run used. **On mainnet, do not set it.**
+
+Mind the clock either way. Phase 1 below is executed BY the Timelock, so it is proposed through the
+Safe and waits out the delay: 24h on mainnet, `TIMELOCK_MIN_DELAY` on Sepolia. And
+`requestOwnershipHandover()` is valid for **48h**, so once the requests land, phase 2 must run inside
+that window or they expire and phase 1 is done again.
+
+The handover is **two-phase and non-atomic**, and the roles are the reverse of a naive transfer: for
+the `SafeOwnableUUPS` contracts the NEW owner requests and the CURRENT owner completes.
+
+```
+# Phase 1 — from the Timelock. Print the batch it must execute:
+forge script script/MigrateOwnership.s.sol --sig "printRequestBatch()" --rpc-url <sepolia-rpc>
+# Execute that batch as the Timelock. Each request is valid for 48h.
+
+# Phase 2 — from the deployer. Completes the handovers, moves PROTOCOL_ROLE,
+# re-points the emergency revoker, and asserts the result before it lands.
+forge script script/MigrateOwnership.s.sol --rpc-url <sepolia-rpc> \
+  --account noesis-deployer --sender "$DEPLOYER" --broadcast
+```
+
+**Both phases read the addresses to migrate from the environment, and the source for every one of
+them is `contracts/deployments/sepolia.json` from §5.1.** Most are required outright and a missing
+one stops the run. Three are network-dependent and are the ones to check by hand on this network,
+because on a network that does not have them, unset is correct:
+
+| variable | where it is in the record | on Sepolia |
+| --- | --- | --- |
+| `ZROUTER` | `contracts.zRouter` | **set** — Sepolia self-deploys the router, so the deployer owns it. Mainnet reuses the canonical singleton and leaves this unset. |
+| `UNI_VAULT_FACTORY` | `factories.UNI` | **set** — this network deploys Uni alignment vaults. |
+| `ZAMM_VAULT_FACTORY` | `factories.ZAMM`; a record written before 2026-11-13 lacks it, and on Sepolia it is also `zammVaultFactory` in `deployments/sepolia-venues.json` | **set** — `DeployCore` builds the ZAMM vault factory wherever `cfg.zamm` is set, deployer-owned. Left unset, phase 2 skips it and its read-back still passes, so the factory stays with the deployer; the mainnet fork rehearsal found exactly that. |
+| `UNI_TITHE_HOOK_FACTORY` | `contracts.UniTitheHookFactory` | **set** — Sepolia configures the Uni rail, so `DeployCore` built the tithe hook factory. |
+
+`UNI_TITHE_HOOK_FACTORY` needs particular care. The factory writes an owner into every graduation
+hook it deploys, and that address holds `setLpFeeRate` and `rescueQueuedFees` on that hook for the
+hook's whole life — a hook's owner is fixed at its own construction and the factory cannot reach back
+to it. Phase 2 moves the factory AND re-points the stamp (`setHookOwner`), so a run that cannot name
+the factory hands governance a contract that keeps minting deployer-owned hooks at every graduation.
+The script refuses to run rather than skip it: where `MODULE_UNIV4_DEPLOYER` is the real
+liquidity-deployer module — which is to say wherever the Uni rail exists — an unset
+`UNI_TITHE_HOOK_FACTORY` fails the migration instead of quietly completing without it.
+
+Phase 2 ends by reading the handover back and reverting if any part of it did not land, so a partial
+migration fails in simulation rather than leaving the protocol half-moved. Run §6.6 regardless: that
+assertion ran against the simulated state, and §6.6 runs against the chain.
+
+### 5.6 Turn the perpetual alignment tithe on
+
+**This step rehearses the second governed mainnet call**, for the same reason as §5.5: unless the
+call is made here, its first execution on any network is on mainnet.
+
+**What it turns on.** A graduated Uniswap-V4 pool can carry an alignment hook that takes
+`hookFeeBips` — 1% here, §1.1 — of the ETH side of every swap and forwards it to that collection's
+alignment vault, credited to the collection. That is the community's perpetual earnings on secondary
+trading, as distinct from the one-time 19% they receive at graduation. `DeployCore` deploys the hook
+factory, registers it under the `alignment_hook` component tag, and stops. The module ships with
+`alignmentHookFactory == address(0)`, so **everything graduated before this step is untaxed and stays
+untaxed**, and one owner call is the entire difference.
+
+**Where it is not.** It is not in `DeploySepolia`, not in `DeployCore`, and not a flag. The owner
+call is a parameter change, and by this point the owner is the Timelock — so on this network it is
+proposed through the Safe and executed by governance, which is exactly the shape mainnet will have to
+use. Enabling it as a deploy-time EOA write would rehearse a call mainnet cannot make.
+
+**Order matters in both directions.**
+
+- **After §5.2.** The showcase seed graduates one row and then reads that pool's liquidity back off a
+  key it rebuilds from the module's parameters; it `require`s the hook is off, because a hooked pool
+  is a different key and the seed does not guess. Enabling before the seed fails the seed.
+- **After §5.5.** Ownership has moved, so this is a governed call and not a broadcast. Doing it
+  before the handover is *possible* — `--sig "run()"` broadcast by the deployer does it — but then
+  the governed form is never exercised, which is the thing this step exists to exercise.
+
+```
+cd contracts
+export MODULE_UNIV4_DEPLOYER=<ModuleUniV4Deployer from deployments/sepolia.json>
+export COMPONENT_REGISTRY=<ComponentRegistry from deployments/sepolia.json>
+
+# Print the one call the Timelock must execute.
+forge script script/EnableAlignmentTithe.s.sol --sig "printEnableBatch()" --rpc-url <sepolia-rpc>
+```
+
+It resolves the hook factory from the component registry rather than taking an address on trust, and
+refuses to print anything unless the rate under the switch is non-zero and the factory binds the same
+PoolManager and WETH as the module. A governance proposal is an expensive place to find out the rate
+was zero. Each of those refusals is pinned by `contracts/test/script/EnableAlignmentTitheTest.t.sol`,
+which drives the script's own resolution and read-back against a deployed fixture.
+
+Propose that call through the Safe, wait out `TIMELOCK_MIN_DELAY`, execute it, then read it back:
+
+```
+forge script script/EnableAlignmentTithe.s.sol --sig "verify()" --rpc-url <sepolia-rpc>
+```
+
+**Two consequences to know before enabling it, because neither is reversible for a pool that has
+already graduated.**
+
+1. **The rate is immutable per hook.** It is baked into the hook's init code at graduation, so
+   changing `hookFeeBips` later changes only pools that graduate after the change.
+2. **`zRouter.swapV4` cannot trade a hooked pool, so the in-app panel routes through `AlignmentHookSwapRouter`.**
+   `zRouter.swapV4` builds its pool key with `hooks: address(0)` — that router is hookless by
+   construction — so for a collection graduated after this step it would name a pool that does not
+   exist. The panel instead swaps through `AlignmentHookSwapRouter`, which carries the hook and the
+   dynamic-fee flag in its key, so a hooked pool is tradeable in the app. §6.7 still observes the
+   tithe with `cast` against the PoolManager, as an independent check.
+
+**Turning it back off** is the same call with `address(0)`, and it is not a rollback: pools that
+graduated while it was on keep their hooks and keep tithing. It stops the next graduation from
+minting one.
+
 ---
 
 ## 6. Verify
@@ -413,10 +624,9 @@ not this one.
 Two parts, and the first passing does not imply the second.
 
 ```
-# a. wired: non-zero on every vault factory that takes one (Uni, ZAMM, Cypher)
-cast call <UniAlignmentVaultFactory>    "zQuoter()(address)" --rpc-url <sepolia-rpc>
-cast call <ZAMMAlignmentVaultFactory>   "zQuoter()(address)" --rpc-url <sepolia-rpc>
-cast call <CypherAlignmentVaultFactory> "zQuoter()(address)" --rpc-url <sepolia-rpc>
+# a. wired: non-zero on every vault factory that takes one (Uni, ZAMM)
+cast call <UniAlignmentVaultFactory>  "zQuoter()(address)" --rpc-url <sepolia-rpc>
+cast call <ZAMMAlignmentVaultFactory> "zQuoter()(address)" --rpc-url <sepolia-rpc>
 
 # b. truthful: the seed registered a route for each roster token
 cast call <SepoliaRouteQuoter> "routeOf(address,address)(uint8,uint256,bool)" <vault> <token> \
@@ -428,14 +638,13 @@ legitimate zero — `UNI_V2` is source `0`, and a ZAMM pool may genuinely run `f
 `set == false` is the only reading of "no route here", and it routes that vault to its own fixed leg.
 
 **A zero on a factory is not a configuration to fix; it is a redeploy.** The field is `immutable` on
-all three factories, so every vault they deploy afterwards is born without a quoter. Nor can the
-vaults already standing be repointed: the Uni and ZAMM vaults do carry an `onlyOwner setZQuoter`, but
-their **owner is the factory**, and no factory exposes a passthrough to it — and the Cypher vault
-takes its quoter in the constructor and has no setter at all. This is the reason §5.1 says to stop on
-the `cfg.zQuoter == 0` warning rather than seed on top of it.
+both factories, so every vault they deploy afterwards is born without a quoter. Nor can the vaults
+already standing be repointed: the Uni and ZAMM vaults do carry an `onlyOwner setZQuoter`, but their
+**owner is the factory**, and no factory exposes a passthrough to it. This is the reason §5.1 says to
+stop on the `cfg.zQuoter == 0` warning rather than seed on top of it.
 
 The Uni and Aave factories are in the deployment record under `factories.UNI` and `factories.AAVE`;
-the ZAMM and Cypher factories are in `sepolia-venues.json`.
+the ZAMM factory is in `sepolia-venues.json`.
 
 ### 6.3 The whole configuration
 
@@ -458,8 +667,110 @@ bindings drift gate and the walk validator.
 ### 6.5 The walk, live
 
 The same numbered walk from §4, followed against the public testnet, in a browser, with a wallet.
-This is the acceptance test for the deployment as a whole, and it is the last step before anyone
-outside is pointed at it.
+This is the acceptance test for the deployment as a whole, and it passes before anyone outside is
+pointed at the deployment.
+
+### 6.6 Ownership actually moved
+
+The one check on this page whose absence is invisible: a deployment that never ran §5.5 and one that
+completed it look identical from outside. Every registry answers, every factory creates, every
+surface works — and one EOA still holds all of it.
+
+```
+cd contracts
+TIMELOCK_ADDRESS=<timelock> forge script script/MigrateOwnership.s.sol --sig "verify()" \
+  --rpc-url <sepolia-rpc>
+```
+
+Read-only. It asserts that every `SafeOwnableUUPS` and every plain-`Ownable` contract in the
+migration set reads `owner() == TIMELOCK_ADDRESS`; that `MasterRegistryV1.emergencyRevoker()` is the
+Timelock, because the no-delay kill switch is the one capability every `owner()` check would miss;
+that the Timelock holds `PROTOCOL_ROLE` on `ERC404Factory`, which `transferOwnership` does not move;
+that `UniTitheHookFactory.hookOwner()` is the Timelock, which `transferOwnership` does not move either
+and which nothing else on this page would reveal; and that `TIMELOCK_ADDRESS` has code at all, since an
+EOA there satisfies every other assertion while leaving the protocol under one key.
+
+Export the same environment §5.5 used — this reads the addresses from it, and on this network that
+includes `UNI_TITHE_HOOK_FACTORY`. Leaving it out does not pass the check; it refuses.
+
+A non-zero exit names the contract that failed, so a partial migration says which step to re-run.
+
+### 6.7 The tithe actually moves
+
+§5.6 turned a switch on; this step observes ETH actually reaching a vault. Nothing above it does: the
+switch reads on whether or not a single wei has ever reached a vault, and a hook minted at a zero
+rate, or bound to a pool nobody trades, looks identical from every read in §6.
+
+**Only Uniswap V4 tithes.** The perpetual post-graduation swap tithe exists on the Uni-V4 venue and
+on no other venue this protocol graduates to. A collection that graduates to **ZAMM**, or to any
+alternative venue, gets the one-time cut at graduation and **nothing** on the trading that follows —
+those pools carry no hook, and that is a decision rather than a gap
+(`docs/design/vault-families.md`, "Per-venue economics"; `ZAMMLiquidityDeployerModule`'s own NatSpec
+says it again at the code). Extending the tithe to the alternative venues was considered and
+rejected: seeding depth away from Uniswap is itself the greater alignment service, so taxing it would
+discourage the more valuable action. **Do not check this section against a non-Uniswap graduation,
+and do not let a creator on one of those venues believe the tithe applies to them** — for them the
+alignment vault is funded at graduation and by contributions, and never by their traders.
+
+**Graduate something after §5.6.** Only pools graduated after the switch carry a hook, and the
+showcase's graduated row was graduated by the seed, before it. The seed deliberately leaves a READY
+row uncrossed for a visitor to graduate — that is the one to use, or launch a fresh collection.
+
+**1. Find the hook.** The graduation transaction emits `AlignmentHookDeployed(hook, vault, benefactor,
+hookFeeBips, lpFeeRate)` from the tithe hook factory — the `ALIGNMENT_HOOK` component, the address
+§5.6 pointed the module at. The first indexed topic is the hook.
+
+```
+cast logs --from-block <graduation block> --to-block <graduation block> \
+  --address <hook factory> \
+  "AlignmentHookDeployed(address,address,address,uint256,uint24)" --rpc-url <sepolia-rpc>
+```
+
+**2. Read the vault before the swap.** The vault is the collection's alignment vault; the benefactor
+credited is the collection's instance address.
+
+```
+cast call <vault> "totalPendingETH()(uint256)"               --rpc-url <sepolia-rpc>
+cast call <vault> "benefactorTotalETH(address)(uint256)" <instance> --rpc-url <sepolia-rpc>
+cast call <hook>  "queuedFees()(uint256)"                    --rpc-url <sepolia-rpc>
+```
+
+**3. Swap at least 0.1 ETH, and swap it through the PoolManager.** Two traps here, and both look like
+the tithe is broken when it is working:
+
+- **Size.** `UniAlignmentVault.MIN_CONTRIBUTION` is 0.001 ETH, and the hook does not revert a swap
+  whose take the vault rejects — it adds it to its own `queuedFees` and emits `AlignmentFeeQueued`
+  instead of `AlignmentFeeCollected`. At 1%, 0.1 ETH is the smallest swap whose tithe lands in the
+  vault in its own transaction. A 0.01 ETH test swap works, tithes, and credits the vault nothing
+  visible. Once `queuedFees` clears 0.001 ETH, anyone may call `flushQueuedFees()` on the hook to
+  push it through.
+- **Route.** The pool is a *dynamic-fee* pool whose key names the hook, and `zRouter.swapV4` builds
+  its key with `hooks: address(0)` and the module's static fee, so it cannot reach this pool (the
+  app's panel routes hooked pools through `AlignmentHookSwapRouter`; see §5.6). For this check, swap
+  against the V4 PoolManager directly, with
+  `fee = 0x800000` (the dynamic-fee flag), `tickSpacing = 60` and `hooks = <hook>`.
+- **Direction.** Use a buy or an exact-input sell. An **exact-output ETH-out sell is untaxed
+  by design** — it is not a frontend path — so it is the one shape that legitimately moves nothing.
+
+**4. Read it back.** `totalPendingETH` and `benefactorTotalETH(<instance>)` each rise by 1% of the ETH
+leg, and the swap transaction carries two logs that name it outright:
+
+| event | emitted by | means |
+| --- | --- | --- |
+| `AlignmentFeeCollected(uint256 ethAmount, address indexed benefactor)` | the hook | the tithe reached the vault |
+| `ContributionReceived(address indexed benefactor, uint256 amount)` | the vault | and was credited to the collection |
+| `AlignmentFeeQueued(uint256 ethAmount, address indexed benefactor)` | the hook | the vault declined it — almost always the 0.001 ETH minimum; it is held, not lost |
+
+```
+cast receipt <swap tx> --rpc-url <sepolia-rpc>
+cast call <vault> "totalPendingETH()(uint256)" --rpc-url <sepolia-rpc>   # up by 1% of the ETH leg
+```
+
+A rise here is the whole claim the alignment story makes about secondary trading, observed once on a
+real network. The mechanism behind it is pinned by
+`contracts/test/hooks/UniAlignmentV4Hook_RealSettlement.t.sol` (all four swap shapes, the queue and
+the flush) and the deployed configuration by
+`contracts/test/script/SepoliaAlignmentTithe.t.sol`; this step is the one that runs on the chain.
 
 ---
 
@@ -469,8 +780,21 @@ Full detail in `app/scripts/ipfs-dist/RUNBOOK.md`. The deployment-specific parts
 
 ### 7.1 Build
 
+**Run the preflight first, and run it with `--probe`.** It is the only step that reads the two
+build-time variables the way the app will, and the probe is the only one that asks whether the art
+service is actually answering — a hostname pointed at a CDN with no worker route bound resolves,
+answers, and serves no art:
+
 ```
 cd app
+export VITE_CHAIN_ID=11155111
+export VITE_ART_SERVICE=https://<art-service-origin>   # §7.1.1
+pnpm publish:preflight --probe                          # exits 0 silently, or names every reason
+```
+
+Then build with **the same two variables in the same shell**:
+
+```
 VITE_CHAIN_ID=11155111 pnpm build        # ms2.fun target
 VITE_CHAIN_ID=11155111 pnpm build:ipfs   # noesis.gwei.domains target, prints the release CID
 ```
@@ -480,15 +804,80 @@ falls back to the local anvil deployment. It is read from the environment the bu
 and an id with no deployment config throws at app load rather than at build — so an omission here
 surfaces as a dead site, not as a failed build.
 
+### 7.1.1 The art service is part of the bundle
+
+`VITE_ART_SERVICE` is inlined at build time exactly as `VITE_CHAIN_ID` is, so **the release CID is a
+function of the commit and both values**. A bundle built without it has art delivery switched off:
+every card falls back to the public gateway roster and spends one metered third-party request, which
+is the condition the art service exists to end. A pin cannot be edited, so the repair is another
+build, another pin and another `contenthash` transaction.
+
+Several values look plausible and fail silently, so the preflight refuses them rather than relying
+on the deployer to notice:
+
+| value | what the app does | preflight |
+| --- | --- | --- |
+| unset | roster only | refused, unless `PUBLISH_WITHOUT_ART_SERVICE=1` |
+| `art.example` (no scheme) | roster only — `artServiceBase()` returns null | refused |
+| `http://art.example` | every request blocked as mixed content | refused |
+| `https://art.example`, nothing bound | roster only, after a timeout per card | refused **by `--probe` only** |
+
+The service must be deployed and routed before this step; see `services/art/README.md` for the
+bucket, the lifecycle rule and the deploy. Publishing roster-only is a legitimate choice — the app
+supports it and always has — but it is made out loud with `PUBLISH_WITHOUT_ART_SERVICE=1`, not by
+forgetting a variable.
+
+### 7.1.2 Art hosting is part of the bundle too
+
+The wizard's **Upload art** option is switched on by `VITE_ART_HOST`, which `app/.env.production`
+sets to the project's art host — the one place that default is written. A production build
+therefore ships the option, and its pinned CID addresses that host for uploads, sign-in and binding.
+Override it in the shell (`VITE_ART_HOST=https://<other-host>`, or `VITE_ART_HOST=` to ship without
+uploads); like `VITE_ART_SERVICE` it is inlined, so a change is another build and another pin.
+
+Before publishing a bundle that offers uploads, the worker must accept them — otherwise every
+creator who tries gets a 503 with "upload sign-in is not configured". Provision in this order (full
+detail under "Hosted uploads → Provisioning" in `services/art/README.md`):
+
+1. Workers Paid on the account (an upload is hashed in full as it is verified).
+2. `wrangler r2 bucket create noesis-art-hosted` — **no lifecycle rule** on it, unlike the cache.
+3. `wrangler secret put UPLOAD_SESSION_SECRET`.
+4. Vars: `UPLOAD_SIWE_DOMAINS` = the host the app is served from (for this chain's publish, the
+   gwei.domains host the release resolves at), `UPLOAD_CHAIN_ID=11155111`, `UPLOAD_RPC_URL` = a
+   Sepolia RPC, `UPLOAD_REGISTRY` = the master registry from the §5.3 record.
+5. A route or custom domain binding the worker to the art host's hostname, and its DNS record.
+6. `wrangler deploy` from `services/art/` — the first deploy applies the `hosting-v1` Durable Object
+   migration.
+
+Hosting is a convenience, not a permanence promise: noesis's policy is that art belongs on IPFS,
+and the collection page encourages creators to move it there once their collection graduates,
+building the move for them. Nothing is offloaded automatically — bound collections stay hosted until
+the operator acts. `UPLOAD_RPC_URL` also drives a watcher that reads each launched collection's
+`graduated()` and `metadataURI()` (every `HOSTED_CHECK_MINUTES`, default 60) so the page can show
+whether it has graduated or moved; keep it reachable after launch. See "Moving to IPFS" in
+`services/art/README.md`.
+
+Check it before pinning: `curl -s https://<art-host>/upload/nonce` answers a JSON nonce, not a 503.
+
 Build from the commit that carries the §5.3 address record. Both targets stamp their commit into the
 footer, so the running site names the build a bug report was found on. Record the CID next to the
 commit.
 
+**The app and `LiquidityDeployerModule` ship together, and the direction that breaks is the app
+going first.** The module is a plain non-upgradeable `Ownable` singleton, so any change to its
+storage — `graduationHook`, which records the alignment hook a graduation minted, is one — is a new
+module address and a fresh broadcast, not a patch to the live one. The app resolves a graduated
+Uni-V4 collection's pool key by calling the module the instance names, so a bundle that expects a
+getter the deployed module does not declare reads the revert as "cannot say" and renders **every**
+graduated Uni-V4 collection as an unresolved venue. The site is up, the collections load, and only
+their trade panel is gone — which is why this is worth a line here rather than being left to show
+up in §6.5. Publish the bundle only after the module it reads from is the one in the §5.3 record.
+
 ### 7.2 Pin — **Pinata**
 
-The pin host is **Pinata**, and rth holds the account. This supersedes the self-pinning note in
-`app/scripts/ipfs-dist/RUNBOOK.md` §2: standing up and operating our own node is not a prerequisite
-for this deployment.
+The pin host is **Pinata**, and the project owner holds the account, as in
+`app/scripts/ipfs-dist/RUNBOOK.md` §2. Operating a self-hosted IPFS node is not a prerequisite for
+this deployment.
 
 No credential, endpoint or account identifier belonging to the pinning account appears anywhere in
 this repository, and none should. The packer reaches no network; it produces `app/dist/ipfs.car`
@@ -508,7 +897,7 @@ record points at it.
 
 ### 7.3 Point the name
 
-This is rth's wallet transaction, from the address that holds the name. Set the `contenthash` record
+This is the name owner's transaction, from the address that holds the name. Set the `contenthash` record
 to the CID, then load `https://noesis.gwei.domains/`, confirm the footer shows the expected commit,
 and walk one deep link (`#/collections`).
 
@@ -516,7 +905,7 @@ and walk one deep link (`#/collections`).
 
 ## 8. What cannot be taken back
 
-Stated plainly, because everything else in this runbook is retryable and these are not.
+Everything else in this runbook is retryable; these are not.
 
 - **The salt set.** It has one broadcast in it. A deploy that fails partway consumes the salts it
   reached; the remainder of that protocol cannot be stood up on the intended addresses, and the next
@@ -525,6 +914,9 @@ Stated plainly, because everything else in this runbook is retryable and these a
 - **A preset at create.** Every collection launched on this deployment carries the rung it was
   created under, permanently. This is why §6.1 runs before anyone is invited.
 - **Immutable factory fields.** `zQuoter`, the pool tier, the fee — set at deploy, no setters.
+- **A graduated pool's alignment hook.** The tithe rate is baked into the hook's init code at
+  graduation. Turning the switch off (§5.6) stops the next graduation from minting a hook; it does
+  not remove or retune the hook on a pool that already has one.
 - **The published CID.** Repointing the name is a new transaction, but the old CID stays retrievable
   for as long as anyone pins it.
 
@@ -532,9 +924,15 @@ Stated plainly, because everything else in this runbook is retryable and these a
 
 ## 9. Out of scope here
 
-- **Standing up the Cypher rail.** `app/scripts/sepolia-algebra/RUNBOOK.md` is its runbook; this one
-  consumes its three output addresses.
 - **The security review.** Its scope is a separate sign-off and is not a step in this sequence.
 - **Announcement and tester recruitment.** Downstream of §6.5.
 - **Mainnet.** `script/DeployMainnet.s.sol` is a different script with a different config, a
   canonical quoter to point at, and no showcase seed.
+- **`cfg.safe`, which is not governance and is not a step here.** Named because the field invites
+  exactly one mistake. `DeployCore.sol` assigns `cfg.safe`, or a `MockSafe` when it is unset, into a
+  public `safe` variable that nothing in `src/` or `script/` ever reads; the only consumer in the
+  repo is a test asserting the variable is non-zero. `DeploySepolia` leaves it unset and
+  `DeployMainnet` sets it to the governance Safe's address, but wiring a real Safe there installs
+  nothing and raises no error. Governance is `TIMELOCK_ADDRESS` plus the §5.5 handover, and the Safe
+  belongs in `SAFE_ADDRESS` at 5.5.2. Whether the unused field is removed is open and does not block
+  this deploy.

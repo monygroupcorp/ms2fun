@@ -20,6 +20,7 @@ export default defineConfig({
         'GlobalMessageRegistry.sol/**',
         'ComponentRegistry.sol/**',
         'ProfileRegistry.sol/**',
+        'CurationRegistry.sol/**',
         'QueryAggregator.sol/**',
         'FeaturedQueueManager.sol/**',
         'ProtocolTreasuryV1.sol/ProtocolTreasuryV1.json',
@@ -34,19 +35,22 @@ export default defineConfig({
         // Target the exact contract JSONs — the `.sol/**` glob would also pull each file's helper
         // interfaces (e.g. a duplicate `IWETH`), which wagmi rejects as non-unique.
         'zRouter.sol/zRouter.json',
+        // The hooked-pool swap periphery. A graduation pool whose key carries an alignment hook is
+        // not reachable through the aggregator above — its V4 entry point has no hook argument — so
+        // the panel routes those trades here instead.
+        'AlignmentHookSwapRouter.sol/AlignmentHookSwapRouter.json',
         'LiquidityDeployerModule.sol/LiquidityDeployerModule.json',
         'ZAMMLiquidityDeployerModule.sol/ZAMMLiquidityDeployerModule.json',
-        'CypherLiquidityDeployerModule.sol/CypherLiquidityDeployerModule.json',
         'ERC1155Factory.sol/**',
         'ERC1155Instance.sol/**',
         'AlignmentEndowmentVault.sol/**',
         'ERC721AuctionFactory.sol/**',
         'ERC721AuctionInstance.sol/**',
-        // Merkle allowlist gating (#25). Bindings are consumed by noesis-029/030; harmless here.
+        // Merkle allowlist gating (#25). Harmless here.
         'MerkleGatingModule.sol/**',
         'IMerkleGatingModule.sol/**',
         'MetadataResolverRouter.sol/**',
-        // Retired (noesis-141) but still in-tree so existing deployments stay readable.
+        // Retired but still in-tree so existing deployments stay readable.
         'TierRevealModule.sol/**',
         'TokenTierBandResolver.sol/**',
         'MetadataOverlayModule.sol/**',

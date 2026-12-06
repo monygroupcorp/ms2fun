@@ -9,9 +9,9 @@
  *
  * Combination axes (all live on the seeded fork):
  *   - project type: erc404 | erc1155 | erc721
- *   - erc404 liquidity deployer: Uniswap V4 | ZAMM | Cypher (required slot)
+ *   - erc404 liquidity deployer: Uniswap V4 | ZAMM (required slot)
  *   - optional module slots: gating (Merkle) · staking · resolver (router) · overlay · tier
- *   - alignment: community (target) × venue (Aave yield / Uni V4 / ZAMM / Cypher LP)
+ *   - alignment: community (target) × venue (Aave yield / Uni V4 LP / ZAMM LP)
  *   - erc404 launch preset 0/1/2, free-mint allocation + gating scope
  *   - erc721 auction lines 1..3, erc1155 gating scope 0/1/2
  *
@@ -99,7 +99,7 @@ interface LaunchCase {
   /** Overlay policy inputs, when the overlay slot is selected. */
   overlay?: { autoLatest?: boolean; payout?: 'Artist' | 'Split' }
   /** Alignment: community card title substring + venue card label. */
-  align: { community: string; venue: 'Aave' | 'Uniswap V4' | 'ZAMM' | 'Cypher' }
+  align: { community: string; venue: 'Aave' | 'Uniswap V4' | 'ZAMM' }
 }
 
 /** Which step owns a free-mint input depends on the TYPE. ERC-404 carries `freeMint` as a group, and
@@ -108,6 +108,17 @@ interface LaunchCase {
  *  the Contract step. So only ERC-404's free-mint inputs are deferred past Contract. */
 function isGatingField(label: string, type: TypeKey): boolean {
   return type === 'erc404' && /allocation|gating scope/i.test(label)
+}
+
+/** ERC-404's resolver/overlay/tier module slots and its "Creator carve — declared max" field are
+ *  hidden behind the wizard's Advanced settings switch (only ERC-404 offers one). A case that drives
+ *  any of them needs that switch flipped on before Contract-step fields and Modules-step cards even
+ *  exist in the DOM. */
+function needsAdvanced(c: LaunchCase): boolean {
+  if (Object.keys(c.fields ?? {}).some((l) => /creator carve/i.test(l))) return true
+  return (['Metadata resolver', 'Artist overlay', 'Token Tiers'] as const).some(
+    (k) => c.modules?.[k],
+  )
 }
 
 /** Fill a labelled text/number input on the current step. */
@@ -150,6 +161,7 @@ async function launch(page: Page, c: LaunchCase): Promise<string> {
     .getByRole('button', { name: new RegExp(`^${typeLabel}`) })
     .first()
     .click()
+  if (needsAdvanced(c)) await page.getByRole('switch', { name: /Advanced settings/i }).check()
   // `styleUri` and the free-mint group are rendered on later steps (Collection page / Gating), so
   // only the Contract-step slice of `fields` is applied here — the rest are applied on their step.
   for (const [label, value] of Object.entries(c.fields ?? {})) {
@@ -220,7 +232,13 @@ async function launch(page: Page, c: LaunchCase): Promise<string> {
     .getByRole('button', { name: new RegExp(c.align.community, 'i') })
     .first()
     .click()
+  // Scoped to the Level-2 vault section, not the whole page: a Level-1 community card's own
+  // description can coincidentally contain a venue word (e.g. the Aave-endowment artist targets'
+  // copy says "...supplies it to Aave..."), and an unscoped page-wide match picks whichever comes
+  // first in DOM — which is that Level-1 card, silently switching the chosen community instead of
+  // picking a venue.
   await page
+    .locator('[data-testid="alignment-venue-section"]')
     .getByRole('button', { name: new RegExp(c.align.venue, 'i') })
     .first()
     .click()
@@ -241,6 +259,13 @@ async function launch(page: Page, c: LaunchCase): Promise<string> {
   await expect(deploy).toBeEnabled({ timeout: 20_000 })
   await deploy.click()
 
+  // ERC-1155 holds the redirect for a post-create "add first edition" step (offered against the
+  // instance that was just deployed) — the wizard stays on `/launch` until that step is answered or
+  // skipped. Every other type redirects straight through.
+  if (c.type === 'erc1155') {
+    await page.getByRole('button', { name: 'Skip for now' }).click()
+  }
+
   const slug = name.toLowerCase()
   await expect(page).toHaveURL(new RegExp(`/1337/${slug}$`), { timeout: 90_000 })
   return slug
@@ -257,15 +282,15 @@ async function goToStep(page: Page, label: string): Promise<void> {
 /**
  * ERC-404 supply is NOT free of the launch preset: the instance mints `nftCount * unitPerNFT * 1e18`
  * coin units at create, and DN404 reverts `TotalSupplyOverflow()` once that passes `type(uint96).max`
- * (~7.92e28). With the deployed presets (unitPerNFT 1e9 / 1e6 / 1e3) the ceilings are:
- *   NICHE ≈ 79 NFTs · STANDARD ≈ 79,228 · HYPE ≈ 79,228,162.
+ * (~7.92e28). With the deployed presets (unitPerNFT 1e6 / 1e5 / 1e3) the ceilings are:
+ *   NICHE ≈ 79,228 NFTs · STANDARD ≈ 792,281 · HYPE ≈ 79,228,162.
  * Each case below stays inside its preset's ceiling. (See the preset-ceiling tests at the end of the
  * matrix for the over/at-ceiling boundary itself.)
  */
 const ERC404_BASE = {
   Symbol: 'LM',
   'NFT supply': '50',
-  'Token base URI': 'ipfs://lm/',
+  'Piece art': 'ipfs://lm/',
 }
 
 const CASES: LaunchCase[] = [
@@ -283,13 +308,6 @@ const CASES: LaunchCase[] = [
     fields: ERC404_BASE,
     modules: { 'Liquidity deployer': 'ZAMM' },
     align: { community: 'MS2|Milady', venue: 'ZAMM' },
-  },
-  {
-    id: 'lm404-cypher-bare',
-    type: 'erc404',
-    fields: ERC404_BASE,
-    modules: { 'Liquidity deployer': 'Cypher' },
-    align: { community: 'MS2|Milady', venue: 'Cypher' },
   },
   // ERC-404 — every slot except tier, on at once (tier needs its own ladder + resolver — see the
   // dedicated tiered case below), free mint on with a narrowed gating scope, HYPE preset, largest supply.
@@ -318,14 +336,16 @@ const CASES: LaunchCase[] = [
     overlay: { payout: 'Artist' },
     align: { community: 'CULT', venue: 'ZAMM' },
   },
-  // ERC-404 — staking + gating, paid-only scope, no metadata stack, Cypher venue on the other target.
+  // ERC-404 — staking + gating, paid-only scope, no metadata stack, on the other target. This is the
+  // only case that exercises staking, gating and the paid-only scope together, so it keeps its shape
+  // and moves to another venue rather than being dropped with the one it used to name.
   {
-    id: 'lm404-stake-gate-cypher',
+    id: 'lm404-stake-gate-zamm',
     type: 'erc404',
     fields: { ...ERC404_BASE, 'Free allocation': '5' },
     selects: { 'Gating scope': 'Paid only' },
-    modules: { 'Liquidity deployer': 'Cypher', Gating: 'Merkle', Staking: 'Staking' },
-    align: { community: 'CULT', venue: 'Cypher' },
+    modules: { 'Liquidity deployer': 'ZAMM', Gating: 'Merkle', Staking: 'Staking' },
+    align: { community: 'CULT', venue: 'ZAMM' },
   },
   // ERC-404 — carve rights waived forever (declared max 0), the other end of the disclosure range.
   {
@@ -343,7 +363,7 @@ const CASES: LaunchCase[] = [
     align: { community: 'MS2|Milady', venue: 'Aave' },
   },
   {
-    // Empty symbol is accepted end-to-end for ERC1155 (noesis-084) — asserted here, not just in unit tests.
+    // Empty symbol is accepted end-to-end for ERC1155 — asserted here, not just in unit tests.
     id: 'lm1155-gated-lp',
     type: 'erc1155',
     fields: { Symbol: '' },
@@ -382,7 +402,7 @@ const CASES: LaunchCase[] = [
       'Anti-snipe buffer': '60',
       'Min bid increment': '0.01',
     },
-    align: { community: 'CULT', venue: 'Cypher' },
+    align: { community: 'CULT', venue: 'Uniswap V4' },
   },
 ]
 
@@ -453,7 +473,8 @@ test('@fork launch a tiered ERC-404 deploys with a non-empty on-chain ladder', a
  * The preset supply ceiling, from both sides.
  *
  * `nftCount * unitPerNFT * 1e18` must stay under `type(uint96).max` or DN404 reverts
- * `TotalSupplyOverflow()` (0xe5cfe957) inside create — NICHE (unitPerNFT 1e9) admits at most 79 NFTs.
+ * `TotalSupplyOverflow()` (0xe5cfe957) inside create — NICHE (unitPerNFT 1e6, the presets having
+ * since been re-spaced a decade apart, see `lib/wizard/supplyCeiling.ts`) admits at most 79,228 NFTs.
  * The wizard used to accept any supply, price a gas estimate for it, and fail as "transaction failed
  * — try again"; it now reads the ceiling from the selected preset and blocks with a named line.
  *
@@ -468,7 +489,7 @@ test('@fork launch preset ceiling refuses an over-ceiling supply before any tx',
   const blockers = await launchBlockers(page, {
     id: 'lm404-niche-over-ceiling',
     type: 'erc404',
-    fields: { ...ERC404_BASE, 'NFT supply': '1000' },
+    fields: { ...ERC404_BASE, 'NFT supply': '79229' },
     modules: { 'Liquidity deployer': 'Uniswap V4' },
     align: { community: 'MS2|Milady', venue: 'Uniswap V4' },
   })
@@ -478,18 +499,18 @@ test('@fork launch preset ceiling refuses an over-ceiling supply before any tx',
     'wizard should refuse an over-ceiling supply instead of reverting on-chain',
   ).not.toBeNull()
   expect(blockers).toMatch(/NICHE/)
-  expect(blockers).toMatch(/79/)
-  expect(blockers).toMatch(/1,000/)
+  expect(blockers).toMatch(/79,228/)
+  expect(blockers).toMatch(/79,229/)
 })
 
-test('@fork launch preset ceiling admits a supply exactly AT the ceiling (79 @ NICHE)', async ({
+test('@fork launch preset ceiling admits a supply exactly AT the ceiling (79,228 @ NICHE)', async ({
   page,
 }) => {
   test.setTimeout(180_000)
   const slug = await launch(page, {
     id: 'lm404-niche-at-ceiling',
     type: 'erc404',
-    fields: { ...ERC404_BASE, 'NFT supply': '79' },
+    fields: { ...ERC404_BASE, 'NFT supply': '79228' },
     modules: { 'Liquidity deployer': 'Uniswap V4' },
     align: { community: 'MS2|Milady', venue: 'Uniswap V4' },
   })

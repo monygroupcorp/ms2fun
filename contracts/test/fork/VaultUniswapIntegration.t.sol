@@ -12,6 +12,7 @@ import { IAlignmentRegistry } from "src/master/interfaces/IAlignmentRegistry.sol
 import { Currency } from "v4-core/types/Currency.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
+import { RouteAcquirer } from "src/shared/RouteAcquirer.sol";
 
 /**
  * @title VaultUniswapIntegration
@@ -46,7 +47,7 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         mockRegistry = new MockAlignmentRegistry();
         mockRegistry.setTargetActive(TARGET_ID, true);
         mockRegistry.setTokenInTarget(TARGET_ID, alignmentToken, true);
-        // Canonical reference pool (noesis-035/037): the vault's swap floor reads the pinned
+        // Canonical reference pool: the vault's swap floor reads the pinned
         // ReferencePool for (target, token) and reverts NoReferencePool when it is unset, so a fork run
         // needs it wired to a real pool. The WETH/USDC V3 0.05% pool is the deepest mainnet reference
         // for this alignment token and carries the observation history the TWAP path requires.
@@ -65,7 +66,7 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
             WETH,
             UNISWAP_V4_POOL_MANAGER,
             alignmentToken,
-            address(0), // TODO: replace with deployed zRouter address
+            ZROUTER,
             3000,
             60,
             IVaultPriceValidator(address(priceValidator)),
@@ -73,6 +74,9 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
             TARGET_ID,
             TREASURY
         );
+        address acquirer = address(new RouteAcquirer(ZROUTER, address(0), new RouteAcquirer.KnownVenue[](0)));
+        vm.prank(owner);
+        vault.setAcquirer(acquirer);
 
         // Set V4 pool key - H-02: Hook requires native ETH (address(0)), not WETH
         vm.prank(owner);
@@ -108,6 +112,110 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         vm.prank(contributor);
         (bool success,) = address(vault).call{ value: amount }("");
         require(success, "Contribution failed");
+    }
+
+    /// @notice Assert the post-conversion residual is accounted for to the wei, and to the right people.
+    /// @dev A convert against a live pool never absorbs the whole ETH leg. The vault swaps half the batch
+    ///      for the alignment token and pairs the two sides, so the swap's own cost -- fee plus the price
+    ///      it moves -- leaves the ETH side over-supplied, and `modifyLiquidity` pulls only what the
+    ///      position needs. Against the mainnet ETH/USDC v4 pool this suite opens into, that residual
+    ///      measured 0.173% of a 5 ETH batch, 0.171% of 10 ETH and 0.162% of 30 ETH: a swap cost, not
+    ///      dust, and not a constant to assert against. The mock these tests were written for reported
+    ///      the whole ETH leg as deposited, making the residual structurally zero -- the same blind spot
+    ///      `UniVaultInvariant.afterInvariant` pins for the invariant suite.
+    ///
+    ///      So "the dragnet clears" is not the vault's promise and never was. The promise is that no wei
+    ///      goes missing and none of it changes hands: `_distributeSharesAndCleanup` carries each
+    ///      benefactor their own pro-rata slice and hands the sub-wei remainder to the last eligible one,
+    ///      so the ETH stays theirs and buys them shares in the batch that finally deploys it.
+    ///
+    ///      The per-benefactor half of this is the half that bites. Asserting only that
+    ///      `sum(pendingETH) == totalPendingETH` passes even with the carry-forward removed, because the
+    ///      remainder settlement then hands one contributor the whole batch's residual and the sum still
+    ///      balances -- which is audit M-2 exactly. Checked by reverting the carry to zero and watching
+    ///      the pro-rata bounds below fail while the aggregate ones stayed green.
+    function _assertResidualFullyOwned(
+        address[] memory benefactors,
+        uint256[] memory contributions,
+        uint256 contributedTotal
+    ) internal view {
+        uint256 residual = vault.totalPendingETH();
+        assertGt(residual, 0, "a live pool always leaves a residual: this assertion would be vacuous at zero");
+
+        uint256 sumPending;
+        for (uint256 i = 0; i < benefactors.length; i++) {
+            sumPending += vault.pendingETH(benefactors[i]);
+        }
+        assertEq(sumPending, residual, "residual is not owned: sum(pendingETH) != totalPendingETH");
+
+        // Backed by ETH the vault actually holds, not by an accounting entry.
+        assertEq(address(vault).balance, residual, "residual is not backed by the vault's ETH balance");
+
+        // Nothing evaporated between the contribution and the position.
+        assertEq(
+            vault.totalEthLocked() + residual, contributedTotal, "ETH went missing: deployed + residual != contributed"
+        );
+
+        // And it is owned by the RIGHT people. Aggregate ownership alone is too weak to catch audit M-2:
+        // the post-loop remainder settlement hands the leftover to the last eligible benefactor, so a
+        // carry-forward that credited nobody pro-rata would still keep `sum(pendingETH)` exact while
+        // parking one batch's whole residual on one contributor. Each carry is
+        // `floor(contribution * residual / contributedTotal)`, and the round-down remainder is under one
+        // wei per benefactor, so that floor plus `benefactors.length` is a tight upper bound.
+        for (uint256 i = 0; i < benefactors.length; i++) {
+            uint256 proRata = (contributions[i] * residual) / contributedTotal;
+            uint256 owned = vault.pendingETH(benefactors[i]);
+            assertGe(owned, proRata, "benefactor carries less residual than their contribution earned");
+            assertLe(owned, proRata + benefactors.length, "benefactor carries residual that is not theirs");
+        }
+    }
+
+    /// @notice Assert a carried-forward contributor's gain in a later round is pro rata within that round.
+    /// @dev The batch that round converts is `carried + otherContribution`, and
+    ///      `_distributeSharesAndCleanup` issues shares in proportion to each benefactor's slice of it.
+    ///      So `gain / otherShares` must equal `carried / otherContribution`. Cross-multiplied to stay in
+    ///      integers. This is what separates "alice's residual bought her shares" from "alice's shares
+    ///      moved for some other reason": a mis-attribution would land the gain on the wrong benefactor
+    ///      or in the wrong size, and either one breaks the ratio rather than nudging it.
+    function _assertRoundGainIsProRata(uint256 gain, uint256 carried, uint256 otherShares, uint256 otherContribution)
+        internal
+        pure
+    {
+        assertGt(gain, 0, "a carried residual must buy shares in the round that converts it");
+        assertApproxEqRel(
+            gain * otherContribution,
+            otherShares * carried,
+            0.0001e18, // 0.01%: the issuance floors, it does not drift
+            "carried residual did not buy shares in proportion to what it was"
+        );
+    }
+
+    /// @notice The largest amount a fee claim may fall short of its exact entitlement, in wei.
+    /// @dev `simulateFeeAccrual` adds `floor(amount * 1e18 / totalShares)` to `accFeesPerShare`, and a
+    ///      claim reads back `floor(shares * accFeesPerShare / 1e18)`. Both floor, and the source says
+    ///      which way on purpose -- "round down: favors vault" at `UniAlignmentVault.sol`'s accumulator.
+    ///      For a sole holder, write `q = floor(F * 1e18 / S)` and `r = F * 1e18 - q * S` with `r < S`;
+    ///      the claim is then `F - ceil(r / 1e18)`, so the shortfall is at most `ceil((S - 1) / 1e18)`.
+    ///      One wei while `totalShares <= 1e18`, which every launch is: the suite's own positions issue
+    ///      shares on the order of 1e14. Expressed as a formula rather than a literal so a future change
+    ///      that inflates the share scale widens the bound instead of quietly breaking the test.
+    function _claimFloorBound() internal view returns (uint256) {
+        return 1 + vault.totalShares() / 1e18;
+    }
+
+    /// @notice Assert a fee claim is exact-or-floored, never over.
+    /// @dev The direction is the safety property and is asserted separately from the magnitude: a claim
+    ///      ABOVE entitlement means the vault promised fees it does not hold, and the last claimer pays
+    ///      for it. A claim below by a bounded amount leaves the remainder in the vault, claimable by
+    ///      nobody and owed to nobody. So `assertLe` is the one that would catch a defect; the lower
+    ///      bound only keeps the test from passing on a claim that collapsed to zero.
+    function _assertClaimFloors(uint256 actual, uint256 expected, string memory what) internal view {
+        assertLe(actual, expected, string.concat(what, ": claimed MORE than the entitlement -- a leak, not rounding"));
+        assertGe(
+            actual + _claimFloorBound(),
+            expected,
+            string.concat(what, ": claim fell further short than the accumulator's floor allows")
+        );
     }
 
     /// @notice Assert share percentage matches expected (with AMM tolerance)
@@ -147,7 +255,7 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
             WETH,
             UNISWAP_V4_POOL_MANAGER,
             alignmentToken,
-            address(0), // TODO: replace with deployed zRouter address
+            ZROUTER,
             3000,
             60,
             IVaultPriceValidator(
@@ -264,14 +372,18 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         assertGt(aliceShares, 0, "Alice should have shares");
         assertEq(aliceShares, totalShares, "Alice should have 100% of shares");
 
-        // Verify dragnet cleared
-        assertEq(vault.totalPendingETH(), 0, "Pending should clear");
-        assertEq(vault.pendingETH(alice), 0, "Alice pending should clear");
+        // The residual a real pool leaves is alice's, and all of it.
+        address[] memory benefactors = new address[](1);
+        benefactors[0] = alice;
+        uint256[] memory contributions = new uint256[](1);
+        contributions[0] = 5 ether;
+        _assertResidualFullyOwned(benefactors, contributions, 5 ether);
+        assertEq(vault.pendingETH(alice), vault.totalPendingETH(), "sole contributor owns the whole residual");
 
         // Caller reimbursement was removed: running a conversion never pays the caller.
         // (alice.balance only moves by gas spent.)
 
-        emit log_string("[PASS] Single contributor receives all shares and dragnet clears");
+        emit log_string("[PASS] Single contributor receives all shares; the AMM residual stays theirs");
     }
 
     function test_convertAndAddLiquidity_twoEqualContributors_AMMAware() public {
@@ -296,8 +408,14 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         uint256 ratio = (aliceShares * 1e18) / bobShares;
         assertApproxEqRel(ratio, 1e18, 0.01e18, "Shares should be ~equal");
 
-        // Dragnet should clear
-        assertEq(vault.totalPendingETH(), 0, "Dragnet not cleared");
+        // The residual is split between them and fully owned.
+        address[] memory benefactors = new address[](2);
+        benefactors[0] = alice;
+        benefactors[1] = bob;
+        uint256[] memory contributions = new uint256[](2);
+        contributions[0] = 5 ether;
+        contributions[1] = 5 ether;
+        _assertResidualFullyOwned(benefactors, contributions, 10 ether);
 
         emit log_string("[PASS] Equal contributors get equal shares (within AMM tolerance)");
     }
@@ -363,8 +481,14 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
             _assertSharePercentage(contributors[i], expectedBps, 100); // ±1%
         }
 
-        // Verify dragnet cleared
-        assertEq(vault.totalPendingETH(), 0, "Dragnet should clear");
+        // The residual is spread across all ten and fully owned.
+        address[] memory benefactors = new address[](10);
+        uint256[] memory contributions = new uint256[](10);
+        for (uint256 i = 0; i < 10; i++) {
+            benefactors[i] = contributors[i];
+            contributions[i] = amounts[i];
+        }
+        _assertResidualFullyOwned(benefactors, contributions, totalContributed);
 
         emit log_string("[PASS] 10 contributors all receive proportional shares");
     }
@@ -386,20 +510,31 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         _contribute(alice, 5 ether);
         vault.convertAndAddLiquidity(1);
         uint256 aliceSharesRound1 = vault.benefactorShares(alice);
+        // Round 1 leaves alice the AMM residual (see `_assertResidualFullyOwned`), so she is still a
+        // participant going into round 2 and that ETH is hers to convert.
+        uint256 aliceCarry = vault.pendingETH(alice);
+        assertGt(aliceCarry, 0, "round 1 must leave a carry, or round 2 proves nothing");
 
         // Round 2: Bob contributes 5 ETH
         _contribute(bob, 5 ether);
         vault.convertAndAddLiquidity(1);
 
-        // Alice should still have her Round 1 shares
-        assertEq(vault.benefactorShares(alice), aliceSharesRound1, "Alice shares should not decrease");
+        // Alice's round-1 shares are never taken from her.
+        uint256 aliceSharesRound2 = vault.benefactorShares(alice);
+        assertGe(aliceSharesRound2, aliceSharesRound1, "Alice shares must never decrease");
 
         // Bob now has shares
         uint256 bobShares = vault.benefactorShares(bob);
         assertGt(bobShares, 0, "Bob should have shares");
 
-        // Total shares = Alice + Bob
-        assertEq(vault.totalShares(), aliceSharesRound1 + bobShares, "Total should be sum");
+        // Alice GAINS in round 2, and exactly in proportion to what she brought to it. Round 2's batch
+        // is her carry plus bob's 5 ETH, and `_distributeSharesAndCleanup` issues shares pro rata within
+        // the batch, so alice's gain stands to bob's shares as her carry stands to his contribution.
+        // Asserting she is unchanged is the mock's world, where the residual was structurally zero.
+        _assertRoundGainIsProRata(aliceSharesRound2 - aliceSharesRound1, aliceCarry, bobShares, 5 ether);
+
+        // Total shares = Alice + Bob, alice read AFTER round 2.
+        assertEq(vault.totalShares(), aliceSharesRound2 + bobShares, "Total should be sum");
 
         emit log_string("[PASS] Shares accumulate across multiple conversions");
     }
@@ -409,6 +544,8 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         _contribute(alice, 10 ether);
         vault.convertAndAddLiquidity(1);
         uint256 aliceShares = vault.benefactorShares(alice);
+        uint256 aliceCarry = vault.pendingETH(alice);
+        assertGt(aliceCarry, 0, "round 1 must leave a carry, or round 2 proves nothing");
 
         // Round 2: Bob contributes 10 ETH (same amount as Alice)
         _contribute(bob, 10 ether);
@@ -420,10 +557,15 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         // (price movement from round 1's swap, different sqrtPriceX96, etc.)
         // Key invariants: both have shares, total shares grew after round 2.
 
+        // Alice must be re-read after round 2: her round-1 residual rode along with bob's batch and
+        // bought her more shares, so the round-1 figure is stale by exactly that gain.
+        uint256 aliceSharesAfter = vault.benefactorShares(alice);
         uint256 totalShares = vault.totalShares();
         assertGt(aliceShares, 0, "Alice should have shares from round 1");
         assertGt(bobShares, 0, "Bob should have shares from round 2");
-        assertEq(aliceShares + bobShares, totalShares, "Total shares should equal sum");
+        assertGe(aliceSharesAfter, aliceShares, "Alice shares must never decrease");
+        _assertRoundGainIsProRata(aliceSharesAfter - aliceShares, aliceCarry, bobShares, 10 ether);
+        assertEq(aliceSharesAfter + bobShares, totalShares, "Total shares should equal sum");
 
         emit log_string("[PASS] Shares accumulate across multiple conversion rounds");
     }
@@ -460,7 +602,7 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         vm.prank(alice);
         uint256 claimed = vault.claimFees();
 
-        assertEq(claimed, 2 ether, "Alice should claim all fees");
+        _assertClaimFloors(claimed, 2 ether, "sole contributor claiming all fees");
         // On fork, actual received = claimed - gas cost
         assertGe(alice.balance, aliceBalanceBefore, "Alice balance should increase");
         assertApproxEqAbs(
@@ -489,18 +631,29 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         uint256 expectedAliceClaim = (1 ether * aliceShares) / totalShares;
         uint256 expectedBobClaim = (1 ether * bobShares) / totalShares;
 
-        // Alice claims
+        // Each claim is exact-or-floored, never over. `expected*Claim` above is computed from the
+        // share split in one step; the vault reaches the same figure through its fee accumulator,
+        // which floors on the way. Against a real AMM the two agree at some blocks and differ by a
+        // wei at others, so `assertEq` here asserts the block and not the code. `_assertClaimFloors` is
+        // what the rest of this file already uses, and it keeps the property that matters: a claim
+        // ABOVE entitlement is a leak, a claim below by a bounded amount is rounding left in the vault.
         vm.prank(alice);
         uint256 aliceClaimed = vault.claimFees();
-        assertEq(aliceClaimed, expectedAliceClaim, "Alice claim mismatch");
+        _assertClaimFloors(aliceClaimed, expectedAliceClaim, "alice, proportional claim");
 
-        // Bob claims
         vm.prank(bob);
         uint256 bobClaimed = vault.claimFees();
-        assertEq(bobClaimed, expectedBobClaim, "Bob claim mismatch");
+        _assertClaimFloors(bobClaimed, expectedBobClaim, "bob, proportional claim");
 
-        // Total claimed should equal total fees (within rounding)
-        assertApproxEqAbs(aliceClaimed + bobClaimed, 1 ether, 2, "Total claims should equal total fees");
+        // Both claimants together may leave at most one floor each in the vault. Derived from the
+        // same bound as the per-claim assertion rather than the literal 2 wei this carried, so a
+        // change to the share scale widens it instead of quietly reddening the test.
+        assertLe(aliceClaimed + bobClaimed, 1 ether, "the pair claimed MORE than the fees accrued -- a leak");
+        assertGe(
+            aliceClaimed + bobClaimed + 2 * _claimFloorBound(),
+            1 ether,
+            "the pair left more than two accumulator floors unclaimed"
+        );
 
         emit log_string("[PASS] Multiple contributors claim proportional fees");
     }
@@ -518,7 +671,7 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         // Alice claims
         vm.prank(alice);
         uint256 firstClaim = vault.claimFees();
-        assertEq(firstClaim, 1 ether, "First claim should be 1 ETH");
+        _assertClaimFloors(firstClaim, 1 ether, "first claim");
 
         // Second fee deposit
         vm.deal(owner, 2 ether);
@@ -528,7 +681,7 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         // Alice claims again (should only get delta)
         vm.prank(alice);
         uint256 secondClaim = vault.claimFees();
-        assertEq(secondClaim, 2 ether, "Second claim should be delta (2 ETH)");
+        _assertClaimFloors(secondClaim, 2 ether, "second claim (delta)");
 
         // Third fee deposit
         vm.deal(owner, 3 ether);
@@ -538,7 +691,7 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         // Alice claims third time
         vm.prank(alice);
         uint256 thirdClaim = vault.claimFees();
-        assertEq(thirdClaim, 3 ether, "Third claim should be delta (3 ETH)");
+        _assertClaimFloors(thirdClaim, 3 ether, "third claim (delta)");
 
         emit log_string("[PASS] Multi-claim delta calculation works correctly");
     }
@@ -574,15 +727,22 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
         _contribute(alice, 5 ether);
         vault.convertAndAddLiquidity(1);
 
-        // Verify dragnet cleared
-        assertEq(vault.pendingETH(alice), 0, "Should clear after conversion");
+        // A real pool leaves alice a residual rather than clearing her to zero, and it is hers.
+        address[] memory benefactors = new address[](1);
+        benefactors[0] = alice;
+        uint256[] memory contributions = new uint256[](1);
+        contributions[0] = 5 ether;
+        _assertResidualFullyOwned(benefactors, contributions, 5 ether);
+        uint256 carried = vault.pendingETH(alice);
+        assertGt(carried, 0, "a real pool leaves a residual to carry");
 
-        // Dragnet cycle 2 - new accumulation starts
+        // Dragnet cycle 2 - the new contribution accumulates ON TOP of what cycle 1 carried, which is
+        // what makes the carried ETH reachable: it rides along with the next batch that converts.
         _contribute(alice, 3 ether);
-        assertEq(vault.pendingETH(alice), 3 ether, "Should track new dragnet");
-        assertEq(vault.totalPendingETH(), 3 ether, "Global should update");
+        assertEq(vault.pendingETH(alice), 3 ether + carried, "new dragnet carries cycle 1's residual");
+        assertEq(vault.totalPendingETH(), 3 ether + carried, "Global should update");
 
-        emit log_string("[PASS] New contributions start fresh dragnet cycle");
+        emit log_string("[PASS] A new contribution accumulates on top of the carried residual");
     }
 
     function test_verySmallContribution_weiLevel() public {
@@ -673,31 +833,35 @@ contract VaultUniswapIntegrationTest is ForkTestBase {
 
         // Calculate claimable (total, not delta)
         uint256 claimable = vault.calculateClaimableAmount(alice);
-        assertEq(claimable, 5 ether, "Alice should be able to claim all fees");
+        _assertClaimFloors(claimable, 5 ether, "calculateClaimableAmount on 100% of shares");
 
         // Claim some
         vm.prank(alice);
         vault.claimFees();
 
-        // Note: calculateClaimableAmount returns TOTAL (not delta)
-        // So it still shows 5 ETH even after claiming
-        assertEq(vault.calculateClaimableAmount(alice), 5 ether, "Total still 5 ETH");
-
-        // But getUnclaimedFees (delta) should be 0
-        assertEq(vault.getUnclaimedFees(alice), 0, "No new fees yet (delta)");
+        // `calculateClaimableAmount` no longer returns the lifetime gross. It nets out the reward-debt
+        // watermark, the same as `getUnclaimedFees` and the `claimFees` write path -- the source says why
+        // it was changed: "returning the lifetime-gross value here inflated integrator portfolios by
+        // every past claim". The two functions are now the same figure, so assert that they agree rather
+        // than that they differ, which is what this test was written to show.
+        assertEq(vault.calculateClaimableAmount(alice), 0, "nothing further is claimable right after a claim");
+        assertEq(vault.getUnclaimedFees(alice), 0, "and the delta agrees");
 
         // Add more fees
         vm.deal(owner, 3 ether);
         vm.prank(owner);
         vault.simulateFeeAccrual{ value: 3 ether }(3 ether);
 
-        // Total claimable now 8 ETH
-        assertEq(vault.calculateClaimableAmount(alice), 8 ether, "Total now 8 ETH");
+        // Both now read the new accrual and nothing older.
+        _assertClaimFloors(vault.calculateClaimableAmount(alice), 3 ether, "claimable after a second accrual");
+        _assertClaimFloors(vault.getUnclaimedFees(alice), 3 ether, "delta after a second accrual");
+        assertEq(
+            vault.calculateClaimableAmount(alice),
+            vault.getUnclaimedFees(alice),
+            "the two claim readers must not disagree"
+        );
 
-        // Unclaimed (delta) should be 3 ETH
-        assertEq(vault.getUnclaimedFees(alice), 3 ether, "Delta is 3 ETH");
-
-        emit log_string("[PASS] calculateClaimableAmount shows total, getUnclaimedFees shows delta");
+        emit log_string("[PASS] both claim readers net out the watermark and agree");
     }
 
     function test_getUnclaimedFees() public {

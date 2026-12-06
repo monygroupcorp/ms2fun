@@ -14,6 +14,9 @@ import { defineConfig, devices } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './e2e',
+  // Every @fork spec writes to the same fork, most from the same anvil account: two at once race
+  // that account's nonce and read each other's state, so the suite runs one spec at a time.
+  workers: 1,
   use: { baseURL: 'http://localhost:5173' },
   webServer: {
     command: 'pnpm dev --port 5173 --strictPort',

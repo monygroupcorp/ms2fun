@@ -24,7 +24,7 @@
  * what makes the excess-only case produce a figure instead of reading as "no carve".
  *
  * The summed gross is split 1% protocol / 19% vault / 80% creator, mirroring `RevenueSplitLib.split`
- * exactly (via `carveCreatorNet`). Every LiquidityDeployerModule variant (default/zamm/cypher)
+ * exactly (via `carveCreatorNet`). Every LiquidityDeployerModule variant (default/zamm)
  * declares both events with an identical signature, so decoding against the default ABI resolves
  * regardless of which module this instance's factory wired.
  */
@@ -120,7 +120,7 @@ export function useCarveSettlement(
     staleTime: 60_000,
     queryFn: async (): Promise<CarveSettlement> => {
       if (!client || !deployer) throw new Error('carve settlement: no client or deployer module')
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward<Log>(
         async (fromBlock, toBlock) => {
           const [paid, excess] = await Promise.all([

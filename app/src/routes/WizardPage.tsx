@@ -4,6 +4,7 @@ import { useAccount } from 'wagmi'
 import { toHex } from 'viem'
 import { useReadMasterRegistryV1IsAgent } from '../generated/contracts'
 import { forkAddresses } from '../lib/addresses'
+import { appHref } from '../lib/distTarget'
 import {
   PROJECT_TYPES,
   artPointerError,
@@ -15,6 +16,12 @@ import {
   composePieceArtPreview,
   encodeMetadataConfig,
   validateMetadataConfig,
+  advancedInEffect,
+  defaultLiquidityDeployer,
+  hasAdvancedSettings,
+  useApprovedModules,
+  visibleFields,
+  visibleSlots,
   type MetadataModuleSelection,
   type ModuleSlot,
   type ProjectTypeSchema,
@@ -38,12 +45,24 @@ import { TierSupplyHelper } from '../components/wizard/TierSupplyHelper'
 import { SchemaForm } from '../components/wizard/SchemaForm'
 import { PostCreateEditionStep } from '../components/wizard/PostCreateEditionStep'
 import { ImageSourceInput } from '../components/wizard/ImageSourceInput'
+import { ArtUploadPanel } from '../components/wizard/ArtUploadPanel'
+import { artHostBase, bindHostedArt, isHostedArtUri } from '../lib/art/hostClient'
+import { warmServiceUrl } from '../lib/metadata/uri'
 import { ModuleSlotPicker } from '../components/wizard/ModuleSlotPicker'
 import { CollectionMetaForm } from '../components/wizard/CollectionMetaForm'
 import { StylePreviewControl } from '../components/wizard/StylePreviewControl'
 import { CollectionHeroPreview } from '../components/wizard/CollectionHeroPreview'
 import { AlignmentTargetPicker } from '../components/wizard/AlignmentTargetPicker'
+import {
+  NO_ROYALTY_NOTE,
+  NO_ROYALTY_SENTENCE,
+  secondaryEarnSentence,
+  settlementMomentSentence,
+  swapTitheSentence,
+  type LaunchStandard,
+} from '../lib/vaults/alignmentWording'
 import { useRegisteredVaults } from '../components/wizard/useRegisteredVaults'
+import { useSwapTithe } from '../components/wizard/useSwapTithe'
 import { useCreateSubmit } from '../components/wizard/useCreateSubmit'
 import { WalletButton } from '../components/WalletButton'
 import { truncateAddress } from '../lib/format'
@@ -101,6 +120,19 @@ const TYPE_LABEL: Record<string, string> = {
   erc721: 'ERC-721',
 }
 
+/**
+ * The left cell of the bind diagram — what the 19% is actually taken OUT of, per standard.
+ *
+ * It used to read "your fees / fees" on every type, which is wrong on all three: `RevenueSplitLib`
+ * splits the raise, the withdrawn mint proceeds, or the winning bid — the sale itself, never a fee
+ * levied on top of one.
+ */
+const BIND_SOURCE: Record<LaunchStandard, { label: string; value: string }> = {
+  erc404: { label: 'your raise, at graduation', value: 'raise' },
+  erc1155: { label: 'your mint proceeds', value: 'mints' },
+  erc721: { label: 'each winning bid', value: 'bids' },
+}
+
 const STEP_LABEL: Record<StepKey, string> = Object.fromEntries(
   STEP_DEFS.map((s) => [s.key, s.label]),
 ) as Record<StepKey, string>
@@ -109,6 +141,9 @@ const STEP_LABEL: Record<StepKey, string> = Object.fromEntries(
 export interface DeployBlocker {
   message: string
   step: StepKey
+  /** The fix is an Advanced setting: jumping to it must also turn Advanced settings on, or the
+   *  creator lands on a step where the offending input is hidden. */
+  advanced?: boolean
 }
 
 /** Which step owns a given core field's input, so a core-field blocker deep-links to the right step.
@@ -142,6 +177,11 @@ export interface DeployBlockerInput {
   /** `supplyCeilingError(...)` — ERC-404 only: `nftCount` above what the chosen preset's unit size
    *  admits under DN404's uint96 total supply. Null when it fits, or while the ceiling is unread. */
   supplyCeilingError?: string | null
+  /** ERC-404 only: no liquidity deployer chosen. The factory needs one; an empty slot submits the
+   *  zero address and the create reverts. Normally pre-selected, so this is the no-V4-chain case. */
+  missingLiquidity?: boolean
+  /** Core-field keys rendered only under Advanced settings — their blockers carry `advanced`. */
+  advancedFieldKeys?: readonly string[]
 }
 
 /**
@@ -167,11 +207,14 @@ export function buildDeployBlockers(input: DeployBlockerInput): DeployBlocker[] 
       step: 'contract',
     })
   if (!input.vaultSelected) out.push({ message: 'Select an alignment vault.', step: 'alignment' })
+  if (input.missingLiquidity)
+    out.push({ message: 'Choose a liquidity deployer.', step: 'liquidity' })
 
   // Expand each failing core field into its own line (naming the field via the validator message),
   // routed to the step that renders it.
   for (const [key, message] of Object.entries(input.coreErrors)) {
-    out.push({ message, step: coreFieldStep(key) })
+    const advanced = input.advancedFieldKeys?.includes(key) ?? false
+    out.push({ message, step: coreFieldStep(key), ...(advanced ? { advanced } : {}) })
   }
   // The preset's supply ceiling. Not a `FieldSchema` rule because the bound is not static — it comes
   // from the selected preset's on-chain `unitPerNFT` — but it blocks deploy exactly like one, and it
@@ -183,9 +226,10 @@ export function buildDeployBlockers(input: DeployBlockerInput): DeployBlocker[] 
     const message = artPointerError(pointer.uri)
     if (message) out.push({ message: `${pointer.label}: ${message}`, step: pointer.step })
   }
-  // Expand each metadata-stack error (tier rows, router wiring…) — all owned by the Modules step.
+  // Expand each metadata-stack error (tier rows, router wiring…) — all owned by the Modules step,
+  // and every metadata-stack slot is an Advanced setting.
   for (const message of Object.values(input.metaErrors)) {
-    out.push({ message, step: 'modules' })
+    out.push({ message, step: 'modules', advanced: true })
   }
   return out
 }
@@ -227,9 +271,33 @@ export function WizardPage() {
   const [metadata, setMetadata] = useState<CollectionMetadata>(EMPTY_META)
   const [attempted, setAttempted] = useState(false)
   const [stepKey, setStepKey] = useState<StepKey>('contract')
+  // Simple mode by default: settings marked `advanced` on the schema stay hidden until the creator
+  // asks for them. Turning it back off HIDES them without resetting them — anything already set
+  // keeps submitting, and `advancedInEffect` below names it so nothing deploys unseen. Kept across
+  // a change of project type: it is the creator's preference, not a property of the contract.
+  const [advanced, setAdvanced] = useState(false)
 
   const submit = useCreateSubmit()
   const vaults = useRegisteredVaults()
+
+  // Pre-select the Uniswap V4 liquidity deployer, the venue the alignment hook can tax. Taken from
+  // this chain's deployment file and used only while the ComponentRegistry approves it; a chain with
+  // no V4 deployer leaves the slot empty for the creator to choose. The slot is required and has no
+  // "None", so once filled the creator can only swap it for another approved venue.
+  const liquidityOptions = useApprovedModules('liquidity')
+  const v4Deployer = defaultLiquidityDeployer(
+    liquidityOptions.data,
+    forkAddresses.ModuleUniV4Deployer,
+  )
+  useEffect(() => {
+    if (typeKey !== 'erc404' || !v4Deployer) return
+    setModules((m) => (m.liquidityDeployer ? m : { ...m, liquidityDeployer: v4Deployer }))
+  }, [typeKey, v4Deployer, modules.liquidityDeployer])
+  // What the chosen liquidity deployer actually does about the perpetual swap tithe. Only ERC-404
+  // graduates into a pool, so it is the only standard that can have an answer; the other two are
+  // covered by `secondaryEarnSentence`, which says flatly that nothing is taken after the sale.
+  const swapTithe = useSwapTithe(modules.liquidityDeployer, typeKey === 'erc404')
+  const titheSentence = swapTitheSentence(swapTithe)
   // Live deploy-bond (N12). 0 while the lever is OFF → create sends no bond (today's behavior).
   const { data: deployBondAmount } = useReadDeployBondEscrowBondAmount({
     address: forkAddresses.DeployBondEscrow,
@@ -280,7 +348,7 @@ export function WizardPage() {
   const [postCreateDone, setPostCreateDone] = useState(false)
 
   // Redirect to the new collection once the InstanceCreated event is mined. Slug form — the
-  // just-deployed name is in hand (chain-scoped-slug-routes noesis-079 step 9).
+  // just-deployed name is in hand.
   //
   // Held back while the post-create step is on screen: `postCreate` offers the creator the first
   // edition against the instance that has just been deployed, and leaving for the collection page
@@ -297,6 +365,29 @@ export function WizardPage() {
     postCreateDone,
     setLocation,
   ])
+
+  // Hosted piece art: once the collection is deployed, tell the art host which instance uses the
+  // upload, so it is kept rather than expiring as an unlaunched draft. The host checks the claim on
+  // chain itself; this only asks it to look. Failure is quiet on purpose — the deploy has already
+  // succeeded, and the bind can be retried by anyone later.
+  const tokenBaseForBind = values['tokenBaseURI'] ?? ''
+  useEffect(() => {
+    const host = artHostBase()
+    if (!submit.isSuccess || !submit.instance || host === null) return
+    if (!isHostedArtUri(tokenBaseForBind, host)) return
+    void bindHostedArt(host, submit.instance).catch(() => undefined)
+  }, [submit.isSuccess, submit.instance, tokenBaseForBind])
+
+  // Ask the art service to cache the new collection's first grid at every width, so the page the
+  // redirect lands on is served from its cache rather than waiting on the gateways card by card.
+  // `keepalive` because the redirect follows at once; failure is quiet because nothing depends on
+  // it — an unwarmed grid is filled by its first visitor exactly as before.
+  useEffect(() => {
+    if (!submit.isSuccess || !submit.instance) return
+    const url = warmServiceUrl(tokenBaseForBind)
+    if (url === null) return
+    void fetch(url, { method: 'POST', keepalive: true }).catch(() => undefined)
+  }, [submit.isSuccess, submit.instance, tokenBaseForBind])
 
   // Reaching Review means the user is trying to finish, so surface field-level errors on every step
   // from here on. Otherwise the deploy button stays disabled while `deployBlockers` is non-empty, so a
@@ -376,6 +467,8 @@ export function WizardPage() {
     coreErrors: deployCoreErrors,
     metaErrors: deployMetaErrors,
     supplyCeilingError: supplyError,
+    missingLiquidity: typeKey === 'erc404' && !modules.liquidityDeployer,
+    advancedFieldKeys: (projectType?.coreFields ?? []).filter((f) => f.advanced).map((f) => f.key),
     artPointers: [
       { label: 'Cover image', uri: metadata.image, step: 'page' },
       { label: 'Banner image', uri: metadata.banner, step: 'page' },
@@ -431,15 +524,22 @@ export function WizardPage() {
   if (!projectType) return null
   const pt = projectType
 
-  // Piece art (noesis-211): `tokenBaseURI` composes as `<base><tokenId>`, so the FIRST piece is
+  // Piece art: `tokenBaseURI` composes as `<base><tokenId>`, so the FIRST piece is
   // `<base>1` — exact concat, no inserted slash (a normalized preview would lie about the calldata).
   // A resolver, when wired, overrides the base entirely (ADR-0006/0007 precedence), so a blank base
   // with a resolver selected is not an art gap — only blank-base-with-no-resolver is.
   const pieceArtField = pt.coreFields.find((f) => f.key === 'tokenBaseURI')
+  // Upload is offered beside the paste field only when this build names an art host.
+  const artHost = artHostBase()
   const rawTokenBaseURI = values['tokenBaseURI'] ?? ''
   const pieceArtBlank = rawTokenBaseURI.trim() === ''
   const pieceArtPreviewUri = composePieceArtPreview(rawTokenBaseURI)
   const noPieceArt = typeKey === 'erc404' && pieceArtBlank && !modules.resolver
+
+  const offersAdvanced = hasAdvancedSettings(pt)
+  // Advanced settings that differ from a plain simple-mode launch. Shown beside the toggle while it
+  // is off (they still deploy) and on the Review summary either way.
+  const advancedSet = advancedInEffect(pt, values, modules)
 
   function pickType(key: ProjectTypeSchema['key']) {
     setTypeKey(key)
@@ -471,6 +571,8 @@ export function WizardPage() {
       return
     // A supply above the preset's ceiling reverts DN404's `TotalSupplyOverflow()` inside create.
     if (supplyError) return
+    // ERC-404 graduates into the chosen deployer; the zero address would revert the create.
+    if (typeKey === 'erc404' && !modules.liquidityDeployer) return
 
     const salt = toHex(crypto.getRandomValues(new Uint8Array(32)))
     submit.submit(assembleCall(vault, salt))
@@ -480,7 +582,7 @@ export function WizardPage() {
   const missingName = attempted && !metadata.name.trim()
 
   // ── Step model ────────────────────────────────────────────────────────────────
-  const slotKeys = new Set(pt.moduleSlots.map((s) => s.key))
+  const slotKeys = new Set(visibleSlots(pt.moduleSlots, advanced).map((s) => s.key))
   const applicable: Record<StepKey, boolean> = {
     contract: true,
     modules:
@@ -619,7 +721,7 @@ export function WizardPage() {
                   piece art) is rendered bespoke below (composed-URI preview `ImageSourceInput` can't
                   do through the generic text field) — all three share `values` state. */}
               <SchemaForm
-                fields={pt.coreFields.filter(
+                fields={visibleFields(pt.coreFields, advanced).filter(
                   (f) => f.key !== 'styleUri' && f.key !== 'freeMint' && f.key !== 'tokenBaseURI',
                 )}
                 values={values}
@@ -646,6 +748,13 @@ export function WizardPage() {
                       slash on the base is not added for you.
                     </p>
                   )}
+                  {artHost !== null && (
+                    <ArtUploadPanel
+                      host={artHost}
+                      onUploaded={(v) => setValues((vals) => ({ ...vals, tokenBaseURI: v }))}
+                      {...(values['nftCount'] ? { supply: values['nftCount'] } : {})}
+                    />
+                  )}
                 </>
               )}
               {/* The preset's supply ceiling, stated where both inputs are — not saved for Review.
@@ -667,7 +776,7 @@ export function WizardPage() {
               )}
               {/* ERC404: the declared-max carve disclosure gets a live allowance/depth preview so
                   the number being committed to (immutably) is priced in, not abstract. */}
-              {typeKey === 'erc404' && (
+              {typeKey === 'erc404' && advanced && (
                 <CarveDisclosure declaredValue={values['declaredMaxAllowanceBps']} />
               )}
               {typeKey === 'erc404' && <BondNotice />}
@@ -676,17 +785,28 @@ export function WizardPage() {
         )
 
       case 'modules': {
-        const slots = ['stakingModule', 'resolver', 'overlay', 'tier']
-          .map(slotByKey)
-          .filter((s): s is ModuleSlot => !!s)
+        const slots = visibleSlots(
+          ['stakingModule', 'resolver', 'overlay', 'tier']
+            .map(slotByKey)
+            .filter((s): s is ModuleSlot => !!s),
+          advanced,
+        )
         return (
           <div className={styles.body}>
-            <p className={styles.lede}>
-              Compose optional modules — each states its effect. Everything here is part of the same
-              deploy, and the metadata resolver below is wired once, permanently — it cannot be
-              added or swapped after deploy. It's how a piece's art can differ by tier band instead
-              of every piece looking identical.
-            </p>
+            {advanced ? (
+              <p className={styles.lede}>
+                Compose optional modules — each states its effect. Everything here is part of the
+                same deploy, and the metadata resolver below is wired once, permanently — it cannot
+                be added or swapped after deploy. It's how a piece's art can differ by tier band
+                instead of every piece looking identical.
+              </p>
+            ) : (
+              <p className={styles.lede}>
+                Optional modules — each states its effect, and skipping them is a complete launch.
+                Token Tiers, the artist overlay and the metadata resolver are under{' '}
+                <b>Advanced settings</b>; left alone, the collection deploys without them.
+              </p>
+            )}
             {slots.map(renderSlot)}
           </div>
         )
@@ -729,22 +849,40 @@ export function WizardPage() {
             <p className={styles.lede}>
               Where the bonding curve graduates — the DEX the collection lists into on completion.
             </p>
+            <p className={styles.help}>
+              This choice also decides whether the community keeps earning after graduation. Only a{' '}
+              <b>Uniswap V4</b> pool can carry the alignment hook that taxes the ETH side of every
+              swap into the vault, for as long as that vault stays curated; <b>ZAMM</b> graduates
+              into an untaxed pool, where the 19% taken at graduation is the whole of the
+              community&rsquo;s take. The hook is a protocol-level switch, not a setting you make
+              here.
+            </p>
             {slot && renderSlot(slot)}
           </div>
         )
       }
 
       case 'alignment': {
+        const bind = BIND_SOURCE[typeKey]
+        const secondaryEarn = secondaryEarnSentence(typeKey)
         return (
           <div className={styles.body}>
             <div className={styles.decision}>
               <h2 className={styles.question}>How should this align?</h2>
               <p className={styles.lede}>
-                Every launch routes <b>19% of its fees</b> to the community, through an alignment
-                vault, on mint and every resale — at a ratio nobody can change. Pick the{' '}
-                <b>community</b> you&rsquo;re aligning to, then its <b>vault</b>. This is what makes
-                it not a grift.
+                {settlementMomentSentence(typeKey)} The ratio is a contract constant, so nobody can
+                change what a settlement pays out. Pick the <b>community</b> you&rsquo;re aligning
+                to, then its <b>vault</b>. This is what makes it not a grift.
               </p>
+              {secondaryEarn && <p className={styles.lede}>{secondaryEarn}</p>}
+              {/*
+                ERC-404 has no fixed answer here: the pool pays the community for as long as the vault
+                stays curated, or not at all, depending on the deployer chosen a step earlier. `useSwapTithe` asks it, and
+                renders nothing while the read is in flight or when it does not come back — a step
+                that flashes "untaxed" and then corrects itself has already misled the creator.
+              */}
+              {titheSentence && <p className={styles.lede}>{titheSentence}</p>}
+              <p className={styles.help}>{NO_ROYALTY_SENTENCE}</p>
               <AlignmentTargetPicker
                 vaults={vaults.data}
                 isPending={vaults.isPending}
@@ -756,7 +894,8 @@ export function WizardPage() {
                 <>
                   <div className={`noesis-bind ${styles.bind}`}>
                     <div className="cell">
-                      your fees<b>fees</b>
+                      {bind.label}
+                      <b>{bind.value}</b>
                     </div>
                     <div className="arrow">→</div>
                     <div className="cell vault">
@@ -841,17 +980,27 @@ export function WizardPage() {
                   <dt>Aligned to</dt>
                   <dd>{vault ? `${vaultLabel} · 19%` : '—'}</dd>
                 </div>
+                {offersAdvanced && (
+                  <div className={styles.summaryRow}>
+                    <dt>Advanced</dt>
+                    <dd data-testid="review-advanced">
+                      {advancedSet.length > 0 ? advancedSet.join(' · ') : 'defaults'}
+                    </dd>
+                  </div>
+                )}
               </dl>
               <div className={styles.permanence}>
                 <span aria-hidden>▪ </span>Deploying is <b>permanent</b>. The contract, the modules,
                 and the <b>alignment share</b> are fixed on-chain —{' '}
                 <b>they can&rsquo;t be undone.</b>
               </div>
+              <p className={styles.bindNote}>{NO_ROYALTY_NOTE}</p>
               {noPieceArt && (
                 <p className={styles.bindNote}>
                   Your pieces will have no art — every id renders as a bare placeholder. You can add
                   a base URI later from collection admin; a metadata resolver cannot be added after
-                  deploy, only wired now on the Modules step.
+                  deploy, only wired now on the Modules step
+                  {advanced ? '' : ' (under Advanced settings)'}.
                 </p>
               )}
               {!metadata.image.trim() && (
@@ -900,7 +1049,12 @@ export function WizardPage() {
         <Link href="/" className={styles.back}>
           ← noesis
         </Link>
-        <a href="/learn" target="_blank" rel="noopener noreferrer" className={styles.back}>
+        <a
+          href={appHref('/learn')}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={styles.back}
+        >
           Learn how it works ↗
         </a>
       </nav>
@@ -937,6 +1091,32 @@ export function WizardPage() {
               )
             })}
           </div>
+
+          {offersAdvanced && (
+            <div className={styles.advanced}>
+              <label className={styles.advancedLabel}>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className={styles.advancedCheck}
+                  checked={advanced}
+                  onChange={(e) => setAdvanced(e.target.checked)}
+                />
+                <span className={styles.advancedText}>Advanced settings</span>
+              </label>
+              <p className={styles.advancedHelp}>
+                {advanced
+                  ? 'Showing Token Tiers, the artist overlay, the metadata resolver and the creator-carve disclosure.'
+                  : 'Off: tiers, the artist overlay and the creator-carve disclosure use their defaults. A launch needs none of them.'}
+              </p>
+              {!advanced && advancedSet.length > 0 && (
+                <p className={styles.advancedHelp} role="status" data-testid="advanced-in-effect">
+                  Still in effect: {advancedSet.join(', ')}. These deploy as set — turn Advanced
+                  settings on to review or clear them.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className={`noesis-manifest ${styles.manifest}`}>
             <p className={styles.manifestHead}>Manifest</p>
@@ -1013,7 +1193,10 @@ export function WizardPage() {
                     <button
                       type="button"
                       className={styles.blockerJump}
-                      onClick={() => setStepKey(b.step)}
+                      onClick={() => {
+                        if (b.advanced) setAdvanced(true)
+                        setStepKey(b.step)
+                      }}
                     >
                       <span>{b.message}</span>
                       <span className={styles.blockerStep}>Fix in {STEP_LABEL[b.step]} →</span>

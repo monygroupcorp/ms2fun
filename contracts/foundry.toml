@@ -6,7 +6,7 @@ libs = ["lib"]
 # solc so the deployed bytecode is never ambiguous. Do NOT re-enable auto_detect_solc on
 # the default (deploy) profile — the real-v4 RealSettlement test imports v4-core's real
 # PoolManager (exact pragma 0.8.26), which would silently float the default compiler off
-# 0.8.28. That regression is what noesis-120 fixes: the RealSettlement test is skip-excluded
+# 0.8.28. That regression is what this pin prevents: the RealSettlement test is skip-excluded
 # here and runs under the companion config `foundry.v4.toml` (auto-detect) instead.
 solc = "0.8.28"
 optimizer = true
@@ -46,21 +46,24 @@ skip = [
     "test/audit/HookQueuedFeesMigratedVault.t.sol",
     "test/audit/HookSecondPoolNotBound.t.sol",
     "test/audit/UniVaultPoolKeyRotation.t.sol",
+    # Post-audit hunt proofs that drive the real PoolManager (contracts/audits/2026-11-post-audit-hunt.md):
+    "test/hunt/liquidity/PreInitRecoverableRealV4.t.sol",
+    "test/hunt/peripheral/H01_HookSwapReentry.t.sol",
     # DIFFERENT reason, and it is now the only file left under it. This group held the
     # 2026-09-17 pre-testnet audit's reproductions of defects that were still OPEN: they
     # assert the property the code SHOULD hold, so they FAIL on purpose, and a failing
     # test in the default set would make the contracts gate red for a defect the gate did
     # not cause. Every one of those fixes has since landed and its proof has left this
     # group. The one below is NOT waiting for a fix and must not be read as an open
-    # defect: H-1 is ruled as designed (rth, 2026-09-17), so this proof asserts a solvency
-    # property the protocol does not offer and stays red for as long as the ruling stands.
+    # defect: H-1 is accepted as designed (the owner, 2026-09-17), so this proof asserts a solvency
+    # property the protocol does not offer and stays red for as long as that decision stands.
     # It is kept, and kept out of the gate, as the record of what the mechanism costs —
     # see §2 and §4 of contracts/audits/2026-09-17-pre-testnet.md. The proofs that measure
-    # the RULED behaviour and do run in the gate are BondingCurveFreeMintInvariant.t.sol
+    # the ACCEPTED behaviour and do run in the gate are BondingCurveFreeMintInvariant.t.sol
     # and FreeMintReserveDrain.t.sol.
     #
     # So do NOT delete its line to let the gate keep it honest: nothing under src/ will
-    # ever turn it green while the ruling stands, and deleting it makes the gate
+    # ever turn it green while that decision stands, and deleting it makes the gate
     # permanently red.
     #
     # If a line is ever added here for an open defect again: WHEN ITS FIX LANDS, DELETE IT
@@ -89,27 +92,51 @@ remappings = [
 # `fuzz_runs`/`invariant_runs` keys — the flat form is silently ignored (forge emits an
 # unknown-key warning).
 #
-# TWO profiles, and each one is selected by something that actually runs:
+# THREE profiles, and each one says here what selects it. `ci` and `deep` are the run-count
+# tables immediately below; `fork` is at the bottom of this file.
 #
 #   `ci`   — selected by contracts-ci.yml's `Run tests` step (`FOUNDRY_PROFILE=ci forge test`).
 #            Elevated fuzz depth; invariant runs left at the default so the per-push job stays
 #            inside a per-push budget.
-#   `deep` — NOT selected by any workflow. Elevated invariant depth, run by hand:
-#              FOUNDRY_PROFILE=deep forge test
-#            Measured 2026-08-12 on the pinned forge 1.5.1-stable, 32 cores: the whole-tree run
-#            passed 61 min without finishing (six invariant suites completed, together ~7.9 CPU-
-#            hours; the heaviest, BondingCurveInvariant, was still running). Selecting these
-#            counts per push, or on a 4-core hosted runner, is not viable — hence a hand-run
-#            profile rather than a workflow step. The default-profile whole-tree run is ~2 min
-#            on the same host for comparison.
+#   `fork` — NOT selected by any workflow, and cannot be: every suite it confines needs a live
+#            RPC endpoint, which no job here holds. Run by hand, against mainnet:
+#              FOUNDRY_PROFILE=fork forge test --fork-url "$MAINNET_RPC_URL"
+#            What the profile adds over the default is the `match_path` confinement to
+#            `test/fork/**` and `verbosity = 2`; the suites themselves are NOT excluded from the
+#            default profile, and each gates on its own RPC variable and skips when it is unset,
+#            which is why they show as skips in the per-push run rather than as failures. So a
+#            fork suite that stops COMPILING is caught per push; a fork suite that stops PASSING
+#            is caught only by the hand run above. Note that `scripts/test-fork.sh` runs the same
+#            files against a local anvil WITHOUT selecting this profile — it gets
+#            `[profile.default]` — so the two are not interchangeable.
+#   `deep` — selected by contracts-deep-invariant.yml, weekly and on demand, one hosted runner
+#            per invariant suite. Locally it is `scripts/deep-invariant.sh`, the same script
+#            that workflow calls, so the suite list and the command have exactly one copy.
+#            Elevated invariant depth: about 39x the run count the per-push gate uses.
+#
+#            It is off the per-push gate because of what that costs. Measured 2026-08-12 on the
+#            pinned forge 1.5.1-stable, 32 cores: a whole-tree run was killed at 61 min WITHOUT
+#            finishing (six invariant suites completed, together ~7.9 CPU-hours; the heaviest,
+#            BondingCurveInvariant, was still running). The default-profile whole-tree run is
+#            ~2 min on the same host for comparison. Hence weekly, and hence one invocation per
+#            suite rather than whole-tree: a suite that finished is a number that can be quoted,
+#            and that 61-minute attempt produced none for any suite — not even for the six that
+#            had in fact finished, because nothing reported until the last one did.
 #
 # A profile with no selector is not a gate. If a new profile is added here, wire it or say
-# where it is run by hand.
+# where it is run by hand — and add it to the inventory above, which is the part that was
+# skipped last time: `fork` sat in this file unlisted and unmentioned, and so nobody noticed
+# that its gas limit had stopped two of its suites from reaching a single assertion. Two lines
+# in the list above are the cheapest thing that would have caught it.
 #
-# `deep` having no selector is a deliberate, tracked deferral, not an oversight: it is entry 2
-# of `docs/PRE-MAINNET-CHECKLIST.md`, which must be read before any mainnet deploy. It
-# discharges only when the profile runs on a schedule AND a complete pass/fail has been
-# observed. Until then, quote no pass/fail number for this profile.
+# QUOTE NO PASS/FAIL NUMBER FOR A RUN THAT DID NOT COMPLETE. A suite cancelled at a timeout is
+# not a pass, and a whole-tree run still going is not a result. The current number, measured
+# 2026-09-23 on c69c2894 — 50 invariant properties across 9 suites, 50 passed 0 failed, 250M
+# calls, 10.86 CPU-hours — is recorded in entry 2 of `docs/PRE-MAINNET-CHECKLIST.md`, which must
+# be read before any mainnet deploy, together with the two runs it supersedes and why each is
+# superseded. Quote that, not a recollection: the 54-property figure predates the Cypher
+# wind-down and describes a tree that is no longer shipped, and the 49-property figure carries a
+# harvest-conservation failure that PR #481 has since fixed.
 [profile.ci.fuzz]
 runs = 1000
 
@@ -135,7 +162,34 @@ evm_version = "cancun"
 # eth_rpc_url should be passed via --fork-url flag or loaded from .env
 # fork_block_number = 21000000 # Old block, V4 liquidity limited
 # Use latest block for V4 testing (December 2025)
-gas_limit = 30000000
+#
+# NO `gas_limit` here, deliberately — this profile inherits `[profile.default]`'s.
+#
+# It used to carry `gas_limit = 30000000`, a mainnet BLOCK gas limit. A forge test is not a
+# block: the test contract's own deployment and the whole test body are charged against this
+# one number. The deploy-rehearsal fork suites construct the deploy script in-process
+# (`new DeployCore()`, `new DeployMainnetHarness()`), which embeds each script's entire
+# creation code in the test contract's own runtime code — HUNDREDS OF KILOBYTES of it, since
+# EIP-170's 24 KB cap does not apply to a forge test contract and so nothing refuses it. Code
+# deposit is 200 gas/byte, so DEPLOYING THAT TEST CONTRACT costs several times a whole block's
+# worth of gas before a single line of it runs, and the rehearsal then spends more still
+# deploying the protocol for real. Under a 30M limit the suite died as `EvmError: OutOfGas` on
+# `constructor()` at `gas: 0` — no file, no line, no assertion, and no test body ever reached.
+#
+# Deliberately no figure quoted for that: it is a number that rots, and it only ever rots
+# upward. Measure it when you need it — `forge build`, then the `deployedBytecode` length in
+# `out/AaveEndowmentMainnetFork.t.sol/AaveEndowmentMainnetForkTest.json`, times 200 gas. For
+# scale at the time of writing it read 773,940 bytes, ~154.8M gas — five times a mainnet block.
+#
+# The script is what grows: `DeployCore` has taken on the endowment family, the best-route
+# quoter, the curation surface and the preset ladder since this profile was written, and every
+# further family it deploys adds to the creation code a test embeds by naming it. 30M was never
+# sized against that; it was copied from what a chain will accept in one block.
+#
+# So do NOT reintroduce a block-sized limit here. If a fork test must assert that some
+# operation fits in a real block, measure it with `gasleft()` and assert the measurement —
+# `test/fork/VaultUniswapIntegration.t.sol:775` already does exactly that, and such an
+# assertion is unaffected by this number.
 verbosity = 2
 
 # Only run fork tests with this profile

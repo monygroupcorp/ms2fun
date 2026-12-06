@@ -18,6 +18,16 @@ export const PROTOCOL_BPS = 100n
 export const VAULT_BPS = 1_900n
 export const BPS_DENOM = 10_000n
 
+/**
+ * Mirrors `MIN_CONTRIBUTION` on `UniAlignmentVault` and `ZAMMAlignmentVault`
+ * (contracts/src/vaults/uni/UniAlignmentVault.sol, contracts/src/vaults/zamm/ZAMMAlignmentVault.sol):
+ * a `receiveContribution` call under this reverts `ContributionBelowMinimum`. A withdrawal or
+ * settlement whose computed vault cut lands under it isn't lost — the instance catches that revert
+ * and stashes the cut in `pendingVaultCut` for later retry — but the retry itself reverts the same
+ * way until enough stashed cuts add up to clear this floor.
+ */
+export const VAULT_MIN_CONTRIBUTION_WEI = 1_000_000_000_000_000n // 0.001 ether
+
 export interface RevenueSplit {
   protocol: bigint
   vault: bigint
@@ -28,4 +38,10 @@ export function splitAmount(amount: bigint): RevenueSplit {
   const protocol = (amount * PROTOCOL_BPS) / BPS_DENOM
   const vault = (amount * VAULT_BPS) / BPS_DENOM
   return { protocol, vault, remainder: amount - protocol - vault }
+}
+
+/** True when `amount`'s 19% vault cut would be held for retry rather than delivered outright. */
+export function strandsVaultCut(amount: bigint): boolean {
+  const { vault } = splitAmount(amount)
+  return vault > 0n && vault < VAULT_MIN_CONTRIBUTION_WEI
 }

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build && tsx scripts/check-precache.ts && tsx scripts/check-share-card.ts",
-    "build:ipfs": "tsc -b && VITE_DIST_TARGET=ipfs vite build && tsx scripts/ipfs-dist/smoke.ts && tsx scripts/ipfs-dist/pack.ts",
+    "build:ipfs": "tsx scripts/ipfs-dist/assert-chain-set.ts && tsc -b && VITE_DIST_TARGET=ipfs vite build && tsx scripts/ipfs-dist/smoke.ts && tsx scripts/ipfs-dist/pack.ts",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "eslint . && stylelint \"src/**/*.css\"",
@@ -29,14 +29,28 @@
     "chain:deploy:sepolia": "tsx scripts/dev-chain/deploy-sepolia.ts",
     "chain:check:sepolia": "tsx scripts/dev-chain/check-sepolia.ts",
     "chain:stop:sepolia": "bash scripts/dev-chain/stop-sepolia.sh",
+    "chain:rehearse:mainnet": "tsx scripts/dev-chain/fork-rehearsal-mainnet.ts",
     "tithe:report": "tsx scripts/tithe-report.ts",
-    "publish:preflight": "tsx scripts/assert-publishable.ts"
+    "walk:ledger": "tsx scripts/walk-ledger.ts",
+    "ipfs:latency": "tsx scripts/ipfs-gateway-latency.ts",
+    "publish:preflight": "tsx scripts/assert-publishable.ts",
+    "rpc:check": "tsx scripts/check-rpcs.ts",
+    "release:sepolia": "tsx scripts/ipfs-dist/release.ts sepolia",
+    "release:mainnet": "tsx scripts/ipfs-dist/release.ts mainnet",
+    "release:verify": "tsx scripts/ipfs-dist/verify-release.ts",
+    "release:point": "tsx scripts/ipfs-dist/release-point.ts",
+    "art:examples": "tsx scripts/art-examples/write.ts"
   },
   "dependencies": {
+    "@ipld/car": "5.4.7",
+    "@ipld/dag-pb": "4.1.7",
     "@tanstack/query-sync-storage-persister": "^5.101.2",
     "@tanstack/react-query": "^5.101.0",
     "@tanstack/react-query-persist-client": "^5.101.2",
     "@tanstack/react-virtual": "^3.14.10",
+    "fflate": "^0.8.3",
+    "ipfs-unixfs-importer": "17.0.1",
+    "multiformats": "14.0.5",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "viem": "^2.53.1",
@@ -44,7 +58,6 @@
     "wouter": "^3.10.0"
   },
   "devDependencies": {
-    "@ipld/car": "5.4.7",
     "@playwright/test": "^1.61.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -57,12 +70,9 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
-    "ipfs-unixfs-importer": "17.0.1",
     "jsdom": "^29.1.1",
-    "multiformats": "14.0.5",
     "prettier": "^3.8.4",
     "stylelint": "^17.14.0",
-    "stylelint-config-standard": "^40.0.0",
     "stylelint-declaration-strict-value": "^1.11.1",
     "tsx": "^4.20.0",
     "typescript": "^6.0.3",
@@ -73,7 +83,9 @@
   },
   "pnpm": {
     "overrides": {
-      "esbuild": "^0.28.0"
+      "esbuild": "^0.28.0",
+      "ws": "^8.23.0",
+      "zod": "^4.6.6"
     },
     "onlyBuiltDependencies": [
       "esbuild"

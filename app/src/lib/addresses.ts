@@ -1,4 +1,5 @@
 import localDeployment from '../config/local-deployment.json'
+import mainnetDeployment from '../config/mainnet-deployment.json'
 import sepoliaDeployment from '../config/sepolia-deployment.json'
 import sepoliaForkDeployment from '../config/local-deployment.sepolia.json'
 
@@ -29,8 +30,8 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as const
 /**
  * A deploy bridge's output for ONE chain (`app/scripts/dev-chain/`). Every deployment file has the
  * same shape whatever chain wrote it: the chain it describes, the block its contracts landed at, and
- * a name -> address map. Names the deployment does not carry (a network with no Cypher/Algebra
- * deployment, say) resolve to the zero address rather than to another chain's value.
+ * a name -> address map. Names the deployment does not carry resolve to the zero address rather
+ * than to another chain's value.
  */
 export interface Deployment {
   chainId: number
@@ -52,35 +53,39 @@ export interface Addresses {
   ERC1155Factory: `0x${string}`
   ERC721AuctionFactory: `0x${string}`
   /**
-   * Aave endowment vault factory (noesis-077) — permissionless Yield-vault creation. A vault
+   * Aave endowment vault factory — permissionless Yield-vault creation. A vault
    * factory, NOT a wizardable token factory; see VAULT_FACTORY_ADDRESSES below.
    */
   AaveEndowmentVaultFactory: `0x${string}`
   ComponentRegistry: `0x${string}`
   ProfileRegistry: `0x${string}`
+  /**
+   * Curations (noesis curation-as-a-collector-act) — the one discovery surface a visitor reaches
+   * without deploying or paying. Ownerless and feeless, like ProfileRegistry beside it.
+   */
+  CurationRegistry: `0x${string}`
   AlignmentTargetRequestRegistry: `0x${string}`
   /** Metadata-resolution stack singletons (ADR-0006/0007). */
   MetadataResolverRouter: `0x${string}`
   MetadataOverlayModule: `0x${string}`
   TokenTierBandResolver: `0x${string}`
   /**
-   * Graduated-swap (B19): zRouter drives embedded post-graduation swaps, and the three LP deployer
+   * Graduated-swap (B19): zRouter drives embedded post-graduation swaps, and the LP deployer
    * module singletons let the UI detect which venue an instance graduated to (match against
    * instance.liquidityDeployer()) and read that venue's pool params.
    */
   zRouter: `0x${string}`
   ModuleUniV4Deployer: `0x${string}`
   ModuleZAMMDeployer: `0x${string}`
-  ModuleCypherDeployer: `0x${string}`
   /**
-   * The Cypher (Algebra Integral) periphery swap router — the venue's own router, which the embedded
-   * post-graduation swap signs against (noesis-349). It is an EXTERNAL singleton, not one of ours, so
-   * it rides the per-chain deploy config rather than a hardcoded constant: on a mainnet fork it is
-   * the live mainnet router, and on any other network it is whatever that network's Algebra
-   * deployment published. A network with no Algebra deployment carries the zero address here, and the
-   * panel says so instead of trading.
+   * The hooked-pool swap periphery. Once the alignment-hook switch is thrown, a graduation pool's
+   * key carries the minted hook and a dynamic fee, and `zRouter` above cannot name it: its V4 entry
+   * point takes a fee tier and a tick spacing and builds the key with no hook at all. This router
+   * is deployed from this repo's own source on every network for exactly that reason, so the trade
+   * a testnet rehearses is the trade mainnet runs. Zero on a network with no Uniswap V4 deployment,
+   * and the panel reads that the way it reads any missing router: it says so instead of trading.
    */
-  CypherSwapRouter: `0x${string}`
+  AlignmentHookSwapRouter: `0x${string}`
 }
 
 /** Every key of {@link Addresses}, in the order the deploy bridges write them. */
@@ -98,6 +103,7 @@ export const ADDRESS_KEYS = [
   'AaveEndowmentVaultFactory',
   'ComponentRegistry',
   'ProfileRegistry',
+  'CurationRegistry',
   'AlignmentTargetRequestRegistry',
   'MetadataResolverRouter',
   'MetadataOverlayModule',
@@ -105,8 +111,7 @@ export const ADDRESS_KEYS = [
   'zRouter',
   'ModuleUniV4Deployer',
   'ModuleZAMMDeployer',
-  'ModuleCypherDeployer',
-  'CypherSwapRouter',
+  'AlignmentHookSwapRouter',
 ] as const satisfies readonly (keyof Addresses)[]
 
 /**
@@ -151,7 +156,9 @@ export function buildAddressesByChain(
  * overwrites it. `sepolia-deployment.json` is written from the `DeploySepolia` output by
  * `scripts/dev-chain/sepolia-config.ts`; its committed copy is likewise a zero placeholder, so a Sepolia build
  * made before that deploy is broadcast resolves zero addresses rather than a guess, and dropping the
- * real file in is config rather than code. Adding a further chain is a file plus a line here.
+ * real file in is config rather than code. `mainnet-deployment.json` is the same arrangement for chain
+ * 1: an all-zero placeholder until `DeployMainnet` is broadcast and the same bridge, run with
+ * `--chain mainnet`, writes the real one. Adding a further chain is a file plus a line here.
  *
  * The Sepolia entry is a SUBSTITUTION, never an addition: `local-deployment.sepolia.json` is the
  * dev channel's own artifact and carries the same chain id (11155111), so both files at once would
@@ -161,10 +168,11 @@ export function buildAddressesByChain(
 const DEPLOYMENTS: readonly Deployment[] = [
   localDeployment,
   sepoliaForkEnabled ? sepoliaForkDeployment : sepoliaDeployment,
+  mainnetDeployment,
 ]
 
 /**
- * Chain-scoped address map (chain-scoped-slug-routes, noesis-079). Every chain this build carries a
+ * Chain-scoped address map. Every chain this build carries a
  * deployment file for appears here, populated or not; `isChainDeployed` is the separate question of
  * whether that chain's addresses are known yet.
  */
@@ -208,6 +216,7 @@ export type SupportedChainId = 1 | typeof anvilChainId | typeof sepoliaChainId
  *
  *   pnpm dev                          -> 1337, the local anvil fork (unchanged default)
  *   VITE_CHAIN_ID=11155111 pnpm build -> Sepolia
+ *   VITE_CHAIN_ID=1 pnpm build        -> mainnet
  *
  * An id with no deployment file throws at app load, naming the chains that do have one, rather than
  * falling back silently to another chain's addresses. (The throw is at load, not at build: the
@@ -245,7 +254,7 @@ export const forkChainId = activeChainId
 export const forkAddresses = activeAddresses
 
 /**
- * Vault-family factories (noesis-077). These self-register as `IFactory` in the MasterRegistry so any
+ * Vault-family factories. These self-register as `IFactory` in the MasterRegistry so any
  * wallet can permissionlessly create an alignment vault — but they are NOT wizardable token factories.
  * Any registry-driven factory enumeration filters these out (so the roster promotion stays cosmetic and
  * a vault factory never appears as a wizard project type). Lowercased for case-insensitive membership,

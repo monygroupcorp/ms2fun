@@ -3,11 +3,11 @@
 **Last Updated:** 2026-07-07
 
 > **⚠️ Direction note.** As of 2026-07-01 the direction is **two vault families, creator's
-> choice**: a first-class **Liquidity family** (`UniswapV4LP` / `ZAMMLP` / `CypherLP`, 1/19/80
+> choice**: a first-class **Liquidity family** (`UniswapV4LP` / `ZAMMLP`, 1/19/80
 > graduation split) alongside a **Yield family** (`AlignmentEndowmentVault`, Aave endowment,
 > principal-deposit + tithe-out). Neither replaces the other. See
 > [ADR-0008](../docs/decisions/0008-two-vault-families.md) +
-> [ADR-0003](../docs/decisions/0003-aave-alignment-vault.md) + `docs/phases/vault-flavors.md`.
+> [ADR-0003](../docs/decisions/0003-aave-alignment-vault.md) + [vault families](../docs/design/vault-families.md).
 
 ---
 
@@ -111,7 +111,7 @@ The protocol organises into five layers by trust level, risk surface, and who co
 │  MasterRegistryV1    ·  ComponentRegistry   ·  VaultRegistry        │
 │  GlobalMessageRegistry · FrontendRegistry  ·  QueryAggregator       │
 │                                                                     │
-│  UniAlignmentVault   ·  ZAMMAlignmentVault  ·  CypherAlignmentVault │
+│  UniAlignmentVault   ·  ZAMMAlignmentVault                          │
 │                                                                     │
 │  Who: Timelock-approved; vaults submitted by devs, Timelock-registered│
 │  Controls: all registration enforcement, activity feed, TVL custody │
@@ -231,7 +231,6 @@ Vaults are the economic engine of the protocol. They collect fees from all proje
 |-------|----------|-----|--------|
 | **UniAlignmentVault** | `src/vaults/uni/` | Uniswap V4 | Primary |
 | **ZAMMAlignmentVault** | `src/vaults/zamm/` | ZAMM | Alternative |
-| **CypherAlignmentVault** | `src/vaults/cypher/` | Algebra V2 | Cypher chain |
 
 ### UniAlignmentVault (`src/vaults/uni/`)
 
@@ -263,10 +262,6 @@ benefactors get the rest (99%)
 
 ZAMM-based LP vault. Simplified dragnet conversion — same benefactor share accounting model as UniAlignmentVault, but targets ZAMM pools instead of Uniswap V4. Deployed via `ZAMMAlignmentVaultFactory`.
 
-### CypherAlignmentVault (`src/vaults/cypher/`)
-
-Algebra V2 LP vault for the Cypher chain. Same benefactor share model; targets Algebra V2 pools. Deployed via `CypherAlignmentVaultFactory`, which is used by `ERC404CypherFactory`.
-
 ### Benefactor Delegation
 
 Benefactors (project instances) can delegate fee claims to another address:
@@ -297,7 +292,7 @@ Every factory follows the same pattern:
 
 **Agents call instances directly.** Factory relay functions do not exist. When a caller is not the declared owner, the factory checks `masterRegistry.isAgent(msg.sender)`. If the check passes, agent delegation is enabled on the deployed instance via `setAgentDelegationFromFactory()`.
 
-**Promotion is external.** FeaturedQueueManager and PromotionBadges are not wired to factories in any way.
+**Promotion is external.** FeaturedQueueManager is not wired to factories in any way.
 
 **Factory registers the instance.** After deploying via CreateX CREATE3, the factory calls `masterRegistry.registerInstance()`. That is the factory's final act.
 
@@ -517,6 +512,14 @@ User Activity
       ├── protocolYieldCutBps (1%) ───────► Protocol Treasury
       └── benefactor share (99%) ─────────► Project Instances (proportional)
 ```
+
+### Post-Graduation Swap Tax (`UniAlignmentV4Hook`)
+
+A graduated ERC404 pool is a Uniswap V4 pool wired to `UniAlignmentV4Hook`, and every swap through it pays an ETH-side tithe straight to the alignment vault. The rate is `hookFeeBips`, fixed immutably on each hook when that hook is deployed and chosen per deployment rather than by this document: the module ships with `hookFeeBips == 0` **and** `alignmentHookFactory == address(0)`, so graduation takes the untaxed static-fee path until an operator seeds a rate and then turns the factory on as a separate governed op (`setAlignmentHookFactory`). There is therefore no default rate to quote — an integrator sizes the tithe by reading `hookFeeBips()` off the pool's own hook, and the 1% that runs through this codebase's fixtures is the fixture's figure, not a value the code sets. Which callback charges it depends on which side of V4's specified/unspecified divide the ETH leg falls on: `beforeSwap` charges the two shapes where ETH is the **specified** currency — an exact-input ETH buy and an exact-output ETH sell — and `afterSwap` charges the two where ETH is **unspecified**. An exact-output swap still receives exactly the ETH it named; the tithe widens what that swap costs on the other side rather than shrinking what it delivers.
+
+**Integrating: name the extreme sqrt-price sentinels.** The two shapes charged in `beforeSwap` are priced on the ETH the caller *named*, because V4 fixes a hook's credit on the specified currency before the swap runs. `Pool.swap` then stops at `sqrtPriceLimitX96` and returns only what it moved, so a leg filled in part would leave the caller paying a fee priced on ETH that never moved — and no callback can hand that ETH back, since `afterSwap` may only adjust the unspecified currency. The hook refuses the trade rather than overcharging it: `afterSwap` re-reads the realised delta and reverts **`NamedEthLegNotFilled`** unless the pool moved the whole ETH leg the fee was priced against.
+
+A swap against an alignment-hooked pool must therefore pass the extreme sentinel for its direction — `TickMath.MIN_SQRT_PRICE + 1` when `zeroForOne`, `TickMath.MAX_SQRT_PRICE - 1` otherwise — so that nothing but exhausted liquidity can stop it short. A caller that instead sets a binding `sqrtPriceLimitX96` to cap price impact, or that splits one order across several pools, is **reverted rather than partially filled** on those two shapes. This is a deliberate difference from an unhooked V4 pool, where the same swap comes back part-filled. The protocol's own swap path, `AlignmentHookSwapRouter`, passes the sentinels, so the rule bears on anything that builds its own `SwapParams`. The two ETH-unspecified shapes are charged on the realised delta and are unaffected — they part-fill as usual — as is any swap the hook takes no fee on, whether because the tithe rounds to zero or because it has been halted.
 
 ### Who Gets Paid
 
@@ -771,12 +774,9 @@ src/
 │   ├── uni/
 │   │   ├── UniAlignmentVault.sol           # Uniswap V4 full-range LP vault
 │   │   └── UniAlignmentVaultFactory.sol    # Factory for Uni V4 vaults
-│   ├── zamm/
-│   │   ├── ZAMMAlignmentVault.sol          # ZAMM LP vault
-│   │   └── ZAMMAlignmentVaultFactory.sol   # Factory for ZAMM vaults
-│   └── cypher/
-│       ├── CypherAlignmentVault.sol        # Algebra V2 LP vault (Cypher chain)
-│       └── CypherAlignmentVaultFactory.sol # Factory for Cypher vaults
+│   └── zamm/
+│       ├── ZAMMAlignmentVault.sol          # ZAMM LP vault
+│       └── ZAMMAlignmentVaultFactory.sol   # Factory for ZAMM vaults
 │
 ├── registry/
 │   ├── FrontendRegistry.sol                # ENS controller for frontend versioning (UUPS)
@@ -789,9 +789,6 @@ src/
 │
 ├── treasury/
 │   └── ProtocolTreasuryV1.sol              # Protocol funds
-│
-├── promotion/
-│   └── PromotionBadges.sol                 # Achievement system
 │
 ├── query/
 │   └── QueryAggregator.sol                 # Data aggregation
@@ -843,7 +840,7 @@ All integer division in this codebase rounds **down** (Solidity default floor di
 
 ### MasterChef / RewardPerToken Accumulators
 
-Used in: ZAMMAlignmentVault, CypherAlignmentVault, ERC404StakingModule
+Used in: ZAMMAlignmentVault, ERC404StakingModule
 
 | Expression | Favors | Rationale |
 |---|---|---|
@@ -868,7 +865,7 @@ Used in: ZAMMAlignmentVault, CypherAlignmentVault, ERC404StakingModule
 | `hookFee = ethMoved * hookFeeBips / 10000` | Swapper | Swapper pays slightly less |
 | `reserveAmount = available * reserveBps / 10000` | Routable pool | Slightly more stays in the pool |
 
-### Time-Based Pricing (FeaturedQueueManager, PromotionBadges)
+### Time-Based Pricing (FeaturedQueueManager)
 
 | Expression | Favors | Rationale |
 |---|---|---|

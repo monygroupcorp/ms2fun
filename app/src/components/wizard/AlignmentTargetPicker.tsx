@@ -1,3 +1,4 @@
+import { ART_BOX } from '../../lib/metadata'
 import { Link } from 'wouter'
 import { useEffect, useMemo, useState } from 'react'
 import { useAlignmentTargets } from '../../lib/vaults/useAlignmentTargets'
@@ -21,7 +22,6 @@ import styles from './AlignmentTargetPicker.module.css'
 const ALL_VENUES: { family: VaultFamily; venue: string }[] = [
   { family: 'yield', venue: 'AaveEndowment' },
   { family: 'lp', venue: 'UniswapV4' },
-  { family: 'lp', venue: 'Cypher' },
   { family: 'lp', venue: 'ZAMM' },
 ]
 
@@ -70,6 +70,7 @@ function TargetCard({
     <>
       <div className={styles.targetLogo}>
         <IpfsImage
+          width={ART_BOX.thumb}
           uri={meta?.image ?? ''}
           alt={`${target.title} logo`}
           className={styles.targetImg}
@@ -160,8 +161,7 @@ export function AlignmentTargetPicker({
     return m
   }, [offeredVaults])
 
-  // Level 1 rows: targets sharing a token collapse into one row (rider on noesis-403's second
-  // ruling — the registry may carry the same token under more than one target, one per acquisition
+  // Level 1 rows: targets sharing a token collapse into one row (the registry may carry the same token under more than one target, one per acquisition
   // route, but the picker must show it once with the route as an add-on, never the same token twice).
   const targetGroups = useMemo(() => groupTargetsByToken(targets), [targets])
 
@@ -258,7 +258,7 @@ export function AlignmentTargetPicker({
 
       {/* Level 2 — the vault (venue) for the chosen community. */}
       {activeTarget && (
-        <div className={styles.venueSection}>
+        <div className={styles.venueSection} data-testid="alignment-venue-section">
           <h3 className={styles.sectionTitle}>Vault for {activeTarget.title}</h3>
           {groups.length === 0 && (
             <p className={styles.help}>
@@ -296,7 +296,7 @@ export function AlignmentTargetPicker({
           ))}
 
           {/* Venues this community doesn't have — the "request it" affordance. Yield (Aave endowment)
-              takes an on-chain request the protocol reviews and deploys (noesis-367); the LP venues stay
+              takes an on-chain request the protocol reviews and deploys; the LP venues stay
               static "coming soon" until their priceValidator/pool-config lockdown lands (spec §4.2). */}
           {missingVenues.length > 0 && (
             <div className={styles.familyBlock}>

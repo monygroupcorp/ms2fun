@@ -10,6 +10,9 @@ import { MockToggleVault } from "../../mocks/MockToggleVault.sol";
 import { MockVault } from "../../mocks/MockVault.sol";
 import { MockMasterRegistry } from "../../mocks/MockMasterRegistry.sol";
 import { MockInstance } from "../../mocks/MockInstance.sol";
+import { PoolKey } from "v4-core/types/PoolKey.sol";
+import { Currency } from "v4-core/types/Currency.sol";
+import { IHooks } from "v4-core/interfaces/IHooks.sol";
 
 /// @dev Exposes the internal graduation-fee dispatch (`_postUnlock`) so the vaultCut send isolation can be
 ///      unit-tested without a full V4 PoolManager (the surrounding V4 liquidity add is fork-tested; this
@@ -18,11 +21,23 @@ contract PostUnlockHarness is LiquidityDeployerModule {
     constructor(address reg) LiquidityDeployerModule(address(0), address(0x3), 3000, 60, reg) { }
 
     function postUnlock(ILiquidityDeployerModule.DeployParams calldata p, AmountsResult memory r) external {
-        _postUnlock(p, r);
+        // protocolOwnedLiquidity is unset (OFF by default), so the pool key this dispatch never
+        // reads under that path is irrelevant here — an empty key stands in for it.
+        _postUnlock(
+            p,
+            r,
+            PoolKey({
+                currency0: Currency.wrap(address(0)),
+                currency1: Currency.wrap(address(0)),
+                fee: 0,
+                tickSpacing: 60,
+                hooks: IHooks(address(0))
+            })
+        );
     }
 }
 
-/// @notice noesis-097: a reverting alignment vault must not brick the ERC404 (Uniswap V4) graduation
+/// @notice A reverting alignment vault must not brick the ERC404 (Uniswap V4) graduation
 ///         fee dispatch. The vaultCut send is isolated in try/catch; on failure the ETH is retained in the
 ///         module and stashed as pendingVaultCut, recoverable later via flushPendingVaultCut.
 contract LiquidityDeployerGraduationVaultCutDoSTest is Test {
@@ -122,7 +137,7 @@ contract LiquidityDeployerGraduationVaultCutDoSTest is Test {
         assertEq(stashedAmount, 0, "no stash on the happy path");
     }
 
-    // ── noesis-126/noesis-435: de-curation returns the cut to the creator, primary send + flush retry ──
+    // ── De-curation returns the cut to the creator, primary send + flush retry ──
 
     /// @notice If the alignment target is de-curated, the graduation community cut is returned to the
     ///         CREATOR instead of being fed to (or stashed for) the de-curated vault, and the protocol
@@ -198,7 +213,7 @@ contract LiquidityDeployerGraduationVaultCutDoSTest is Test {
         assertEq(stashedAfter, 0, "stash cleared");
     }
 
-    /// @notice noesis-435 acceptance 3: the returned cut keeps the brick-proof send. A creator contract
+    /// @notice The returned cut keeps the brick-proof send. A creator contract
     ///         that rejects plain ETH still receives the flushed cut and the flush does not revert.
     function test_flushPendingVaultCut_DecuratedTarget_EthRejectingCreator() public {
         MockToggleVault vault = new MockToggleVault(); // broken -> forces the stash
@@ -227,7 +242,7 @@ contract LiquidityDeployerGraduationVaultCutDoSTest is Test {
         assertEq(stashedAfter, 0, "stash cleared");
     }
 
-    /// @notice noesis-314: the two returns are distinguishable in the log. Drives BOTH branches — a cut
+    /// @notice The two returns are distinguishable in the log. Drives BOTH branches — a cut
     ///         returned as it is earned, and a stashed cut returned on flush — and asserts each path emits
     ///         its own signal and only its own. Same money, same destination, but one is new revenue and
     ///         the other is a re-route of revenue already reported; a tithe report reading a single event
@@ -284,7 +299,7 @@ contract LiquidityDeployerGraduationVaultCutDoSTest is Test {
 }
 
 /// @notice A creator that rejects plain ETH. Proves the returned community cut keeps the brick-proof
-///         property the redirect leg had before noesis-435 folded it into the creator payout.
+///         property the redirect leg had before it was folded into the creator payout.
 contract EthRejectingCreator {
     receive() external payable {
         revert("no ETH");

@@ -73,7 +73,7 @@ export function useExec404NftIds(owner: `0x${string}` | undefined): UseExec404Nf
       // Owned-set reconstruction: replay the FULL Transfer history touching this wallet — an old mint
       // and a recent transfer both change the final set, so we can't early-stop. But we floor at the
       // mirror's deploy block (ADR-0010 — not `0n`/genesis) and window the scan (cap-safe).
-      const latest = await client.getBlockNumber()
+      const latest = await client.getBlockNumber({ cacheTime: 0 })
       const scan = (args: { to: `0x${string}` } | { from: `0x${string}` }) =>
         scanBackward(
           (fromBlock, toBlock) =>

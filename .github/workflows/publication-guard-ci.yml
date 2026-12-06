@@ -25,7 +25,10 @@ jobs:
   tree:
     runs-on: ubuntu-latest
     steps:
+      # Full history: the held-names check reads every commit message reachable from HEAD.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -38,3 +41,19 @@ jobs:
 
       - name: No tracked file describes the machine it was written on
         run: node tools/check-no-local-paths.mjs
+
+      # The same discipline for prose: a comment or doc explains itself to whoever cloned the repo,
+      # not by pointing at internal tickets or at who decided something. Self-test first, as above.
+      - name: The process-language guard still catches what it claims to catch
+        run: node tools/check-process-language.mjs --self-test
+
+      - name: No tracked file speaks in internal process language
+        run: node tools/check-process-language.mjs
+
+      # Names of work not yet published by its owners stay out of the tree, the paths, every commit
+      # message, the branch name and the pull request. The list is hashed; see the file for why.
+      - name: The held-names guard still finds what it claims to find
+        run: node tools/forbidden-mentions.mjs --self-test
+
+      - name: No held name appears anywhere this repository publishes
+        run: node tools/forbidden-mentions.mjs

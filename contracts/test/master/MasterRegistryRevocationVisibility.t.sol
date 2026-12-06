@@ -39,7 +39,7 @@ contract MockInstance {
     }
 }
 
-/// @notice noesis-052: de-listing (`revokeInstance`) must be honored by ALL three existence/legitimacy
+/// @notice De-listing (`revokeInstance`) must be honored by ALL three existence/legitimacy
 ///         read paths — `getInstanceInfo`, `isRegisteredInstance`, `isInstanceFromApprovedFactory` — while
 ///         `resolveName` stays deliberately revocation-blind so the slug remains reserved (anti-squat).
 contract MasterRegistryRevocationVisibilityTest is Test {
@@ -54,7 +54,7 @@ contract MasterRegistryRevocationVisibilityTest is Test {
         registry = new MasterRegistryV1();
         registry.initialize(daoOwner);
 
-        alignmentRegistry = new AlignmentRegistryV1(makeAddr("WETH"), address(0), address(0));
+        alignmentRegistry = new AlignmentRegistryV1(makeAddr("WETH"), address(0));
         alignmentRegistry.initialize(daoOwner);
 
         vm.prank(daoOwner);

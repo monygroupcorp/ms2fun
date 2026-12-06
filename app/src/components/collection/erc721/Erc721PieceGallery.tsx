@@ -5,7 +5,7 @@
  * derive a state badge via `deriveAuctionState`, and link each tile to the shareable token detail
  * page. Read idiom mirrors useAuctions.
  *
- * The grid is virtualized (noesis-382): the whole collection is browsable, and the cost of a mount
+ * The grid is virtualized: the whole collection is browsable, and the cost of a mount
  * is a fixed window rather than a function of collection size.
  *
  * ## Row model: a compacted list of pieces that resolved
@@ -33,7 +33,7 @@ import {
   useReadErc721AuctionInstanceNextTokenId,
 } from '../../../generated/contracts'
 import { useCollectionChainId, useCollectionSlug } from '../useCollectionChain'
-import { fetchJson, jsonOrNull } from '../../../lib/metadata'
+import { ART_BOX, fetchJson, jsonOrNull } from '../../../lib/metadata'
 import { mapWithConcurrency, METADATA_CONCURRENCY } from '../../../lib/metadata/pool'
 import { IpfsImage } from '../../ui/IpfsImage'
 import { deriveAuctionState } from './auctionState'
@@ -272,6 +272,7 @@ export function Erc721PieceGallery({ instance }: { instance: `0x${string}` }) {
                           className={styles.link}
                         >
                           <IpfsImage
+                            width={ART_BOX.thumb}
                             uri={piece.image ?? ''}
                             alt={`#${piece.id.toString()}`}
                             className={styles.thumb}

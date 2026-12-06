@@ -281,7 +281,17 @@ async function main(): Promise<void> {
   //   `rewardRate` is fed only by a vault fee delta, vaults receive nothing before graduation, and
   //   the mid-curve instance deliberately never graduates — so pending rewards are 0 for every
   //   address and the CLAIM surface is not walkable for anyone. Stake and unstake are.
-  const ADMIN_VAPOR_STAKE = 5n * 10n ** 23n // must match SeedAnvilBuys.ADMIN_VAPOR_STAKE
+  // Half a piece, in the instance's own unit: must match SeedAnvilBuys.ADMIN_VAPOR_STAKE_TENTHS.
+  const ADMIN_VAPOR_STAKE_TENTHS = 5n
+  const unitAbi = [
+    {
+      type: 'function',
+      name: 'unit',
+      inputs: [],
+      outputs: [{ type: 'uint256' }],
+      stateMutability: 'view',
+    },
+  ] as const
   const stakeAbi = [
     {
       type: 'function',
@@ -315,6 +325,12 @@ async function main(): Promise<void> {
   const vapor = seedState.instances.vapor
   if (!vapor) throw new Error('anvil-seed.json missing instances.vapor')
   const stakingModule = required(c, 'ERC404StakingModule')
+  const vaporUnit = await publicClient.readContract({
+    address: vapor,
+    abi: unitAbi,
+    functionName: 'unit',
+  })
+  const ADMIN_VAPOR_STAKE = (ADMIN_VAPOR_STAKE_TENTHS * vaporUnit) / 10n
   await test.impersonateAccount({ address: ADMIN })
   const stakeHash = await adminWallet.writeContract({
     address: vapor,
@@ -427,7 +443,7 @@ async function main(): Promise<void> {
 
   // 4. Write the slim config the frontend consumes (src/lib/addresses.ts).
   // The `contracts` field is a name->address map keyed under this deploy's chain id. Map-merge
-  // onto whatever is already on disk (chain-scoped-slug-routes, noesis-079) rather than replacing
+  // onto whatever is already on disk rather than replacing
   // wholesale, so a partial/older config's entries for names this deploy doesn't touch survive.
   // `required()` always supplies every current key, so today (single chain, full redeploy every
   // run) this is behaviourally a no-op — it only matters once the contract set or chain count
@@ -464,10 +480,11 @@ async function main(): Promise<void> {
       DeployBondEscrow: required(c, 'DeployBondEscrow'),
       ERC1155Factory: required(f, 'ERC1155'),
       ERC721AuctionFactory: required(f, 'ERC721'),
-      // Aave endowment vault factory (noesis-077) — permissionless Yield-vault creation.
+      // Aave endowment vault factory — permissionless Yield-vault creation.
       AaveEndowmentVaultFactory: required(f, 'AAVE'),
       ComponentRegistry: required(c, 'ComponentRegistry'),
       ProfileRegistry: required(c, 'ProfileRegistry'),
+      CurationRegistry: required(c, 'CurationRegistry'),
       AlignmentTargetRequestRegistry: required(c, 'AlignmentTargetRequestRegistry'),
       // Metadata-resolution stack singletons (ADR-0006/0007) — the wizard lists them live via
       // ComponentRegistry, but surfacing the addresses here lets e2e/tests reach them directly.
@@ -480,10 +497,10 @@ async function main(): Promise<void> {
       zRouter: required(c, 'zRouter'),
       ModuleUniV4Deployer: required(c, 'ModuleUniV4Deployer'),
       ModuleZAMMDeployer: required(c, 'ModuleZAMMDeployer'),
-      ModuleCypherDeployer: required(c, 'ModuleCypherDeployer'),
-      // The Cypher venue's own periphery swap router (noesis-349). External singleton, emitted by the
-      // deploy script from its per-network config so the app never hardcodes a chain-specific address.
-      CypherSwapRouter: required(c, 'CypherSwapRouter'),
+      // The hooked-pool swap periphery. Deployed from this repo's own source on every network,
+      // because a graduation pool whose key names an alignment hook cannot be reached through
+      // `zRouter` above — its V4 entry point has no hook argument to carry.
+      AlignmentHookSwapRouter: required(c, 'AlignmentHookSwapRouter'),
     },
   }
   writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`)

@@ -41,7 +41,7 @@ contract DeactivationScopeInstance {
 }
 
 /// @title MasterRegistryDeactivationScope
-/// @notice noesis-291: pins the BLAST RADIUS of `deactivateFactory` — it stops NEW instances and
+/// @notice Pins the BLAST RADIUS of `deactivateFactory` — it stops NEW instances and
 ///         touches nothing about the ones already deployed.
 /// @dev Why this exists. `isInstanceFromApprovedFactory` is the only registry read that reaches a live
 ///      trade: every ERC-404 / ERC-1155 / ERC-721 instance calls `GlobalMessageRegistry.postForAction`
@@ -75,7 +75,7 @@ contract MasterRegistryDeactivationScopeTest is Test {
         registry = MasterRegistryV1(LibClone.deployERC1967(address(impl)));
         registry.initialize(dao);
 
-        alignmentRegistry = new AlignmentRegistryV1(makeAddr("WETH"), address(0), address(0));
+        alignmentRegistry = new AlignmentRegistryV1(makeAddr("WETH"), address(0));
         alignmentRegistry.initialize(dao);
         vm.prank(dao);
         registry.setAlignmentRegistry(address(alignmentRegistry));
