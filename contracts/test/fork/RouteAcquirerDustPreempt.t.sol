@@ -9,11 +9,10 @@ import { MainnetKnownVenues } from "./RouteAcquirerFork.t.sol";
 
 /**
  * @title RouteAcquirerDustPreempt
- * @notice Audit proof (contracts/audits/2026-12-06-rotatable-acquisition.md, M-1): a pool the quoter
- *         can see, however shallow, outranks a token's known venue. ZAMM's known venue exists because
- *         the quoter finds no ZAMM route; anyone who seeds a dust Uniswap V2 WETH/ZAMM pair gives it
- *         one. The acquirer then dispatches into the dust pair, the router enforces the floor, and the
- *         acquisition reverts instead of buying through the deep known pool.
+ * @notice Audit proof (contracts/audits/2026-12-06-rotatable-acquisition.md, M-1): ZAMM's known venue
+ *         exists because the quoter finds no ZAMM route, and anyone who seeds a dust Uniswap V2
+ *         WETH/ZAMM pair gives it one. A quoted route short of the floor must yield to the known
+ *         pool; before the fix it was dispatched first, and every floored ZAMM buy reverted.
  *
  * @dev Fork-gated: `ForkTestBase.loadAddresses()` skips without `--fork-url`.
  *      Run: forge test --mp test/fork/RouteAcquirerDustPreempt.t.sol --fork-url $MAINNET_RPC_URL -vv
@@ -77,27 +76,24 @@ contract RouteAcquirerDustPreemptTest is ForkTestBase {
         assertGe(got, floor, "the known venue meets the floor");
     }
 
-    /// @notice The attack: after a dust pair exists, the same buy at the same floor reverts, from both
-    ///         vault-family entries, although the known venue would still meet the floor.
-    function test_dustPair_preemptsTheKnownVenue() public {
+    /// @notice The attack, defended: a dust pair gives the quoter a ZAMM route far under the floor,
+    ///         and a floored buy still goes through the known pool, from both vault-family entries.
+    ///         Before the fix the quoted route was dispatched first and both buys reverted.
+    function test_dustPair_doesNotPreemptTheKnownVenue() public {
         uint256 floor = (_knownVenueOut() * 95) / 100;
 
         uint256 cost = _seedDustPair();
         uint256 dustOut = _aggregateOut();
         assertGt(dustOut, 0, "the quoter now answers a ZAMM route");
         assertLt(dustOut, floor, "and that route is far under the floor");
-        assertGe(_knownVenueOut(), floor, "the known venue still meets the floor");
 
-        vm.expectRevert();
-        acquirer.acquireV4{ value: DEMO }(ZAMM_TOKEN, floor, UNI_FEE, UNI_TICK);
-        vm.expectRevert();
-        acquirer.acquireVZ{ value: DEMO }(ZAMM_TOKEN, floor, 30);
-
-        // Without a floor the acquirer does buy, and it buys the dust route, not the known pool.
+        uint256 known = _knownVenueOut();
         uint256 snap = vm.snapshotState();
-        uint256 got = acquirer.acquireV4{ value: DEMO }(ZAMM_TOKEN, 1, UNI_FEE, UNI_TICK);
-        assertLt(got, floor, "an unfloored buy goes through the dust pair");
+        assertEq(
+            acquirer.acquireV4{ value: DEMO }(ZAMM_TOKEN, floor, UNI_FEE, UNI_TICK), known, "Uni entry: known pool"
+        );
         vm.revertToState(snap);
+        assertEq(acquirer.acquireVZ{ value: DEMO }(ZAMM_TOKEN, floor, 30), known, "ZAMM entry: known pool");
 
         console2.log("attacker cost (wei, recoverable LP aside):", cost);
         console2.log("dust route amountOut:", dustOut);
