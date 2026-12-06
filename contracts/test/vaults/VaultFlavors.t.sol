@@ -57,6 +57,7 @@ contract VaultFlavorsTest is Test {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
 
