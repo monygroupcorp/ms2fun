@@ -23,7 +23,10 @@ import { isDocumentResponse, MAX_RESPONSE_BYTES, readCappedText } from '../metad
 /** `ipfs://<cid>/<path>` and `ipfs://ipfs/<cid>/<path>` both mean `<cid>/<path>` — mirrors the
  * private helper of the same name in `uri.ts`; not imported, for the reason in the file doc above. */
 function ipfsPath(uri: string): string {
-  return uri.trim().slice('ipfs://'.length).replace(/^ipfs\//, '')
+  return uri
+    .trim()
+    .slice('ipfs://'.length)
+    .replace(/^ipfs\//, '')
 }
 
 function ipfsUrls(path: string, gateways: readonly IpfsGateway[] = IPFS_GATEWAYS): string[] {

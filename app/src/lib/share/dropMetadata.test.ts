@@ -30,9 +30,7 @@ describe('metadataUrlCandidates', () => {
     expect(metadataUrlCandidates('https://example.test/x.json')).toEqual([
       'https://example.test/x.json',
     ])
-    expect(metadataUrlCandidates('data:application/json,{}')).toEqual([
-      'data:application/json,{}',
-    ])
+    expect(metadataUrlCandidates('data:application/json,{}')).toEqual(['data:application/json,{}'])
   })
 
   it('returns nothing for garbage', () => {
@@ -57,7 +55,12 @@ describe('resolveMetadataImageUrl', () => {
 describe('fetchDropMetadata', () => {
   it('parses the first candidate that answers JSON', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
-      jsonResponse({ schemaVersion: 1, name: 'Birthday boy', description: 'a piece', image: 'ipfs://Qm1' }),
+      jsonResponse({
+        schemaVersion: 1,
+        name: 'Birthday boy',
+        description: 'a piece',
+        image: 'ipfs://Qm1',
+      }),
     )
     const meta = await fetchDropMetadata('https://example.test/meta.json', fetchImpl)
     expect(meta?.name).toBe('Birthday boy')

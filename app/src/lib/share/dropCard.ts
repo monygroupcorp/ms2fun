@@ -12,14 +12,11 @@ import type { CardTag } from './card'
 
 export type DropRouteKind = 'collection' | 'edition' | 'token'
 
-export interface DropRoute {
-  chainId: number
-  /** Already lower-cased — the canonical form `useResolvedCollectionRoute` resolves against. */
-  slug: string
-  kind: DropRouteKind
-  /** Present for `edition`/`token`; absent for `collection`. */
-  tokenId?: bigint
-}
+/** Discriminated on `kind` so a caller narrowing on it also narrows `tokenId` — no `edition`/
+ * `token` branch has to assert its way past an optional field the `collection` branch lacks. */
+export type DropRoute =
+  | { chainId: number; slug: string; kind: 'collection' }
+  | { chainId: number; slug: string; kind: 'edition' | 'token'; tokenId: bigint }
 
 const DROP_PATH = /^\/(\d+)\/([^/]+)(?:\/(edition|token)\/(\d+))?\/?$/
 
@@ -50,11 +47,11 @@ export interface DropCardInput {
   /** The request pathname, exactly as the route was parsed from. */
   pathname: string
   title: string
-  description?: string
+  description?: string | undefined
   /** An already-resolved, fetchable image URL — this module does no IPFS/gateway resolution. */
-  imageUrl?: string
+  imageUrl?: string | undefined
   /** Rendered for display (e.g. `truncateAddress`'s output) — not an address to validate. */
-  creator?: string
+  creator?: string | undefined
 }
 
 /**

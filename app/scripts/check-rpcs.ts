@@ -26,7 +26,9 @@
  * which keeps it off log scans) and one at 50,000 blocks, which is printed as measured and never
  * fails the run: it says how much room each provider leaves, not whether the app works.
  *
- * The lists are READ from `src/lib/rpc.ts` rather than repeated here, so this cannot pass while
+ * The lists are READ from `src/lib/rpc.ts` and `src/lib/share/dropRpc.ts` (the pool itself lives in
+ * the latter — `rpc.ts` imports it, so the browser transport and the share-card render Function
+ * read one list, not two that can drift) rather than repeated here, so this cannot pass while
  * checking endpoints the app does not use.
  *
  * Run: `pnpm rpc:check` (every chain) or `pnpm rpc:check --chain 1` (one). Exits 0 when every
@@ -48,9 +50,13 @@ const BATCH = [
   { jsonrpc: '2.0', id: 2, method: 'eth_blockNumber', params: [] },
 ]
 
-/** Endpoint -> the chain id it is listed under, read out of the module the app imports. */
+/**
+ * Endpoint -> the chain id it is listed under, read out of `lib/share/dropRpc.ts` — NOT
+ * `rpc.ts`, which imports `PUBLIC_RPC_URLS` from there rather than declaring its own pool literal
+ * (the render Function at `functions/[[path]].ts` reads the same list, so it is declared once).
+ */
 export function readPools(source: string): Map<number, string[]> {
-  return readChainLists(source, 'PUBLIC_RPCS')
+  return readChainLists(source, 'PUBLIC_RPC_URLS')
 }
 
 /** Chain id -> the `LOG_SCAN_LAST_RESORT` entries in rpc.ts: asked for logs after the whole pool. */
@@ -252,7 +258,8 @@ async function checkLogRange(
 async function main() {
   const here = dirname(fileURLToPath(import.meta.url))
   const source = readFileSync(resolve(here, '../src/lib/rpc.ts'), 'utf-8')
-  const pools = readPools(source)
+  const poolSource = readFileSync(resolve(here, '../src/lib/share/dropRpc.ts'), 'utf-8')
+  const pools = readPools(poolSource)
   const only = process.argv.indexOf('--chain')
   if (only !== -1) {
     const chainId = Number(process.argv[only + 1])

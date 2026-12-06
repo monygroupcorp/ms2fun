@@ -13,17 +13,19 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url))
 const rpcSource = readFileSync(resolve(here, '../src/lib/rpc.ts'), 'utf-8')
+// The pool itself lives here, not in rpc.ts — see check-rpcs.ts's and rpc.ts's own doc comments.
+const poolSource = readFileSync(resolve(here, '../src/lib/share/dropRpc.ts'), 'utf-8')
 
 describe('check-rpcs reads what the app ships', () => {
-  it('finds a pool for mainnet and Sepolia in rpc.ts', () => {
-    const pools = readPools(rpcSource)
+  it('finds a pool for mainnet and Sepolia in dropRpc.ts', () => {
+    const pools = readPools(poolSource)
     expect(pools.get(1)?.length).toBeGreaterThan(0)
     expect(pools.get(11155111)?.length).toBeGreaterThan(0)
   })
 
   it('reads NARROW_LOG_RANGE, and every entry in it is a pool entry', () => {
     const narrow = readNarrowLogRange(rpcSource)
-    const pooled = [...readPools(rpcSource).values()].flat()
+    const pooled = [...readPools(poolSource).values()].flat()
     expect(narrow.length).toBeGreaterThan(0)
     for (const url of narrow) expect(pooled).toContain(url)
   })
@@ -36,7 +38,7 @@ describe('check-rpcs reads what the app ships', () => {
   it('reads a last-resort log path for Sepolia, and it is a pool entry there', () => {
     const lastResort = readLastResort(rpcSource).get(11155111) ?? []
     expect(lastResort.length).toBeGreaterThan(0)
-    for (const url of lastResort) expect(readPools(rpcSource).get(11155111)).toContain(url)
+    for (const url of lastResort) expect(readPools(poolSource).get(11155111)).toContain(url)
   })
 
   it('reads NARROW_LOG_RANGE entries across lines and past comments', () => {
