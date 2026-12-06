@@ -130,11 +130,13 @@ Sepolia rehearsal was.
 
 Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11-17/` (f5fcfa65),
 `fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51) and
-`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17) and
-`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), all passing. The last is the launch gate: it
-is the first in which the deploy pins the reference pools (§7), and the first to convert every launch
-Uni vault that has one. The run before it was the first with the rotatable acquirer and the first to
-rotate it (§6) through the Safe and the Timelock. None is the freeze run: the rehearsal is re-run on
+`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17),
+`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7) and `fork-rehearsal-2026-12-06-validator/`
+(60cef6c1), all passing. The last two ran side by side off the acquirer-rotation run, and each covers
+what the other lacks: the reference-pools run is the first in which the deploy pins the reference
+pools (§7) and the first to convert every launch Uni vault that has one; the validator run is the
+first to read the result back with `ValidateMainnet` (§4.6.1), green on the result and red on four
+altered forks. The launch gate is a run with both steps in it. None is the freeze run: the rehearsal is re-run on
 the exact commit that will be broadcast.
 
 **Reference pools.** That run found that `DeployMainnet` pinned no reference pool, so every Uni and
