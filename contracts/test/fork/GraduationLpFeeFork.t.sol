@@ -17,6 +17,7 @@ import { LiquidityDeployerModule } from "../../src/factories/erc404/LiquidityDep
 import { ILiquidityDeployerModule } from "../../src/interfaces/ILiquidityDeployerModule.sol";
 import { UniTitheHookFactory } from "../../src/factories/erc404/hooks/UniTitheHookFactory.sol";
 import { AlignmentHookSwapRouter } from "../../src/peripherals/AlignmentHookSwapRouter.sol";
+import { PoolSwapTest } from "../../lib/v4-core/src/test/PoolSwapTest.sol";
 import { MockERC20 } from "../mocks/MockERC20.sol";
 import { MockVault } from "../mocks/MockVault.sol";
 import { MockMasterRegistry } from "../mocks/MockMasterRegistry.sol";
@@ -34,6 +35,11 @@ contract GraduationLpFeeForkTest is ForkTestBase {
 
     /// @dev This contract stands in for the graduating ERC404 instance.
     function markGraduationSkipNFT(address) external { }
+
+    /// @dev The instance's creator, which a de-curated vault's share is returned to.
+    function owner() external view returns (address) {
+        return creator;
+    }
 
     uint24 internal constant POOL_FEE = 3000;
     int24 internal constant TICK_SPACING = 60;
@@ -53,6 +59,7 @@ contract GraduationLpFeeForkTest is ForkTestBase {
 
     address internal treasury = makeAddr("treasury");
     address internal trader = makeAddr("trader");
+    address internal creator = makeAddr("creator");
 
     PoolKey internal key;
     bytes32 internal salt;
@@ -169,4 +176,126 @@ contract GraduationLpFeeForkTest is ForkTestBase {
         emit log_named_uint("ETH LP fee owed to module position (wei)", owed0);
         emit log_named_uint("coin LP fee owed to module position (wei)", owed1);
     }
+
+    /// @notice The fix: `collectLpFees` takes exactly what the position is owed out of the pool, sends
+    ///         the ETH side to the instance's alignment vault credited to the instance, and the coin side
+    ///         to the instance. The position's liquidity is unchanged and nothing is left owed.
+    function test_collectLpFees_routesEthToVaultAndCoinToInstance() public {
+        _trade();
+        (uint128 liq, uint256 owed0, uint256 owed1) = _owedFees();
+        uint256 vaultEth = address(vault).balance;
+        uint256 vaultCredit = vault.benefactorTotalETH(address(this));
+        uint256 instanceCoin = token.balanceOf(address(this));
+        uint256 moduleEth = address(module).balance;
+
+        (uint256 eth, uint256 coin) = module.collectLpFees(address(this));
+
+        assertEq(eth, owed0, "collected the ETH fee owed");
+        assertEq(coin, owed1, "collected the coin fee owed");
+        assertEq(address(vault).balance - vaultEth, owed0, "ETH fee reached the vault");
+        assertEq(vault.benefactorTotalETH(address(this)) - vaultCredit, owed0, "credited to the instance");
+        assertEq(token.balanceOf(address(this)) - instanceCoin, owed1, "coin fee reached the instance");
+        assertEq(address(module).balance, moduleEth, "module keeps none of it");
+
+        (uint128 liqAfter, uint256 left0, uint256 left1) = _owedFees();
+        assertEq(liqAfter, liq, "graduation liquidity is untouched");
+        assertEq(left0, 0, "no ETH fee left owed");
+        assertEq(left1, 0, "no coin fee left owed");
+
+        // A second collection with nothing owed moves nothing.
+        (eth, coin) = module.collectLpFees(address(this));
+        assertEq(eth, 0, "nothing to collect twice");
+        assertEq(coin, 0, "nothing to collect twice");
+    }
+
+    /// @notice A de-curated vault's share goes to the instance's creator, never the treasury, as the
+    ///         graduation vault cut does.
+    function test_collectLpFees_decuratedVaultReturnsEthToCreator() public {
+        _trade();
+        (, uint256 owed0,) = _owedFees();
+        registry.setVaultRegistered(address(vault), false);
+        uint256 treasuryEth = treasury.balance;
+
+        module.collectLpFees(address(this));
+
+        assertEq(creator.balance, owed0, "ETH fee returned to the creator");
+        assertEq(treasury.balance, treasuryEth, "treasury takes nothing");
+    }
+
+    /// @notice A vault that refuses the contribution leaves the ETH stashed for `flushPendingVaultCut`,
+    ///         and collections add to the stash until it is flushed.
+    function test_collectLpFees_revertingVaultStashesEth() public {
+        _trade();
+        (, uint256 owed0,) = _owedFees();
+        vm.mockCallRevert(address(vault), abi.encodeWithSelector(vault.receiveContribution.selector), "below minimum");
+
+        module.collectLpFees(address(this));
+        (address stashVault, uint256 stashed) = module.pendingVaultCut(address(this));
+        assertEq(stashVault, address(vault), "stash bound to the instance's vault");
+        assertEq(stashed, owed0, "ETH fee stashed");
+
+        _trade();
+        (, uint256 more,) = _owedFees();
+        module.collectLpFees(address(this));
+        (, stashed) = module.pendingVaultCut(address(this));
+        assertEq(stashed, owed0 + more, "later collections add to the stash");
+
+        vm.clearMockedCalls();
+        uint256 vaultEth = address(vault).balance;
+        module.flushPendingVaultCut(address(this));
+        assertEq(address(vault).balance - vaultEth, owed0 + more, "flush delivers the sum");
+    }
+
+    function test_collectLpFees_revertsForAnInstanceNeverGraduated() public {
+        vm.expectRevert(LiquidityDeployerModule.NoGraduationPosition.selector);
+        module.collectLpFees(makeAddr("stranger"));
+    }
+
+    /// @notice A graduation with no alignment hook wired lands in a static-fee pool, which charges the
+    ///         same LP fee to the same module position. `collectLpFees` rebuilds that key too.
+    function test_collectLpFees_hooklessPool() public {
+        LiquidityDeployerModule plain =
+            new LiquidityDeployerModule(address(pm), WETH, POOL_FEE, TICK_SPACING, address(registry));
+        MockERC20 coin = new MockERC20("Plain", "PLN");
+        coin.mint(address(plain), TOKEN_RESERVE);
+        vm.deal(address(this), ETH_RESERVE);
+        plain.deployLiquidity{ value: ETH_RESERVE }(
+            ILiquidityDeployerModule.DeployParams({
+                ethReserve: ETH_RESERVE,
+                tokenReserve: TOKEN_RESERVE,
+                protocolTreasury: treasury,
+                vault: address(vault),
+                token: address(coin),
+                instance: address(this),
+                creator: address(0),
+                carveEth: 0,
+                excessEth: 0
+            })
+        );
+        PoolKey memory plainKey = PoolKey({
+            currency0: Currency.wrap(address(0)),
+            currency1: Currency.wrap(address(coin)),
+            fee: POOL_FEE,
+            tickSpacing: TICK_SPACING,
+            hooks: IHooks(address(0))
+        });
+
+        PoolSwapTest swapper = new PoolSwapTest(pm);
+        vm.deal(address(this), 1 ether);
+        swapper.swap{ value: 1 ether }(
+            plainKey,
+            IPoolManager.SwapParams({
+                zeroForOne: true, amountSpecified: -1 ether, sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1
+            }),
+            PoolSwapTest.TestSettings({ takeClaims: false, settleUsingBurn: false }),
+            ""
+        );
+
+        uint256 vaultEth = address(vault).balance;
+        (uint256 eth,) = plain.collectLpFees(address(this));
+        assertApproxEqRel(eth, 0.003 ether, 0.02e18, "0.3% of a 1 ETH buy collected");
+        assertEq(address(vault).balance - vaultEth, eth, "ETH fee reached the vault");
+    }
+
+    receive() external payable { }
 }
