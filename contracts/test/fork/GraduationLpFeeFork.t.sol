@@ -180,11 +180,12 @@ contract GraduationLpFeeForkTest is ForkTestBase {
     /// @notice The fix: `collectLpFees` takes exactly what the position is owed out of the pool, sends
     ///         the ETH side to the instance's alignment vault credited to the instance, and the coin side
     ///         to the instance. The position's liquidity is unchanged and nothing is left owed.
-    function test_collectLpFees_routesEthToVaultAndCoinToInstance() public {
+    function test_collectLpFees_routesEthToVaultAndCoinToCreator() public {
         _trade();
         (uint128 liq, uint256 owed0, uint256 owed1) = _owedFees();
         uint256 vaultEth = address(vault).balance;
         uint256 vaultCredit = vault.benefactorTotalETH(address(this));
+        uint256 creatorCoin = token.balanceOf(creator);
         uint256 instanceCoin = token.balanceOf(address(this));
         uint256 moduleEth = address(module).balance;
 
@@ -194,7 +195,8 @@ contract GraduationLpFeeForkTest is ForkTestBase {
         assertEq(coin, owed1, "collected the coin fee owed");
         assertEq(address(vault).balance - vaultEth, owed0, "ETH fee reached the vault");
         assertEq(vault.benefactorTotalETH(address(this)) - vaultCredit, owed0, "credited to the instance");
-        assertEq(token.balanceOf(address(this)) - instanceCoin, owed1, "coin fee reached the instance");
+        assertEq(token.balanceOf(creator) - creatorCoin, owed1, "coin fee reached the creator");
+        assertEq(token.balanceOf(address(this)), instanceCoin, "the instance itself gets no coin fee");
         assertEq(address(module).balance, moduleEth, "module keeps none of it");
 
         (uint128 liqAfter, uint256 left0, uint256 left1) = _owedFees();
@@ -268,6 +270,51 @@ contract GraduationLpFeeForkTest is ForkTestBase {
         module.collectLpFees(makeAddr("stranger"));
     }
 
+    /// @notice A renounced instance (`owner() == address(0)`) has no creator to pay the coin-side fee
+    ///         to; collection falls back to the instance itself, as graduation-residue coin already does.
+    function test_collectLpFees_coinFallsBackToInstanceWhenRenounced() public {
+        RenouncedInstanceStub stub = new RenouncedInstanceStub();
+        MockERC20 coin = new MockERC20("Renounced", "RNC");
+        coin.mint(address(module), TOKEN_RESERVE);
+        vm.deal(address(stub), ETH_RESERVE);
+        vm.prank(address(stub));
+        module.deployLiquidity{ value: ETH_RESERVE }(
+            ILiquidityDeployerModule.DeployParams({
+                ethReserve: ETH_RESERVE,
+                tokenReserve: TOKEN_RESERVE,
+                protocolTreasury: treasury,
+                vault: address(vault),
+                token: address(coin),
+                instance: address(stub),
+                creator: address(0),
+                carveEth: 0,
+                excessEth: 0
+            })
+        );
+
+        PoolKey memory stubKey = PoolKey({
+            currency0: Currency.wrap(address(0)),
+            currency1: Currency.wrap(address(coin)),
+            fee: LPFeeLibrary.DYNAMIC_FEE_FLAG,
+            tickSpacing: TICK_SPACING,
+            hooks: IHooks(module.graduationHook(address(stub)))
+        });
+        vm.deal(trader, 2 ether);
+        vm.startPrank(trader);
+        router.swap{ value: 1 ether }(stubKey, true, false, 1 ether, 0, trader, block.timestamp);
+        uint256 bought = coin.balanceOf(trader);
+        coin.approve(address(router), bought);
+        router.swap(stubKey, false, false, bought, 0, trader, block.timestamp);
+        vm.stopPrank();
+
+        uint256 stubCoinBefore = coin.balanceOf(address(stub));
+        (, uint256 coinAmount) = module.collectLpFees(address(stub));
+        assertGt(coinAmount, 0, "coin fee was collected");
+        assertEq(
+            coin.balanceOf(address(stub)) - stubCoinBefore, coinAmount, "coin fee fell back to the renounced instance"
+        );
+    }
+
     /// @notice A graduation with no alignment hook wired lands in a static-fee pool, which charges the
     ///         same LP fee to the same module position. `collectLpFees` rebuilds that key too.
     function test_collectLpFees_hooklessPool() public {
@@ -315,4 +362,14 @@ contract GraduationLpFeeForkTest is ForkTestBase {
     }
 
     receive() external payable { }
+}
+
+/// @dev Stands in for a graduated instance that has renounced ownership, so `owner()` returns
+///      `address(0)` and `collectLpFees` has no creator to pay the coin-side fee to.
+contract RenouncedInstanceStub {
+    function markGraduationSkipNFT(address) external { }
+
+    function owner() external pure returns (address) {
+        return address(0);
+    }
 }

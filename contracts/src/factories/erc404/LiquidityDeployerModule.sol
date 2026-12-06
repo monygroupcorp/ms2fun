@@ -40,7 +40,7 @@ import { IProtocolOwnedLiquidity } from "../../interfaces/IProtocolOwnedLiquidit
  *      test (`test/factories/LpLockInvariant.t.sol`).
  *      The position's LP fees are not part of that lock: `collectLpFees` pokes it with a zero liquidity
  *      delta, which credits the fees owed and leaves the liquidity untouched. The ETH side goes to the
- *      instance's alignment vault and the coin side back to the instance.
+ *      instance's alignment vault and the coin side to the instance's creator.
  *      The perpetual post-graduation swap tithe to the alignment vault lives on `UniAlignmentV4Hook`
  *      wired to this venue's pool. Uni is the only venue that levies it; a ZAMM graduated pool is
  *      untaxed. See docs/design/vault-families.md.
@@ -288,7 +288,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     /// @notice LP fees owed to an instance's graduation position were collected out of the pool. The
     ///         ETH side is reported again by where it went: `LpFeeVaultContribution`,
     ///         `VaultContributionFailed` (stashed for `flushPendingVaultCut`) or `LpFeeReturnedToCreator`.
-    ///         The coin side went to the instance.
+    ///         The coin side is reported again by `LpFeeCoinPaidToCreator`.
     event LpFeesCollected(address indexed instance, uint256 ethAmount, uint256 coinAmount);
     /// @notice A graduation position's ETH-side LP fee was contributed to the instance's alignment vault.
     /// @dev Distinct from `GraduationVaultContribution`, which reports the one-off cut taken at
@@ -297,6 +297,11 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     /// @notice The vault's alignment target was de-curated, so a graduation position's ETH-side LP fee
     ///         went to the instance's creator instead, as a de-curated graduation cut does.
     event LpFeeReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
+    /// @notice A graduation position's coin-side LP fee was paid to the instance's creator.
+    event LpFeeCoinPaidToCreator(address indexed instance, address indexed creator, uint256 amount);
+    /// @notice A graduation position's coin-side LP fee went to the instance instead: the instance has
+    ///         renounced ownership (`owner() == address(0)`), so there is no creator to pay.
+    event LpFeeCoinReturnedToInstance(address indexed instance, uint256 amount);
 
     /**
      * @notice Deploy V4 liquidity on behalf of an ERC404BondingInstance.
@@ -823,7 +828,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     }
 
     /// @notice Collect the LP fees an instance's graduation position has earned and route them: the ETH
-    ///         side to the instance's active alignment vault, the coin side to the instance.
+    ///         side to the instance's active alignment vault, the coin side to the instance's creator.
     /// @dev Permissionless, with no destination parameter. Not a removal path: the poke's liquidity
     ///      delta is zero, so the position's liquidity is unchanged (pinned by `LpLockInvariant.t.sol`).
     ///
@@ -832,7 +837,11 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     ///      on a contribution below its minimum) leaves it stashed in `pendingVaultCut`, where later
     ///      collections add to it until `flushPendingVaultCut` delivers the sum.
     ///
-    ///      The coin side goes to the instance, as `sweepUnconsumedCoin` sends any other coin here.
+    ///      The coin side is sent to the instance's creator with a plain ERC20 transfer; the coin
+    ///      receives no mint-on-transfer NFTs (DN404 mints without a receiver hook), so no creator
+    ///      address can block it by reverting. A renounced launch has no creator to pay, and this
+    ///      follows the residue convention (`_returnResidue`): with `owner() == address(0)` the coin
+    ///      goes to the instance instead, the only address a renounced launch still names.
     /// @param instance The graduated instance whose position's fees are collected.
     /// @return ethAmount The ETH-side fee collected.
     /// @return coinAmount The coin-side fee collected.
@@ -851,7 +860,16 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         (ethAmount, coinAmount) =
             abi.decode(v4PoolManager.unlock(abi.encode(uint8(1), key, _positionSalt(instance))), (uint256, uint256));
 
-        if (coinAmount > 0) SafeTransferLib.safeTransfer(g.token, instance, coinAmount);
+        address creator = IFactoryInstance(instance).owner();
+        if (coinAmount > 0) {
+            if (creator == address(0)) {
+                SafeTransferLib.safeTransfer(g.token, instance, coinAmount);
+                emit LpFeeCoinReturnedToInstance(instance, coinAmount);
+            } else {
+                SafeTransferLib.safeTransfer(g.token, creator, coinAmount);
+                emit LpFeeCoinPaidToCreator(instance, creator, coinAmount);
+            }
+        }
         if (ethAmount > 0) {
             // The instance's vault can be migrated after graduation, and this runs for the life of the
             // pool, so the fee follows the registry's active vault rather than the one graduated with.
@@ -859,7 +877,6 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
                 if (active != address(0)) g.vault = active;
             } catch { }
             if (g.vault == address(0) || !masterRegistry.isVaultRegistered(g.vault)) {
-                address creator = IFactoryInstance(instance).owner();
                 SafeTransferLib.forceSafeTransferETH(creator, ethAmount);
                 emit LpFeeReturnedToCreator(g.vault, creator, ethAmount);
             } else {
