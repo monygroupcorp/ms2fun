@@ -52,15 +52,12 @@ contract UniValidatorPinnedTwapTest is Test {
 
     // ---- kind validation ----
 
-    /// @dev Kind 1 was the Algebra reference family, and it left the tree when CYPHER wound down.
-    ///      The parameter stays so a second oracle family can be added without moving this signature,
-    ///      but 0 is the only value served today. Pinned across the retired ordinal as well as the
-    ///      never-assigned ones, so re-introducing a family means re-introducing its branch here
-    ///      rather than having a stale caller silently read an Algebra pool through the V3 `observe`.
-    function test_kindNonZero_reverts() public {
+    /// @dev Kind 0 is Uniswap V3 and kind 1 is ZAMM (`ZAMMReferenceCheckpoint.t.sol`); every other value is
+    ///      refused rather than read through either family's branch.
+    function test_unassignedKind_reverts() public {
         MockV3Observe pool = new MockV3Observe();
 
-        uint8[3] memory kinds = [uint8(1), 2, 255];
+        uint8[3] memory kinds = [uint8(2), 3, 255];
         for (uint256 i = 0; i < kinds.length; i++) {
             vm.expectRevert(abi.encodeWithSelector(UniswapVaultPriceValidator.UnsupportedPoolKind.selector, kinds[i]));
             validator.quoteEthForTokensVia(address(pool), kinds[i], 0, TOKEN_LOW, 1e18);

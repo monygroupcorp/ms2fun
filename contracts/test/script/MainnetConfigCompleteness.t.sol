@@ -80,6 +80,8 @@ contract MainnetConfigCompletenessTest is Test {
             v3Factory: cfg.v3Factory,
             v2Factory: cfg.v2Factory,
             zamm: cfg.zamm,
+            zammV0: cfg.zammV0,
+            zammCoins: cfg.zammCoins,
             aaveStataToken: cfg.aaveStataToken,
             aaveWeth: cfg.aaveWeth,
             zrouter: cfg.zrouter,

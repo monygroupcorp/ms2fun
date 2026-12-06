@@ -26,6 +26,19 @@ interface IUniswapV3Factory {
     function getPool(address tokenA, address tokenB, uint24 fee) external view returns (address pool);
 }
 
+/// @notice The ZAMM checkpoint factory surface, used to prove a kind-1 candidate's PROVENANCE.
+/// @dev Hand-written; the implementation is `peripherals/ZAMMReferenceCheckpoint.sol`.
+interface IZAMMReferenceCheckpointFactory {
+    function isCheckpoint(address checkpoint) external view returns (bool);
+}
+
+/// @notice The checkpoint surface the kind-1 probe reads, trusted once the factory has named it.
+interface IZAMMReferenceCheckpoint {
+    function token() external view returns (address);
+    function MAX_WINDOW() external view returns (uint32);
+    function currentCumulative() external view returns (uint256 cumulative, uint32 timestamp);
+}
+
 /**
  * @title AlignmentRegistryV1
  * @notice Manages alignment targets and ambassadors for the ms2.fun protocol
@@ -49,6 +62,8 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     /// @notice No canonical factory is configured for this reference kind on this deployment.
     error ReferenceKindUnavailable();
     error ReferenceTwapWindowTooShort(uint32 window, uint32 minimum);
+    /// @notice A kind-1 window is longer than the checkpoint keeps history for.
+    error ReferenceTwapWindowTooLong(uint32 window, uint32 maximum);
     error InvalidMetadataURI();
     error CommunityPayoutAlreadySet();
     error CommunityPayoutNotSet();
@@ -86,6 +101,11 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     ///         "address(0) means that AMM isn't here" convention. Immutable: impl bytecode, not proxy storage.
     address public immutable v3Factory;
 
+    /// @notice Factory of the ZAMM price checkpoints, injected at deploy. A kind-1 reference is accepted only
+    ///         if THIS factory deployed the checkpoint named as its pool. `address(0)` means ZAMM is not
+    ///         on this network and no kind-1 pool can be pinned. Immutable: impl bytecode, not proxy storage.
+    address public immutable zammCheckpointFactory;
+
     // ── State ──
     bool private _initialized;
     uint256 public nextAlignmentTargetId;
@@ -107,11 +127,13 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     /// @param _weth Canonical WETH address (the mandatory counter-asset of every reference pool). Stored as an
     ///        immutable, so it lives in impl bytecode and adds nothing to proxy storage.
     /// @param _v3Factory Canonical Uniswap V3 factory; `address(0)` disables kind-0 references entirely.
-    /// @dev Both are immutables (impl bytecode, not proxy storage), so neither moves a storage slot; the
+    /// @param _zammCheckpointFactory ZAMM checkpoint factory; `address(0)` disables kind-1 references entirely.
+    /// @dev All three are immutables (impl bytecode, not proxy storage), so none moves a storage slot; the
     ///      property is pinned by `AlignmentRegistryReferencePoolUpgrade.t.sol`.
-    constructor(address _weth, address _v3Factory) {
+    constructor(address _weth, address _v3Factory, address _zammCheckpointFactory) {
         weth = _weth;
         v3Factory = _v3Factory;
+        zammCheckpointFactory = _zammCheckpointFactory;
         _initializeOwner(msg.sender);
     }
 
@@ -455,7 +477,14 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
      *      price an attacker cannot move within a single transaction. A creator-supplied reference would
      *      let an adversary point the floor at a pool they control, so this is `onlyOwner` with no other
      *      path (mirrors `setAcquireRoute`). It reverts unless the canonical factory for the kind names
-     *      this exact pool, its pair is exactly `{token, weth}`, and it produces a TWAP over the window.
+     *      this exact pool, its pair is exactly `{token, ETH}`, and it can serve a TWAP over the window.
+     *
+     *      Kind 1 names a ZAMM pool by its `ZAMMReferenceCheckpoint`, since a ZAMM pool is an id inside a
+     *      singleton and has no address of its own. The checkpoint factory proves the pair when it deploys
+     *      the checkpoint; here it must have deployed this one, for this token. A fresh checkpoint holds no
+     *      observation a window old yet, so a kind-1 pin is accepted before it can be read and the floor
+     *      reverts `ReferenceTwapUnavailable` until the window has passed. That is a fail-closed warm-up,
+     *      not a misconfiguration.
      *
      *      "Deep" in the name is an instruction to the owner, not a property the code checks: a canonical
      *      pool can still be thin or freshly seeded. What is enforced is origin; depth is the pinning
@@ -465,7 +494,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
      *      which pool is read, and only the window's length says over how long.
      * @param targetId ID of the alignment target (must exist and be active)
      * @param token    Token that must already belong to the target
-     * @param ref      Reference pool: `pool`, `kind` (0 = Uniswap V3, the only accepted value), `twapWindow`
+     * @param ref      Reference pool: `pool`, `kind` (0 = Uniswap V3 pool, 1 = ZAMM pool checkpoint), `twapWindow`
      *                 (0 => `DEFAULT_TWAP_WINDOW`, resolved here and stored, so what is read back is the
      *                 window this pool was proved over and never a bare `0`)
      */
@@ -474,12 +503,13 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         if (!alignmentTargets[targetId].active) revert TargetNotFound();
         if (!_isTokenInTarget(targetId, token)) revert TokenNotInTarget();
         if (ref.pool.code.length == 0) revert ReferencePoolUnusable();
-        if (ref.kind != 0) revert InvalidReferenceKind();
+        if (ref.kind > 1) revert InvalidReferenceKind();
 
         uint32 window = ref.twapWindow == 0 ? DEFAULT_TWAP_WINDOW : ref.twapWindow;
         // Checked on the resolved window, so the `0` shorthand meets the same floor as an explicit value.
         if (window < MIN_TWAP_WINDOW) revert ReferenceTwapWindowTooShort(window, MIN_TWAP_WINDOW);
-        _probeUniswapReference(ref.pool, token, window);
+        if (ref.kind == 0) _probeUniswapReference(ref.pool, token, window);
+        else _probeZAMMReference(ref.pool, token, window);
 
         // Store the window that was proved, never the caller's `0`: a zero would otherwise resolve against
         // `DEFAULT_TWAP_WINDOW` here and against the price validator's `twapSecondsAgo` at read time. The
@@ -514,6 +544,23 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         try IUniswapV3Pool(pool).observe(secondsAgos) returns (int56[] memory tickCumulatives, uint160[] memory) {
             if (tickCumulatives.length != 2) revert ReferencePoolUnusable();
         } catch {
+            revert ReferencePoolUnusable();
+        }
+    }
+
+    /// @dev Probe a ZAMM reference: the checkpoint factory must have deployed the candidate, which fixes the
+    ///      pool and proves it pairs ETH with the token the checkpoint names; that token must be `token`;
+    ///      the window must fit the history the checkpoint keeps; and the pool must answer.
+    function _probeZAMMReference(address pool, address token, uint32 window) private view {
+        if (zammCheckpointFactory == address(0)) revert ReferenceKindUnavailable();
+        if (!IZAMMReferenceCheckpointFactory(zammCheckpointFactory).isCheckpoint(pool)) {
+            revert ReferencePoolNotCanonical();
+        }
+        if (IZAMMReferenceCheckpoint(pool).token() != token) revert ReferencePoolTokenMismatch();
+        uint32 maxWindow = IZAMMReferenceCheckpoint(pool).MAX_WINDOW();
+        if (window > maxWindow) revert ReferenceTwapWindowTooLong(window, maxWindow);
+        try IZAMMReferenceCheckpoint(pool).currentCumulative() returns (uint256, uint32) { }
+        catch {
             revert ReferencePoolUnusable();
         }
     }

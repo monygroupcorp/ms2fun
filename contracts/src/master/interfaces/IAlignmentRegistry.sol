@@ -42,14 +42,17 @@ interface IAlignmentRegistry {
 
     /// @notice DAO-pinned deep reference pool whose TWAP is the price authority for a `(targetId, token)` pair.
     /// @dev The anti-sandwich vault floor reads this pool's own on-chain oracle TWAP, which an attacker
-    ///      cannot move intra-transaction. The other side of the pair is always the injected WETH (the floor
+    ///      cannot move intra-transaction. The other side of the pair is always ETH, the injected WETH or native ETH (the floor
     ///      denominates in ETH), enforced by the setter. `kind` selects the venue's oracle read.
     ///      - kind 0: a Uniswap V3 pool; TWAP via `IUniswapV3Pool.observe`.
+    ///      - kind 1: a ZAMM pool (V0 or V1, the token as its own ERC-20 or as a Coins entry), named by its
+    ///        `ZAMMReferenceCheckpoint`; TWAP over ZAMM's cumulative price against a checkpointed value at
+    ///        least the window old. The ETH side is native ETH or WETH.
     ///      `kind` is a field so another oracle family can be added without migrating stored routes or the
-    ///      setter's ABI; kind 0 is the only value the registry accepts.
+    ///      setter's ABI.
     struct ReferencePool {
-        address pool; // kind 0: Uniswap V3 pool
-        uint8 kind; // 0 = Uniswap V3 observe(). The only accepted value.
+        address pool; // kind 0: Uniswap V3 pool; kind 1: ZAMMReferenceCheckpoint
+        uint8 kind; // 0 = Uniswap V3 observe(); 1 = ZAMM cumulative price via its checkpoint.
         uint32 twapWindow; // seconds. 0 means "use the registry default" on input only: `setReferencePool`
         // resolves it and stores the window it proved the pool over, so a value read back is never 0.
     }
