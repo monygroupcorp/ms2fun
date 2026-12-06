@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'wouter'
 import { formatGwei } from 'viem'
 import { useInfiniteQuery } from '@tanstack/react-query'
@@ -176,6 +176,21 @@ export function useGlobalFeed(): {
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   })
 
+  // A page is one window, so the newest window of a quiet board is empty while the board is not —
+  // and with nothing on the first page the salon said "this wall is empty — be the first" and
+  // offered no "load older", leaving every post out of reach. While every page in hand is empty
+  // and older history remains, walk back a page at a time, and stay pending: the room is only
+  // empty once the walk reaches the deploy block.
+  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = q
+  // Keyed on the page count too: a page can land inside one render with the fetching flag never
+  // seen true, leaving every other dependency as it was and the walk stalled one page in.
+  const pagesHeld = q.data?.pages.length ?? 0
+  const walkingQuiet =
+    q.data !== undefined && hasNextPage && q.data.pages.every((p) => p.messages.length === 0)
+  useEffect(() => {
+    if (walkingQuiet && !isFetchingNextPage && !isError) void fetchNextPage()
+  }, [walkingQuiet, pagesHeld, isFetchingNextPage, isError, fetchNextPage])
+
   // Flatten pages + sort newest-first (re-threading over the accumulated set as older pages load
   // keeps replies' parents resolvable).
   const data = useMemo((): FeedMessage[] | undefined => {
@@ -186,7 +201,7 @@ export function useGlobalFeed(): {
 
   return {
     data,
-    isPending: q.isPending,
+    isPending: q.isPending || (walkingQuiet && !isError),
     isError: q.isError,
     fetchNextPage: () => void q.fetchNextPage(),
     hasNextPage: q.hasNextPage,

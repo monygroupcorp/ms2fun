@@ -90,8 +90,12 @@ export function useMessageFeed(filter: FeedFilter): {
           latest,
           floor,
           // A collection's comment feed is a recency feed, like home's activity preview: it shows
-          // the most recent COLLECTION_FEED_DEPTH blocks and does not walk to the floor.
-          ...(filter.instance !== undefined ? { maxWindows: collectionFeedWindows } : {}),
+          // the most recent COLLECTION_FEED_DEPTH blocks and does not walk to the floor — unless
+          // that span is quiet, when it walks back to the newest posts rather than call the
+          // channel empty.
+          ...(filter.instance !== undefined
+            ? { maxWindows: collectionFeedWindows, throughQuiet: true }
+            : {}),
         },
       )
 

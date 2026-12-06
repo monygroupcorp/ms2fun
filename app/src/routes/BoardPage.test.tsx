@@ -134,3 +134,51 @@ describe('useGlobalFeed when the page window is refused', () => {
     ])
   })
 })
+
+/**
+ * A quiet board: the newest window holds no posts, an older one does. A page is one window, so the
+ * first page came back empty and the salon read "this wall is empty — be the first" with no way to
+ * load older — over a board that had posts. The feed must walk back to them, and must not settle
+ * on an empty answer while older history remains unread.
+ */
+describe('useGlobalFeed on a quiet board', () => {
+  it('walks back past empty windows to the newest post, pending until it gets there', async () => {
+    const latest = 3n * DEFAULT_LOG_WINDOW + 5_000n
+    const oldPost = {
+      args: {
+        messageId: 7n,
+        instance: '0x0000000000000000000000000000000000000001',
+        sender: '0x0000000000000000000000000000000000000002',
+        messageType: 0,
+        refId: 0n,
+        value: 0n,
+        content: 'still here',
+      },
+      blockNumber: 1_000n, // three windows below the head
+    }
+    const getContractEvents = vi.fn(
+      async ({ fromBlock: from, toBlock: to }: { fromBlock: bigint; toBlock: bigint }) =>
+        oldPost.blockNumber >= from && oldPost.blockNumber <= to ? [oldPost] : [],
+    )
+    mocks.client = { getBlockNumber: async () => latest, getContractEvents }
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const pendingWhileEmpty: boolean[] = []
+    const { result } = renderHook(
+      () => {
+        const feed = useGlobalFeed()
+        if (feed.data !== undefined && feed.data.length === 0)
+          pendingWhileEmpty.push(feed.isPending)
+        return feed
+      },
+      { wrapper: wrapper(client) },
+    )
+
+    await waitFor(() => expect(result.current.data?.map((m) => m.content)).toEqual(['still here']))
+    expect(result.current.isPending).toBe(false)
+    expect(result.current.isError).toBe(false)
+    // Every render that held an empty feed still said "pending", never "empty".
+    expect(pendingWhileEmpty.length).toBeGreaterThan(0)
+    expect(pendingWhileEmpty.every(Boolean)).toBe(true)
+  })
+})

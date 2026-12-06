@@ -36,7 +36,9 @@ export function useGlobalActivity(): {
       if (!client) return []
 
       // Home preview shows only the most-recent handful, so EARLY-STOP after a couple of windows
-      // (ADR-0010 Tier 1B) — never scan to the floor for a preview.
+      // (ADR-0010 Tier 1B) — but only once something is found: a board whose last post is older
+      // than two windows is quiet, not empty, and the preview must not invite a visitor to be the
+      // first on it.
       const latest = await client.getBlockNumber({ cacheTime: 0 })
       const logs = await scanBackward(
         (fromBlock, toBlock) =>
@@ -47,7 +49,7 @@ export function useGlobalActivity(): {
             fromBlock,
             toBlock,
           }),
-        { latest, floor: deployBlock, maxWindows: 2 },
+        { latest, floor: deployBlock, maxWindows: 2, throughQuiet: true },
       )
 
       const messages: FeedMessage[] = []

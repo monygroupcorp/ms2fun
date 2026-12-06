@@ -54,6 +54,12 @@ export function reverseWindows(latest: bigint, floor: bigint, size: bigint): Blo
  * returns anything when `untilFound` is set (a lookup for one log). Results are in window order
  * (newest window first); callers that need strict global order should sort by their own key.
  *
+ * `throughQuiet` makes `maxWindows` a cap on a busy room only. A recency feed stops early so a
+ * busy channel does not scan its whole history, but a quiet one would stop on nothing and read as
+ * empty: a board whose last post is a few windows back showed "be the first" over posts it never
+ * reached. With it set, a scan that has found nothing by `maxWindows` keeps walking until the first
+ * window that returns anything, or the floor — so an empty result always means an empty range.
+ *
  * Read `latest` with `getBlockNumber({ cacheTime: 0 })`. viem otherwise serves the block number from
  * a cache up to a polling interval old, so a scan refetched the moment a write's receipt lands is
  * bounded by the block BEFORE that write and leaves it out — the post, request or bid just sent is
@@ -67,6 +73,7 @@ export async function scanBackward<T>(
     window?: bigint
     maxWindows?: number
     untilFound?: boolean
+    throughQuiet?: boolean
   },
 ): Promise<T[]> {
   const windows = reverseWindows(opts.latest, opts.floor, opts.window ?? DEFAULT_LOG_WINDOW)
@@ -75,7 +82,9 @@ export async function scanBackward<T>(
   for (const w of windows) {
     out.push(...(await fetchOrSplit(fetchWindow, w)))
     count += 1
-    if (opts.maxWindows !== undefined && count >= opts.maxWindows) break
+    if (opts.maxWindows !== undefined && count >= opts.maxWindows) {
+      if (!opts.throughQuiet || out.length > 0) break
+    }
     if (opts.untilFound && out.length > 0) break
   }
   return out

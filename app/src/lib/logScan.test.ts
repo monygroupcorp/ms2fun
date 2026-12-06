@@ -85,6 +85,47 @@ describe('scanBackward', () => {
   })
 })
 
+describe('scanBackward throughQuiet', () => {
+  it('walks past maxWindows while nothing is found, and stops at the first window that has posts', async () => {
+    const seen: bigint[] = []
+    const out = await scanBackward(
+      async (from) => {
+        seen.push(from)
+        return from === 11n ? ['old post'] : []
+      },
+      { latest: 100n, floor: 0n, window: 30n, maxWindows: 1, throughQuiet: true },
+    )
+    expect(seen).toEqual([71n, 41n, 11n])
+    expect(out).toEqual(['old post'])
+  })
+
+  it('still stops at maxWindows when the recent windows have posts', async () => {
+    let calls = 0
+    const out = await scanBackward(
+      async (from) => {
+        calls += 1
+        return [`${from}`]
+      },
+      { latest: 100n, floor: 0n, window: 30n, maxWindows: 2, throughQuiet: true },
+    )
+    expect(calls).toBe(2)
+    expect(out).toEqual(['71', '41'])
+  })
+
+  it('returns [] only once the floor is reached', async () => {
+    const seen: bigint[] = []
+    const out = await scanBackward(
+      async (from) => {
+        seen.push(from)
+        return []
+      },
+      { latest: 100n, floor: 0n, window: 30n, maxWindows: 1, throughQuiet: true },
+    )
+    expect(seen).toEqual([71n, 41n, 11n, 0n])
+    expect(out).toEqual([])
+  })
+})
+
 describe('scanBackward when a wide window is refused', () => {
   it('fetches the refused window again in FALLBACK_LOG_WINDOW pieces, newest first', async () => {
     const asked: Array<[bigint, bigint]> = []
