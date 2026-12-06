@@ -161,6 +161,7 @@ contract AaveEndowmentSepoliaForkTest is Test {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: address(0xB0B),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
         cfg.alignmentTargets = targets;

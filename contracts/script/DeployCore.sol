@@ -71,6 +71,11 @@ contract DeployCore is Script {
         bool deployUniVault;
         bool deployZAMMVault;
         address communityPayout; // endowment community destination; address(0) = pinned on the registry after deploy
+        // The WETH/token Uniswap V3 pool whose TWAP prices this token for every Uni and ZAMM vault's
+        // swap floor (`AlignmentRegistryV1.setReferencePool`), proved over `twapSeconds`. A vault's
+        // convert reverts `NoReferencePool` until one is pinned. address(0) = none pinned at deploy:
+        // the registry owner pins it later, or the token has no V3 pool that can serve one.
+        address referencePool;
         // The native-ETH pool the acquirer buys this token through when no quoted route applies: one
         // the quoter does not search (see `RouteAcquirer.Venue`). `noKnownVenue()` is none. Baked into
         // the `RouteAcquirer`; changing it means deploying another and rotating.
@@ -460,6 +465,17 @@ contract DeployCore is Script {
                     _vaultSalt(cfg.chainId, i, "AAVE", cfg.saltNonce), t.token, targetId
                 );
                 aaveVaults.push(aaveVault);
+            }
+
+            // The pin runs the registry's own probe: a pool the canonical V3 factory did not make, one
+            // that does not pair the token with WETH, or one with no TWAP over the window reverts the
+            // deploy here rather than every convert after it.
+            if (t.referencePool != address(0)) {
+                alignmentRegistry.setReferencePool(
+                    targetId,
+                    t.token,
+                    IAlignmentRegistry.ReferencePool({ pool: t.referencePool, kind: 0, twapWindow: cfg.twapSeconds })
+                );
             }
 
             if (t.deployUniVault) {
