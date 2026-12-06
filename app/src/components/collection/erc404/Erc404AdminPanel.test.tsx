@@ -205,7 +205,15 @@ function noCarveRights() {
 
 beforeEach(noCarveRights)
 
+// One wall clock per test. The schedule tests compare a bound the panel worked out at mount against
+// one the test works out later; with Date live, a second boundary between the two shifts a bound by
+// a minute. Only Date is faked, so waitFor and the panel's own intervals still run.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+})
+
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   mockBondingData.mockReset()
   mockNowSec.mockReset()
