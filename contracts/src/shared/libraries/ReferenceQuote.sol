@@ -17,8 +17,6 @@ library ReferenceQuote {
     uint8 internal constant V4_REFERENCE = 2;
 
     /// @notice ETH value of `amount` of `token` under `targetId`'s pinned reference.
-    /// @dev Kind 0 is one V3 TWAP. Kind 2 is two: `token` priced in its pair token from the V4 checkpoint,
-    ///      then that pair amount priced in ETH from the pair's own kind-0 reference, read live.
     function ethFor(
         IAlignmentRegistry registry,
         IVaultPriceValidator validator,
@@ -26,7 +24,21 @@ library ReferenceQuote {
         address token,
         uint256 amount
     ) internal view returns (uint256) {
-        IAlignmentRegistry.ReferencePool memory ref = registry.getReferencePool(targetId, token);
+        return ethFor(registry, validator, targetId, token, registry.getReferencePool(targetId, token), amount);
+    }
+
+    /// @notice ETH value of `amount` of `token` under `ref`, the reference already read for `(targetId, token)`.
+    /// @dev Kinds 0 and 1 are one TWAP, a V3 pool's or a ZAMM checkpoint's. Kind 2 is two: `token` priced in
+    ///      its pair token from the V4 checkpoint, then that pair amount priced in ETH from the pair's own
+    ///      kind-0 reference, read live.
+    function ethFor(
+        IAlignmentRegistry registry,
+        IVaultPriceValidator validator,
+        uint256 targetId,
+        address token,
+        IAlignmentRegistry.ReferencePool memory ref,
+        uint256 amount
+    ) internal view returns (uint256) {
         if (ref.pool == address(0)) revert NoReferencePool();
         if (ref.kind != V4_REFERENCE) {
             return validator.quoteEthForTokensVia(ref.pool, ref.kind, ref.twapWindow, token, amount);
