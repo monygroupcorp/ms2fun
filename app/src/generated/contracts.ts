@@ -926,6 +926,11 @@ export const alignmentRegistryV1Abi = [
     inputs: [
       { name: '_weth', internalType: 'address', type: 'address' },
       { name: '_v3Factory', internalType: 'address', type: 'address' },
+      {
+        name: '_zammCheckpointFactory',
+        internalType: 'address',
+        type: 'address',
+      },
       { name: '_v4Checkpoint', internalType: 'address', type: 'address' },
     ],
     stateMutability: 'nonpayable',
@@ -1397,6 +1402,13 @@ export const alignmentRegistryV1Abi = [
     stateMutability: 'view',
   },
   {
+    type: 'function',
+    inputs: [],
+    name: 'zammCheckpointFactory',
+    outputs: [{ name: '', internalType: 'address', type: 'address' }],
+    stateMutability: 'view',
+  },
+  {
     type: 'event',
     anonymous: false,
     inputs: [
@@ -1697,6 +1709,14 @@ export const alignmentRegistryV1Abi = [
   { type: 'error', inputs: [], name: 'ReferencePoolNotCanonical' },
   { type: 'error', inputs: [], name: 'ReferencePoolTokenMismatch' },
   { type: 'error', inputs: [], name: 'ReferencePoolUnusable' },
+  {
+    type: 'error',
+    inputs: [
+      { name: 'window', internalType: 'uint32', type: 'uint32' },
+      { name: 'maximum', internalType: 'uint32', type: 'uint32' },
+    ],
+    name: 'ReferenceTwapWindowTooLong',
+  },
   {
     type: 'error',
     inputs: [
@@ -10322,6 +10342,51 @@ export const iwethAbi = [
 ] as const
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// IZAMMReferenceCheckpoint
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+export const izammReferenceCheckpointAbi = [
+  {
+    type: 'function',
+    inputs: [],
+    name: 'MAX_WINDOW',
+    outputs: [{ name: '', internalType: 'uint32', type: 'uint32' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [],
+    name: 'currentCumulative',
+    outputs: [
+      { name: 'cumulative', internalType: 'uint256', type: 'uint256' },
+      { name: 'timestamp', internalType: 'uint32', type: 'uint32' },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [],
+    name: 'token',
+    outputs: [{ name: '', internalType: 'address', type: 'address' }],
+    stateMutability: 'view',
+  },
+] as const
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// IZAMMReferenceCheckpointFactory
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+export const izammReferenceCheckpointFactoryAbi = [
+  {
+    type: 'function',
+    inputs: [{ name: 'checkpoint', internalType: 'address', type: 'address' }],
+    name: 'isCheckpoint',
+    outputs: [{ name: '', internalType: 'bool', type: 'bool' }],
+    stateMutability: 'view',
+  },
+] as const
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // LiquidityDeployerModule
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -16908,6 +16973,15 @@ export const useReadAlignmentRegistryV1Weth =
   /*#__PURE__*/ createUseReadContract({
     abi: alignmentRegistryV1Abi,
     functionName: 'weth',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"zammCheckpointFactory"`
+ */
+export const useReadAlignmentRegistryV1ZammCheckpointFactory =
+  /*#__PURE__*/ createUseReadContract({
+    abi: alignmentRegistryV1Abi,
+    functionName: 'zammCheckpointFactory',
   })
 
 /**
@@ -26176,6 +26250,56 @@ export const useSimulateIwethDeposit = /*#__PURE__*/ createUseSimulateContract({
 export const useSimulateIwethWithdraw = /*#__PURE__*/ createUseSimulateContract(
   { abi: iwethAbi, functionName: 'withdraw' },
 )
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link izammReferenceCheckpointAbi}__
+ */
+export const useReadIzammReferenceCheckpoint =
+  /*#__PURE__*/ createUseReadContract({ abi: izammReferenceCheckpointAbi })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link izammReferenceCheckpointAbi}__ and `functionName` set to `"MAX_WINDOW"`
+ */
+export const useReadIzammReferenceCheckpointMaxWindow =
+  /*#__PURE__*/ createUseReadContract({
+    abi: izammReferenceCheckpointAbi,
+    functionName: 'MAX_WINDOW',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link izammReferenceCheckpointAbi}__ and `functionName` set to `"currentCumulative"`
+ */
+export const useReadIzammReferenceCheckpointCurrentCumulative =
+  /*#__PURE__*/ createUseReadContract({
+    abi: izammReferenceCheckpointAbi,
+    functionName: 'currentCumulative',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link izammReferenceCheckpointAbi}__ and `functionName` set to `"token"`
+ */
+export const useReadIzammReferenceCheckpointToken =
+  /*#__PURE__*/ createUseReadContract({
+    abi: izammReferenceCheckpointAbi,
+    functionName: 'token',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link izammReferenceCheckpointFactoryAbi}__
+ */
+export const useReadIzammReferenceCheckpointFactory =
+  /*#__PURE__*/ createUseReadContract({
+    abi: izammReferenceCheckpointFactoryAbi,
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link izammReferenceCheckpointFactoryAbi}__ and `functionName` set to `"isCheckpoint"`
+ */
+export const useReadIzammReferenceCheckpointFactoryIsCheckpoint =
+  /*#__PURE__*/ createUseReadContract({
+    abi: izammReferenceCheckpointFactoryAbi,
+    functionName: 'isCheckpoint',
+  })
 
 /**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__
