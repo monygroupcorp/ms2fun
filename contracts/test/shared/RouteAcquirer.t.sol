@@ -796,6 +796,16 @@ contract RouteAcquirerTest is Test {
         assertEq(router.lastFee(), 500, "the quoted pool");
     }
 
+    /// A quoted route short of the floor yields to the known pool. The known pool is one the quoter
+    /// cannot see, so a dust pool it can see would otherwise be dispatched and revert every buy.
+    function test_knownVenue_takesOverFromAQuotedRouteUnderTheFloor() public {
+        quoter.setBest(MockZQuoter.AMM.UNI_V4, 5, ETH_IN, 1e15);
+        router.setV4Out(500, 1e15);
+        router.setV4Out(uint24(KNOWN_FEE), 7e18);
+        assertEq(_callV4(_withKnown(address(quoter)), 5e18), 7e18);
+        _assertKnownLeg();
+    }
+
     /// Acquiring a token is family-independent: the ZAMM entry uses the same known pool.
     function test_knownVenue_usedByTheZammFamily() public {
         router.setV4Out(uint24(KNOWN_FEE), 7e18);
