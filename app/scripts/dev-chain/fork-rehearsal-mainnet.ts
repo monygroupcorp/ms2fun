@@ -784,7 +784,9 @@ function runValidator(env: NodeJS.ProcessEnv): string | undefined {
     })
     return undefined
   } catch (err) {
-    const out = String((err as { stdout?: Buffer }).stdout ?? '')
+    // forge prints the revert reason to stderr and the trace to stdout.
+    const { stdout, stderr } = err as { stdout?: Buffer; stderr?: Buffer }
+    const out = `${String(stdout ?? '')}${String(stderr ?? '')}`
     return /script failed: (.*)/.exec(out)?.[1]?.trim() ?? 'failed with no message'
   }
 }
