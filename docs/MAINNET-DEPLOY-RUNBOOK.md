@@ -127,15 +127,17 @@ Sepolia rehearsal was.
 
 Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11-17/` (f5fcfa65),
 `fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51) and
-`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17), all passing. The last is the launch gate:
-it is the first with the rotatable acquirer, and the first to rotate it (§6) through the Safe and the
-Timelock and then convert the CULT Uni vault twice. None is the freeze run: the rehearsal is re-run on
+`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17) and
+`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), all passing. The last is the launch gate: it
+is the first in which the deploy pins the reference pools (§7), and the first to convert every launch
+Uni vault that has one. The run before it was the first with the rotatable acquirer and the first to
+rotate it (§6) through the Safe and the Timelock. None is the freeze run: the rehearsal is re-run on
 the exact commit that will be broadcast.
 
 **Reference pools.** That run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
 CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's as it registers each target, and
-the rehearsal reads every pin back (step 9). MS2 and ZAMM have no V3 pool that can serve one and
+the 2026-12-06 run reads every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
 launch unpinned; §7 says what their vaults can and cannot do.
 
 ## 4. Launch day
