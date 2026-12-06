@@ -640,7 +640,7 @@ contract zRouter {
             if (!_useTransientBalance(address(this), firstToken, 0, need)) {
                 if (ethIn) {
                     if (msg.value < need) revert InvalidMsgVal();
-                    wrap(need); // wrap exactly what we need as WETH
+                    _wrapArrived(need); // wrap exactly what we need as WETH
                 } else {
                     safeTransferFrom(firstToken, msg.sender, address(this), need);
                 }
@@ -664,7 +664,7 @@ contract zRouter {
                         // if first hop, we already wrapped in pre-fund; otherwise wrap what we just got:
                         if (i != 0) {
                             if (address(this).balance < amount) revert BadSwap();
-                            wrap(amount);
+                            _wrapArrived(amount);
                         }
                         curIn = WETH;
                     } else if (curIn == WETH && _isETH(nextToken)) {
@@ -1064,22 +1064,27 @@ contract zRouter {
     // ** WETH HELPERS
 
     /// @notice Wrap ETH this transaction brought into the router; `amount == 0` wraps all of it.
-    /// @dev Bounded by the balance less the resting baseline, never the whole balance: the WETH credit
-    ///      this mints is spendable by `sweep`, so wrapping ETH an earlier transaction left here would
-    ///      hand it to whoever asks. ETH credit the wrapped wei backed is spent with it, so the same wei
-    ///      cannot be swept once as WETH and again as ETH.
+    /// @dev The WETH credit this mints is spendable by `sweep`; see {_wrapArrived} for the bound.
     function wrap(uint256 amount) public payable {
-        uint256 restingEth = _restingEth();
-        uint256 arrived = _changeOver(restingEth, address(0));
+        depositFor(WETH, 0, _wrapArrived(amount), address(this));
+    }
+
+    /// @dev Wrap `amount` (all of it when zero) of the ETH this transaction brought, and return it.
+    ///      Bounded by the balance less the resting baseline, never the whole balance, or wrapping ETH an
+    ///      earlier transaction left here would hand it to whoever asks. ETH credit the wrapped wei
+    ///      backed is spent with it, so the same wei cannot be swept once as WETH and again as ETH.
+    ///      Mints no WETH credit: `wrap` does, while `swapCurve` wraps WETH its route spends at once.
+    function _wrapArrived(uint256 amount) internal returns (uint256) {
+        uint256 arrived = _changeOver(_restingEth(), address(0));
         if (amount == 0) amount = arrived;
         require(amount <= arrived, Unauthorized());
         _safeTransferETH(WETH, amount);
-        depositFor(WETH, 0, amount, address(this));
         unchecked {
             uint256 credit = _transientBalance(address(0), 0);
             uint256 left = arrived - amount;
             if (credit > left) _useTransientBalance(address(this), address(0), 0, credit - left);
         }
+        return amount;
     }
 
     /// @notice Unwrap WETH this transaction credited to the router; `amount == 0` unwraps all of it.

@@ -491,4 +491,45 @@ contract H02ZRouterRestingTest is Test {
 
         assertEq(address(router).balance, STRANDED, "the victim's change stayed where it was");
     }
+
+    // ── swapCurve's pre-fund wrap ───────────────────────────────────────────────────────────────
+
+    function _restingWeth(uint256 amount) internal {
+        vm.deal(address(this), amount);
+        (bool ok,) = address(weth).call{ value: amount }("");
+        assertTrue(ok);
+        weth.transfer(address(router), amount);
+    }
+
+    /// The pre-fund wrap used to credit WETH the route then spent, on top of the chaining credit for
+    /// the output: one paid ETH backed two WETH of credit, the second swept out of resting WETH.
+    function test_Defended_CurvePrefundWrapLeavesNoCreditBehind() public {
+        _restingWeth(5 ether);
+
+        address[11] memory route;
+        route[0] = address(0);
+        route[1] = address(1);
+        route[2] = address(weth);
+        uint256[4][5] memory swapParams;
+        swapParams[0][2] = 8;
+        address[5] memory basePools;
+
+        vm.deal(attacker, 1 ether);
+        bytes[] memory calls = new bytes[](2);
+        calls[0] = abi.encodeCall(
+            zRouter.swapCurve, (address(router), false, route, swapParams, basePools, 1 ether, 0, type(uint256).max - 1)
+        );
+        calls[1] = abi.encodeCall(zRouter.sweep, (address(weth), 0, 2 ether, attacker));
+
+        vm.prank(attacker);
+        vm.expectRevert(zRouter.Unauthorized.selector);
+        router.multicall{ value: 1 ether }(calls);
+
+        // The honest amount still chains through.
+        calls[1] = abi.encodeCall(zRouter.sweep, (address(weth), 0, 1 ether, attacker));
+        vm.prank(attacker);
+        router.multicall{ value: 1 ether }(calls);
+        assertEq(weth.balanceOf(attacker), 1 ether, "the caller swept their own wrapped ETH");
+        assertEq(weth.balanceOf(address(router)), 5 ether, "and none of the resting WETH");
+    }
 }
