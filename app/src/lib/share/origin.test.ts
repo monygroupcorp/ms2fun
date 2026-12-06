@@ -14,10 +14,10 @@ describe('resolvePublicOrigin', () => {
     expect(resolvePublicOrigin('   ')).toBe(DEFAULT_PUBLIC_ORIGIN)
   })
 
-  it('defaults to a host this repository publishes to', () => {
-    // `CNAME` at the repository root names this host. A card cannot default to a host nobody
-    // chose, which is how `noesis.gwei.domains` came to be carded for a build that never served it.
-    expect(DEFAULT_PUBLIC_ORIGIN).toBe('https://ms2.fun')
+  it('defaults to the host that serves the app', () => {
+    // `ms2.fun` answers only a has-moved page now, so a card defaulting to it names an image that
+    // host 404s. The pinned build is served here and ships `icon-512.png` at its root.
+    expect(DEFAULT_PUBLIC_ORIGIN).toBe('https://noesis.gwei.domains')
   })
 
   it('takes a configured origin over the default', () => {

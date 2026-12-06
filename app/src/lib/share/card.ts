@@ -4,7 +4,8 @@
  * The runner (`scripts/check-share-card.ts`) does the filesystem reads; everything that decides
  * pass or fail lives here so it is covered by vitest rather than only by a build that happened to
  * be run. Nothing here knows an origin string, a title or a description — the guard asserts
- * structure and resolvability, never content, so a later decision about the origin never has to edit it.
+ * structure and resolvability, and where an origin matters (A7) the runner passes the set it
+ * accepts, so a later decision about the origin never has to edit this file.
  */
 
 /** The card tags a scraper reads. Declared by name so a missing one is named, not counted. */
@@ -111,4 +112,22 @@ export function readPngDimensions(bytes: Uint8Array): { width: number; height: n
   // IHDR is required to be the first chunk: 8-byte signature, 4-byte length, 4-byte type, then data.
   if (String.fromCharCode(...bytes.slice(12, 16)) !== 'IHDR') return null
   return { width: view.getUint32(16), height: view.getUint32(20) }
+}
+
+/**
+ * A7 — a card's origin must be one of the hosts that serve the build carrying it.
+ *
+ * The rest of this module knows no origin, and stays that way; the runner passes the set it knows
+ * serves the build. Without this, a card can be internally consistent and still name a host that
+ * forwards elsewhere, which is how the pinned card came to point its image at a host answering 404.
+ * Returns the offending origin, or null when the card's origin is served.
+ */
+export function findUnservedOrigin(
+  tags: Map<string, string>,
+  servedOrigins: readonly string[],
+): string | null {
+  const origin = originOf(tags.get('og:url') ?? '')
+  if (origin === null) return 'unparseable'
+  const served = new Set(servedOrigins.map((value) => originOf(value)))
+  return served.has(origin) ? null : origin
 }

@@ -4,8 +4,8 @@
  * A share card is fetched by a scraper with no page context, so `og:url`, `og:image` and
  * `twitter:image` have to name an absolute origin — and until now that origin was typed into
  * `index.html` three times. It was typed wrong: the markup pointed at `noesis.gwei.domains`, an
- * ENS-gateway front that answers 404 and is not ours, so every shared link rendered a title beside
- * a picture nobody could fetch. A typed origin also has no way to differ between a deploy that
+ * origin that did not serve the build carrying it, so every shared link rendered a title beside a
+ * picture nobody could fetch. A typed origin also has no way to differ between a deploy that
  * serves the brand domain and one that serves a preview or a pin.
  *
  * So the markup carries a placeholder, this resolves it from deployment config, and the build
@@ -20,11 +20,12 @@ export const PUBLIC_ORIGIN_PLACEHOLDER = '%VITE_PUBLIC_ORIGIN%'
 export const PUBLIC_ORIGIN_ENV_KEY = 'VITE_PUBLIC_ORIGIN'
 
 /**
- * Where the default build target is served. `CNAME` at the repository root names this host, and
- * `vite.config.ts` builds root-anchored (`base: '/'`) for it, so a build given no origin cards the
- * host this repository already publishes to rather than one nobody chose.
+ * Where the app is served. `ms2.fun` now answers only a has-moved page that forwards here, so a
+ * card naming it points at an image that host no longer serves. The pinned distribution is what
+ * this name resolves to, and it ships the card image at its root, so a build given no origin cards
+ * the host that actually serves it.
  */
-export const DEFAULT_PUBLIC_ORIGIN = 'https://ms2.fun'
+export const DEFAULT_PUBLIC_ORIGIN = 'https://noesis.gwei.domains'
 
 /**
  * Resolve the configured origin, or fall back to the default.
@@ -33,7 +34,7 @@ export const DEFAULT_PUBLIC_ORIGIN = 'https://ms2.fun'
  * query or fragment would emit a card that points somewhere the deployer did not mean, and a
  * misdirected card is worse than a failed build because nothing goes red until someone shares a
  * link. The returned value is `URL.origin` — scheme, host and port with no trailing slash — so
- * `https://ms2.fun/` and `https://ms2.fun` cannot produce two different sets of tags.
+ * `https://example.test/` and `https://example.test` cannot produce two different sets of tags.
  */
 export function resolvePublicOrigin(configured: string | undefined): string {
   const raw = configured?.trim() ?? ''

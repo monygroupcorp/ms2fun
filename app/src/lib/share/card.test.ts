@@ -5,6 +5,7 @@ import {
   extractMetaTags,
   findCardTagFaults,
   findOriginSplit,
+  findUnservedOrigin,
   isAbsoluteUrl,
   originOf,
   readPngDimensions,
@@ -161,5 +162,24 @@ describe('readPngDimensions', () => {
     const bytes = pngHeader(512, 512)
     bytes.set([0x49, 0x44, 0x41, 0x54], 12)
     expect(readPngDimensions(bytes)).toBeNull()
+  })
+})
+
+describe('findUnservedOrigin', () => {
+  const served = ['https://noesis.gwei.domains/', 'https://noesis.wei.domains/']
+  const card = (origin: string) =>
+    extractMetaTags(html({ 'og:url': origin, 'og:image': `${origin}/icon-512.png` }))
+
+  it('passes a card on a host that serves the build, with or without a trailing slash', () => {
+    expect(findUnservedOrigin(card('https://noesis.gwei.domains'), served)).toBeNull()
+    expect(findUnservedOrigin(card('https://noesis.wei.domains/'), served)).toBeNull()
+  })
+
+  it('names a host that forwards elsewhere instead of serving the build', () => {
+    expect(findUnservedOrigin(card('https://ms2.fun'), served)).toBe('https://ms2.fun')
+  })
+
+  it('refuses a card with no parseable og:url', () => {
+    expect(findUnservedOrigin(new Map(), served)).toBe('unparseable')
   })
 })
