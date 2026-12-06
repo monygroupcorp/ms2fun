@@ -45,14 +45,15 @@ interface IVaultPriceValidator {
     ) external view returns (uint256 proportion);
 
     /// @notice Quote the ETH value of `amount` of `token` from ONE pinned canonical pool's TWAP.
-    /// @dev Reads the pinned `pool`'s time-weighted mean tick over `window` seconds and converts it to
-    ///      ETH using canonical mean-tick fixed-point math. This NEVER returns 0 as a fail-open: if the
+    /// @dev Reads the pinned `pool`'s time-weighted average price over at least `window` seconds and
+    ///      converts it to ETH. This NEVER returns 0 as a fail-open: if the
     ///      pinned pool cannot produce a usable TWAP, it reverts (`ReferenceTwapUnavailable`); reverting
     ///      over failing open is the chosen tradeoff. Callers supply a registry-guaranteed usable pool. The validator does not read the
     ///      registry itself — the caller resolves the canonical `ReferencePool` and passes its params in.
     /// @param pool Pinned canonical pool to read the TWAP from (WETH/`token`, either token ordering)
-    /// @param kind Pool family: 0 = Uniswap V3 (`observe`), the only accepted value; anything else reverts.
-    ///             Carried so another oracle family can be added without moving this signature
+    /// @param kind Pool family: 0 = Uniswap V3 (`observe`); 1 = ZAMM, where `pool` is the pool's
+    ///             `ZAMMReferenceCheckpoint` and the TWAP is ZAMM's cumulative price against a checkpointed
+    ///             value at least `window` old; anything else reverts
     /// @param window TWAP lookback in seconds; 0 uses the validator's configured `twapSecondsAgo`
     /// @param token Token to price (the non-WETH leg of `pool`)
     /// @param amount Amount of `token` to value in ETH

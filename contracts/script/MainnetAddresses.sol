@@ -32,8 +32,11 @@ library MainnetAddresses {
     /// @dev ZAMM singleton, canonical CREATE2 deployment, V1. This is the version answering the
     ///      `IZAMM.addLiquidity` surface `ZAMMLiquidityDeployerModule` compiles against (verified on
     ///      a mainnet fork by `test/fork/LaunchDeployerGraduationFork.t.sol`). V0, which does not, is
-    ///      0x00000000000008882D72EfA6cCE4B6a40b24C860.
+    ///      `ZAMM_V0` below.
     address internal constant ZAMM_V1 = 0x000000000000040470635EB91b7CE4D132D616eD;
+    /// @dev ZAMM V0, the original singleton. Its pools keep trading, ZAMM's own token among them, and
+    ///      the ZAMM reference-price checkpoints read it; nothing here adds liquidity to it.
+    address internal constant ZAMM_V0 = 0x00000000000008882D72EfA6cCE4B6a40b24C860;
     /// @dev The ERC-6909 Coins ledger behind coins minted through ZAMM, ZAMM's own token among them: a
     ///      coin's id is its ERC-20's address, and that ERC-20 reads its balances from this ledger.
     address internal constant COINS = 0x0000000000009710cd229bF635c4500029651eE8;

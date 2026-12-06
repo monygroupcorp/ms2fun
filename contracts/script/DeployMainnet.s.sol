@@ -138,6 +138,10 @@ contract DeployMainnet is DeployCore {
         cfg.v3Factory = MainnetAddresses.V3_FACTORY;
         cfg.v2Factory = MainnetAddresses.V2_FACTORY;
         cfg.zamm = MainnetAddresses.ZAMM_V1;
+        // ZAMM's market is the V0 1% pool keyed by its Coins entry (the target's known venue above), so
+        // the deploy pins that pool as its reference price.
+        cfg.zammV0 = MainnetAddresses.ZAMM_V0;
+        cfg.zammCoins = MainnetAddresses.COINS;
         // The Aave endowment family. A zero stataToken gates the family off entirely (`DeployCore`
         // reads it as "this network has no endowment rail"). `cfg.aaveWeth` is unset: this token's
         // `asset()` is canonical WETH, so the field resolves to `cfg.weth` and `deploy()` asserts the match.

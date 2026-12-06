@@ -21,6 +21,7 @@ import { AlignmentEndowmentVaultFactory } from "../src/vaults/aave/AlignmentEndo
 import { IStataToken } from "../src/vaults/aave/AlignmentEndowmentVault.sol";
 import { UniswapVaultPriceValidator } from "../src/peripherals/UniswapVaultPriceValidator.sol";
 import { V4PriceCheckpoint } from "../src/peripherals/V4PriceCheckpoint.sol";
+import { ZAMMReferenceCheckpointFactory, ZAMMPoolKey } from "../src/peripherals/ZAMMReferenceCheckpoint.sol";
 import { RouteAcquirer } from "../src/shared/RouteAcquirer.sol";
 import { IVaultPriceValidator } from "../src/interfaces/IVaultPriceValidator.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
@@ -94,6 +95,11 @@ contract DeployCore is Script {
 
         // Vault AMM addresses — address(0) means that AMM isn't on this network, skip factory
         address zamm;
+        // The original ZAMM deployment and the Coins ledger its coin pools are keyed by. Read only by the
+        // ZAMM reference-price checkpoints, so a target whose market is a ZAMM pool is priced from that
+        // pool. address(0) = not on this network.
+        address zammV0;
+        address zammCoins;
         address aaveStataToken; // Aave WETH StaticATokenV2 (waEthWETH); address(0) = no endowment vault
         // WETH the Aave endowment family wraps into before supplying `aaveStataToken`. The vault wraps
         // ETH with this token and the stataToken then pulls its own `asset()`, so the two must be the
@@ -202,6 +208,7 @@ contract DeployCore is Script {
     address public safe;
     zRouter public zrouter;
     UniswapVaultPriceValidator public priceValidator;
+    ZAMMReferenceCheckpointFactory public zammCheckpointFactory;
     RouteAcquirer public routeAcquirer;
 
     // Vault factories
@@ -325,12 +332,18 @@ contract DeployCore is Script {
             )
         );
 
+        // The registry's kind-1 reference origin, so it exists before the registry that names it.
+        if (cfg.zamm != address(0) || cfg.zammV0 != address(0)) {
+            zammCheckpointFactory = new ZAMMReferenceCheckpointFactory(cfg.weth, cfg.zammCoins, cfg.zammV0, cfg.zamm);
+        }
         // The checkpoint kind-2 references read. Ownerless and permissionless; a network without a V4
         // PoolManager gets none, and the registry refuses kind-2 references there.
         if (cfg.v4PoolManager != address(0)) {
             v4PriceCheckpoint = new V4PriceCheckpoint(IPoolManager(cfg.v4PoolManager));
         }
-        alignmentRegistryImpl = new AlignmentRegistryV1(cfg.weth, cfg.v3Factory, address(v4PriceCheckpoint));
+        alignmentRegistryImpl = new AlignmentRegistryV1(
+            cfg.weth, cfg.v3Factory, address(zammCheckpointFactory), address(v4PriceCheckpoint)
+        );
         alignmentRegistry = AlignmentRegistryV1(
             _deployProxyCreate3(
                 address(alignmentRegistryImpl),
@@ -457,6 +470,7 @@ contract DeployCore is Script {
 
             uint256 targetId = alignmentRegistry.registerAlignmentTarget(t.name, t.description, "", assets);
             alignmentTargetIds.push(targetId);
+            _pinZAMMReference(cfg, t, targetId);
 
             // Aave endowment vault (ADR-0003): pin the target's community payout from config, then
             // deploy a per-target endowment vault clone. A zero payout is left unset and pinned on the
@@ -730,6 +744,29 @@ contract DeployCore is Script {
         }
     }
 
+    /// @dev A target whose known venue is a ZAMM pool trades there and not on Uniswap, so that pool is its
+    ///      reference price: its checkpoint is created and pinned as a kind-1 reference over the default
+    ///      window. The floor reads it once the checkpoint is a window old. Targets with no ZAMM venue, or
+    ///      a network without that ZAMM deployment, are left for the owner to pin.
+    function _pinZAMMReference(NetworkConfig memory cfg, AlignmentTargetConfig memory t, uint256 targetId) internal {
+        RouteAcquirer.VenueKind kind = t.knownVenue.kind;
+        if (kind != RouteAcquirer.VenueKind.ZAMM && kind != RouteAcquirer.VenueKind.ZAMM_V0) return;
+        address zamm = kind == RouteAcquirer.VenueKind.ZAMM_V0 ? cfg.zammV0 : cfg.zamm;
+        if (zamm == address(0) || address(zammCheckpointFactory) == address(0)) return;
+        // Native ETH is token0; the token is token1, as its own ERC-20 or as its Coins entry.
+        ZAMMPoolKey memory key = ZAMMPoolKey({
+            id0: 0,
+            id1: t.knownVenue.coinId,
+            token0: address(0),
+            token1: t.knownVenue.coin == address(0) ? t.token : t.knownVenue.coin,
+            feeOrHook: t.knownVenue.feeOrHook
+        });
+        address checkpoint = zammCheckpointFactory.create(zamm, key);
+        alignmentRegistry.setReferencePool(
+            targetId, t.token, IAlignmentRegistry.ReferencePool({ pool: checkpoint, kind: 1, twapWindow: 0 })
+        );
+    }
+
     /// @dev The targets' known venues, one entry per target that names one.
     function _knownVenues(NetworkConfig memory cfg) internal pure returns (RouteAcquirer.KnownVenue[] memory venues) {
         uint256 n;
@@ -764,6 +801,7 @@ contract DeployCore is Script {
         // address(0) where this network has no best-route quoter: the vaults use their fixed tier.
         vm.serializeAddress(c, "zQuoter", cfg.zQuoter);
         vm.serializeAddress(c, "RouteAcquirer", address(routeAcquirer));
+        vm.serializeAddress(c, "ZAMMReferenceCheckpointFactory", address(zammCheckpointFactory));
         vm.serializeAddress(c, "LaunchManager", address(launchManager));
         vm.serializeAddress(c, "CurveParamsComputer", address(curveParamsComputer));
         // The shared ERC-1155 collection implementation. Every collection is an EIP-1167 clone of
