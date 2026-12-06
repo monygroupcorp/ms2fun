@@ -47,6 +47,17 @@ Cloudflare Pages, git-connected with no secrets in this repository, the same pos
 `services/art/wrangler.toml` already documents for that service, is the remaining step and is the
 operator's call, not a build's).
 
+Verified locally (`pnpm build && pnpm pages:dev`, `wrangler` 4.171.0) against a real seeded
+Sepolia instance: `/11155111/shrimpsters` cards that collection's own title, 19%-vault description
+and IPFS art at `summary_large_image`; an unresolvable slug and every ordinary route still fall
+through unchanged. One thing that verification also found and did NOT fix, because it needs
+confirming against the real Cloudflare edge rather than guessed at here: `wrangler pages dev`
+refuses `public/_redirects`' `/* /index.html 200` rule as a detected "infinite loop" and answers
+every unmatched path 404 instead of falling back to the shell — which, if that is also real
+Cloudflare Pages behaviour and not a local-emulator quirk, breaks plain SPA routing (`/collections`
+etc.) the moment ms2.fun moves there, independently of this Function. Whoever does the cutover
+should check that first, against the actual edge, before relying on `_redirects` for it there.
+
 ## One command per chain
 
 Steps 1 and 2 below are one command, and the check after step 3 is another. The chain is named by

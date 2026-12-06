@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build && tsx scripts/check-precache.ts && tsx scripts/check-share-card.ts",
     "build:ipfs": "tsx scripts/ipfs-dist/assert-chain-set.ts && tsc -b && VITE_DIST_TARGET=ipfs vite build && tsx scripts/ipfs-dist/smoke.ts && tsx scripts/check-share-card.ts --pinned && tsx scripts/ipfs-dist/pack.ts",
     "preview": "vite preview",
+    "pages:dev": "wrangler pages dev dist --compatibility-date=2026-12-01",
     "typecheck": "tsc -b",
     "lint": "eslint . && stylelint \"src/**/*.css\"",
     "lint:css": "stylelint \"src/**/*.css\"",
@@ -80,7 +81,8 @@
     "typescript-eslint": "^8.62.0",
     "vite": "^8.3.6",
     "vite-plugin-pwa": "^1.3.0",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.171.0"
   },
   "pnpm": {
     "overrides": {
@@ -100,7 +102,8 @@
       "serialize-javascript": "^7.1.3"
     },
     "onlyBuiltDependencies": [
-      "esbuild"
+      "esbuild",
+      "workerd"
     ]
   }
 }
