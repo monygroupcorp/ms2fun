@@ -33,6 +33,47 @@ contract StubToken {
     }
 }
 
+/// @dev An ERC-20 with balances, for the snwap legs whose credit is a measured balance change.
+contract StubERC20 {
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        allowance[from][msg.sender] -= amount;
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        return true;
+    }
+}
+
+/// @dev A snwap executor: pays its tokens in either straight to the router, or through the router's
+///      own `deposit`, which credits them itself.
+contract StubExecutor {
+    function send(StubERC20 token, address router, uint256 amount) external {
+        token.transfer(router, amount);
+    }
+
+    function depositInto(StubERC20 token, zRouter router, uint256 amount) external {
+        token.approve(address(router), amount);
+        router.deposit(address(token), 0, amount);
+    }
+}
+
 /// @dev A zAMM that consumes exactly 1 wei of input and reports that as its amountIn, so an exact-out
 ///      leg paid 1 ETH leaves 1 ether - 1 wei sitting in the router.
 contract StubZAMM {
@@ -72,6 +113,10 @@ contract StubZAMM {
  *           the same wei could be swept once as WETH and again as ETH.
  *         - `unwrap`: ungated, it turned a resting WETH balance into ETH above the baseline, where
  *           `wrap` read it as this transaction's own.
+ *         - `snwap` / `snwapMulti` with `recipient == address(this)`: the output credit is the router's
+ *           balance change across the executor call, and an executor that re-enters `deposit` had
+ *           that arrival credited twice, once by `deposit` and once by the snwap leg. `snwapMulti`
+ *           did the same for a token listed twice in `tokensOut`.
  *
  * @dev    Every test here runs isolated: each top-level call is its own transaction, so transient
  *         storage (the credit and the baseline) clears between the victim and the attacker as it does
@@ -336,5 +381,114 @@ contract H02ZRouterRestingTest is Test {
         vm.prank(owner);
         router.unwrap(0);
         assertEq(address(router).balance, 1 ether, "the owner unwrapped the stray balance");
+    }
+
+    // ── snwap's measured output credit ──────────────────────────────────────────────────────────
+
+    function _restingToken() internal returns (StubERC20 token, StubExecutor executor) {
+        token = new StubERC20();
+        executor = new StubExecutor();
+        token.mint(address(router), 5 ether); // resting, left by an earlier transaction
+        token.mint(address(executor), 1 ether); // the caller's own, paid in through the executor
+    }
+
+    /// An executor that pays 1 token in through `deposit` must not leave the router crediting 2.
+    function test_Defended_SnwapDoesNotRecreditAReentrantDeposit() public {
+        (StubERC20 token, StubExecutor executor) = _restingToken();
+
+        bytes[] memory calls = new bytes[](2);
+        calls[0] = abi.encodeCall(
+            zRouter.snwap,
+            (
+                address(0),
+                0,
+                address(router),
+                address(token),
+                0,
+                address(executor),
+                abi.encodeCall(StubExecutor.depositInto, (token, router, 1 ether))
+            )
+        );
+        calls[1] = abi.encodeCall(zRouter.sweep, (address(token), 0, 2 ether, attacker));
+
+        vm.prank(attacker);
+        vm.expectRevert(zRouter.Unauthorized.selector);
+        router.multicall(calls);
+
+        assertEq(token.balanceOf(attacker), 0, "the attacker took none of the resting tokens");
+    }
+
+    /// The same arrival listed twice in `snwapMulti`'s `tokensOut` is credited once.
+    function test_Defended_SnwapMultiCreditsATokenListedTwiceOnce() public {
+        (StubERC20 token, StubExecutor executor) = _restingToken();
+
+        address[] memory tokensOut = new address[](2);
+        tokensOut[0] = address(token);
+        tokensOut[1] = address(token);
+        uint256[] memory amountsOutMin = new uint256[](2);
+
+        bytes[] memory calls = new bytes[](2);
+        calls[0] = abi.encodeCall(
+            zRouter.snwapMulti,
+            (
+                address(0),
+                0,
+                address(router),
+                tokensOut,
+                amountsOutMin,
+                address(executor),
+                abi.encodeCall(StubExecutor.send, (token, address(router), 1 ether))
+            )
+        );
+        calls[1] = abi.encodeCall(zRouter.sweep, (address(token), 0, 2 ether, attacker));
+
+        vm.prank(attacker);
+        vm.expectRevert(zRouter.Unauthorized.selector);
+        router.multicall(calls);
+    }
+
+    /// The honest snwap: what the executor delivers to the router is credited once and sweepable.
+    function test_SnwapStillCreditsWhatTheExecutorDelivers() public {
+        (StubERC20 token, StubExecutor executor) = _restingToken();
+
+        bytes[] memory calls = new bytes[](2);
+        calls[0] = abi.encodeCall(
+            zRouter.snwap,
+            (
+                address(0),
+                0,
+                address(router),
+                address(token),
+                1 ether,
+                address(executor),
+                abi.encodeCall(StubExecutor.send, (token, address(router), 1 ether))
+            )
+        );
+        calls[1] = abi.encodeCall(zRouter.sweep, (address(token), 0, 1 ether, attacker));
+
+        vm.prank(attacker);
+        router.multicall(calls);
+
+        assertEq(token.balanceOf(attacker), 1 ether, "the caller swept what the executor delivered");
+        assertEq(token.balanceOf(address(router)), 5 ether, "and nothing that was resting");
+    }
+
+    /// A snwap that delivers nothing mints no credit, so chaining it into `wrap(0)` and a sweep
+    /// still finds none.
+    function test_Defended_EmptySnwapThenWrapCannotTakeRestingEth() public {
+        _strandChange();
+
+        bytes[] memory calls = new bytes[](3);
+        calls[0] = abi.encodeCall(
+            zRouter.snwap, (address(0), 0, address(router), address(0), 0, attacker, abi.encodeWithSignature("hold()"))
+        );
+        calls[1] = abi.encodeCall(zRouter.wrap, (0));
+        calls[2] = abi.encodeCall(zRouter.sweep, (address(weth), 0, STRANDED, attacker));
+
+        vm.prank(attacker);
+        vm.expectRevert(zRouter.Unauthorized.selector);
+        router.multicall(calls);
+
+        assertEq(address(router).balance, STRANDED, "the victim's change stayed where it was");
     }
 }

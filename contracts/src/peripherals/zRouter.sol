@@ -1229,6 +1229,7 @@ contract zRouter {
         bytes calldata executorData
     ) public payable returns (uint256 amountOut) {
         uint256 initialBalance = tokenOut == address(0) ? recipient.balance : balanceOfAccount(tokenOut, recipient);
+        uint256 initialCredit = _transientBalance(tokenOut, 0);
 
         if (tokenIn != address(0)) {
             if (amountIn != 0) {
@@ -1252,7 +1253,19 @@ contract zRouter {
         uint256 finalBalance = tokenOut == address(0) ? recipient.balance : balanceOfAccount(tokenOut, recipient);
         amountOut = finalBalance - initialBalance;
         if (amountOut < amountOutMin) revert SnwapSlippage(tokenOut, amountOut, amountOutMin);
-        if (recipient == address(this)) depositFor(tokenOut, 0, amountOut, address(this));
+        if (recipient == address(this)) _creditArrival(tokenOut, amountOut, initialCredit);
+    }
+
+    /// @dev Credit the part of an `arrived` balance gain that is not credited already. The executor
+    ///      may re-enter the router (a `deposit`, a leg shipping its output here), and those calls
+    ///      credit what they bring themselves; counting the same arrival again would mint a credit
+    ///      spendable out of the router's resting balance.
+    function _creditArrival(address token, uint256 arrived, uint256 creditBefore) internal {
+        uint256 creditNow = _transientBalance(token, 0);
+        unchecked {
+            uint256 gained = creditNow > creditBefore ? creditNow - creditBefore : 0;
+            if (arrived > gained) depositFor(token, 0, arrived - gained, address(this));
+        }
     }
 
     function snwapMulti(
@@ -1266,8 +1279,10 @@ contract zRouter {
     ) public payable returns (uint256[] memory amountsOut) {
         uint256 len = tokensOut.length;
         uint256[] memory initBals = new uint256[](len);
+        uint256[] memory initCredits = new uint256[](len);
         for (uint256 i; i != len; ++i) {
             initBals[i] = tokensOut[i] == address(0) ? recipient.balance : balanceOfAccount(tokensOut[i], recipient);
+            initCredits[i] = _transientBalance(tokensOut[i], 0);
         }
 
         if (tokenIn != address(0)) {
@@ -1297,9 +1312,8 @@ contract zRouter {
             if (amountsOut[i] < amountsOutMin[i]) {
                 revert SnwapSlippage(tokensOut[i], amountsOut[i], amountsOutMin[i]);
             }
-            if (recipient == address(this)) {
-                depositFor(tokensOut[i], 0, amountsOut[i], address(this));
-            }
+            // Read against the credit as it stands now, so a token listed twice is credited once.
+            if (recipient == address(this)) _creditArrival(tokensOut[i], amountsOut[i], initCredits[i]);
         }
     }
 
