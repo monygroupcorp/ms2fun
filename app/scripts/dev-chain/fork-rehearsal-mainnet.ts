@@ -20,6 +20,8 @@
  *   9. the reference pools `DeployMainnet` pinned, read back off the registry for every launch target
  *      against the pools it names, and every launch Uni vault converting 0.05 ETH once: a pinned
  *      target's vault converts, and an unpinned one's reverts `NoReferencePool`, as the runbook says;
+ *  10. `ValidateMainnet`, the read-only check of the live deploy after launch: green on what the
+ *      rehearsal leaves, and red on four forks each altered in one of the places it checks;
  *
  * and writes the record to `contracts/deployments/fork-rehearsal-<date>/`. Any failed step exits
  * non-zero, and so does any registry whose owner is not the Timelock.
@@ -772,6 +774,143 @@ async function referencePoolsAndConverts(record: DeployRecord) {
   return pins
 }
 
+/** `ValidateMainnet.run()` against the fork: the message it failed with, or `undefined` when green. */
+function runValidator(env: NodeJS.ProcessEnv): string | undefined {
+  try {
+    execFileSync('forge', ['script', 'script/ValidateMainnet.s.sol', '--rpc-url', rpcUrl], {
+      cwd: contractsDir,
+      stdio: 'pipe',
+      env,
+    })
+    return undefined
+  } catch (err) {
+    const out = String((err as { stdout?: Buffer }).stdout ?? '')
+    return /script failed: (.*)/.exec(out)?.[1]?.trim() ?? 'failed with no message'
+  }
+}
+
+/**
+ * The read-only validator the live deploy is checked with after launch (`ValidateMainnet`), run here
+ * against the state the rehearsal leaves: it must read green. Then the validator is shown to read
+ * red, once per thing it checks, each on a fork altered in one place and reverted afterwards with
+ * `evm_snapshot` / `evm_revert`:
+ *
+ *   - registry: the MasterRegistry proxy's implementation slot cleared;
+ *   - presets:  NICHE's rung moved to HYPE's, the change the preset-ladder fix undid;
+ *   - owners:   one contract's ownership handed from the Timelock to an outside address;
+ *   - acquirer: one roster vault moved back onto the deploy's first acquirer, a rotation that left a
+ *               vault behind.
+ *
+ * The alterations are fork-only writes made as the Timelock by impersonation; nothing in them is a
+ * procedure. A red that does not name what was altered fails the rehearsal, as does a green one.
+ */
+async function validateDeploy(record: DeployRecord, timelock: Address) {
+  const env = {
+    ...forgeEnv,
+    DEPLOY_RECORD: resolve(recordDir, 'mainnet.json'),
+    TIMELOCK_ADDRESS: timelock,
+  }
+  console.log('\n▶ forge script script/ValidateMainnet.s.sol')
+  const green = runValidator(env)
+  if (green !== undefined)
+    throw new Error(`ValidateMainnet reads the rehearsed deploy red: ${green}`)
+  console.log('✓ ValidateMainnet reads the rehearsed deploy green')
+
+  const uniVaults = (JSON.parse(record.vaults) as { address: Address; type: string }[]).filter(
+    (v) => v.type === 'UNIv4',
+  )
+  const leftBehind = uniVaults[uniVaults.length - 1]
+  if (!leftBehind) throw new Error('the record has no Uni vault')
+  const asTimelock = (to: Address, data: Hex) => async () => {
+    await testClient.setBalance({ address: timelock, value: parseEther('1') })
+    const hash = await walletClient.sendTransaction({ account: timelock, to, data, chain })
+    const receipt = await publicClient.waitForTransactionReceipt({ hash })
+    if (receipt.status !== 'success') throw new Error(`alteration ${hash} reverted`)
+  }
+  const alterations: { name: string; expect: RegExp; alter: () => Promise<void> }[] = [
+    {
+      name: 'registry: the MasterRegistry proxy points at no implementation',
+      expect: /^MasterRegistry: the proxy points at no implementation/,
+      alter: () =>
+        testClient.setStorageAt({
+          address: record.contracts.MasterRegistry,
+          index: IMPLEMENTATION_SLOT,
+          value: `0x${'00'.repeat(32)}`,
+        }),
+    },
+    {
+      name: "presets: NICHE carries HYPE's rung",
+      expect: /^preset 0: unitPerNFT is not the shipped rung/,
+      alter: asTimelock(
+        record.contracts.LaunchManager,
+        encodeFunctionData({
+          abi: parseAbi([
+            'function setPreset(uint256 presetId, (uint256 targetETH, uint256 unitPerNFT, uint256 liquidityReserveBps, address curveComputer, bool active) preset)',
+          ]),
+          functionName: 'setPreset',
+          args: [
+            0n,
+            {
+              targetETH: parseEther('5'),
+              unitPerNFT: 1000n,
+              liquidityReserveBps: 1000n,
+              curveComputer: record.contracts.CurveParamsComputer,
+              active: true,
+            },
+          ],
+        }),
+      ),
+    },
+    {
+      name: 'owners: CurveParamsComputer handed to an outside address',
+      expect: /^CurveParamsComputer: owned by 0x[0-9a-fA-F]{40}, not the Timelock/,
+      alter: asTimelock(
+        record.contracts.CurveParamsComputer,
+        encodeFunctionData({
+          abi: parseAbi(['function transferOwnership(address)']),
+          functionName: 'transferOwnership',
+          args: [labelAddress('fork-rehearsal.outsider')],
+        }),
+      ),
+    },
+    {
+      name: "acquirer: one Uni vault left on the deploy's first acquirer",
+      expect: /: left on another acquirer$/,
+      alter: asTimelock(
+        record.factories.UNI,
+        encodeFunctionData({
+          abi: parseAbi(['function setVaultAcquirer(address vault, address acquirer)']),
+          functionName: 'setVaultAcquirer',
+          args: [leftBehind.address, record.contracts.RouteAcquirer],
+        }),
+      ),
+    },
+  ]
+
+  const reds: { alteration: string; validatorSaid: string }[] = []
+  for (const a of alterations) {
+    const id = await testClient.snapshot()
+    try {
+      await a.alter()
+      const said = runValidator(env)
+      if (said === undefined)
+        throw new Error(`ValidateMainnet reads green on a fork where ${a.name}`)
+      if (!a.expect.test(said))
+        throw new Error(
+          `ValidateMainnet reads red where ${a.name}, but for another reason: ${said}`,
+        )
+      reds.push({ alteration: a.name, validatorSaid: said })
+      console.log(`✓ red where ${a.name}: ${said}`)
+    } finally {
+      await testClient.revert({ id })
+    }
+  }
+  const after = runValidator(env)
+  if (after !== undefined) throw new Error(`ValidateMainnet reads red after the reverts: ${after}`)
+  console.log('✓ green again once every alteration is reverted')
+  return { green: true, redOnAlteredFork: reds }
+}
+
 async function main(): Promise<void> {
   if (existsSync(LIVE_RECORD)) {
     throw new Error(
@@ -1085,6 +1224,9 @@ async function main(): Promise<void> {
     // ── 9. The reference pools, and a convert on every launch Uni vault ──
     const referencePools = await referencePoolsAndConverts(record)
 
+    // ── 10. The post-launch validator ──
+    const validation = await validateDeploy(record, timelock)
+
     // ── The record ──
     const deployerSpent = DEPLOYER_FUNDING - (await publicClient.getBalance({ address: deployer }))
     const deployerSteps = ['DeployMainnet', 'DeployTimelock', 'MigrateOwnership phase 2']
@@ -1130,6 +1272,7 @@ async function main(): Promise<void> {
       collections,
       acquirerRotation,
       referencePools,
+      validation,
     }
     writeFileSync(resolve(recordDir, 'rehearsal.json'), `${JSON.stringify(rehearsal, null, 2)}\n`)
     rmSync(statePath)
