@@ -62,6 +62,7 @@ contract DeployAnvil is DeployCore {
             deployZAMMVault: true,
             // local-only deterministic placeholder community payout (a real deploy passes the actual address)
             communityPayout: address(uint160(uint256(keccak256(abi.encode("ms2.community", MS2_TOKEN))))),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
         targets[1] = AlignmentTargetConfig({
@@ -75,6 +76,7 @@ contract DeployAnvil is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(uint160(uint256(keccak256(abi.encode("ms2.community", CULT_TOKEN))))),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
         // ── The artist endowments ────────────────────────────────────────────────────────────────
@@ -88,6 +90,7 @@ contract DeployAnvil is DeployCore {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: ArtistEndowments.payout(ArtistEndowments.PARADILF_SLUG),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
         targets[3] = AlignmentTargetConfig({
@@ -98,6 +101,7 @@ contract DeployAnvil is DeployCore {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: ArtistEndowments.payout(ArtistEndowments.PETRAVOICE_SLUG),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
 

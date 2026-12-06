@@ -46,6 +46,7 @@ contract DeployCoreTest is Test {
             deployUniVault: true,
             deployZAMMVault: false,
             communityPayout: address(0), // not needed in deploy test
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
 

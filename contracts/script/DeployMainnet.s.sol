@@ -48,6 +48,20 @@ contract DeployMainnet is DeployCore {
     address internal constant SPX6900_TOKEN = 0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C;
     address internal constant MOG_TOKEN = 0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a;
     address internal constant ZAMM_TOKEN = 0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED;
+    // The reference pools: each target's deepest WETH/token Uniswap V3 pool, whose 30-minute TWAP is
+    // the price floor of every Uni and ZAMM vault's swaps (`AlignmentTargetConfig.referencePool`).
+    // Measured on mainnet at block 26,572,060, the TWAP against the token's deep venue:
+    //   CULT     1%   ~1,105 WETH, the pool `VaultAcquireLegFork` buys through
+    //   SPX6900  0.3%    ~29 WETH, within 0.15% of the WETH/SPX V2 pair (~2,451 WETH)
+    //   MOG      1%     ~1.2 WETH, within 0.8% of the WETH/MOG V2 pair (~1,164 WETH); the deepest V3 tier
+    // MS2 and ZAMM are left unpinned, and their vaults cannot convert until one is: the registry reads
+    // V3 alone (kind 0), and neither trades there. ZAMM's market is a ZAMM pool, whose price
+    // accumulators could serve a ZAMM reference kind; MS2's is the hookless V4 CULT/MS2 1% pool, which
+    // keeps no price history at all. MS2's only V3 pool (1%, 0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402) is empty and
+    // sits at the minimum tick. See the runbook, section 7.
+    address internal constant CULT_REFERENCE_POOL = 0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2;
+    address internal constant SPX6900_REFERENCE_POOL = 0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3;
+    address internal constant MOG_REFERENCE_POOL = 0x7832310Cd0de39c4cE0A635F34d9a4B5b47fd434;
     // ZAMM trades against native ETH on the original ZAMM deployment (V0), in the 1% pool keyed by
     // its Coins ledger entry: token1 is the Coins contract and id1 is the token's address, the ledger
     // the ZAMM ERC-20 reads its balances from. The quoter searches ZAMM by the ERC-20 key, so it
@@ -64,6 +78,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: CULT_REFERENCE_POOL,
             knownVenue: noKnownVenue()
         });
         targets[1] = AlignmentTargetConfig({
@@ -74,6 +89,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
         targets[2] = AlignmentTargetConfig({
@@ -84,6 +100,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: SPX6900_REFERENCE_POOL,
             knownVenue: noKnownVenue()
         });
         targets[3] = AlignmentTargetConfig({
@@ -94,6 +111,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: MOG_REFERENCE_POOL,
             knownVenue: noKnownVenue()
         });
         targets[4] = AlignmentTargetConfig({
@@ -104,6 +122,7 @@ contract DeployMainnet is DeployCore {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: address(0),
             knownVenue: RouteAcquirer.Venue({
                 kind: RouteAcquirer.VenueKind.ZAMM_V0,
                 feeOrHook: ZAMM_V0_FEE_OR_HOOK,
