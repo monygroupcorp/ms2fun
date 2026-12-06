@@ -10716,6 +10716,50 @@ export const liquidityDeployerModuleAbi = [
     anonymous: false,
     inputs: [
       {
+        name: 'instance',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'creator',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'amount',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+    ],
+    name: 'LpFeeCoinPaidToCreator',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
+        name: 'instance',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'amount',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+    ],
+    name: 'LpFeeCoinReturnedToInstance',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
         name: 'lpFeeRate',
         internalType: 'uint24',
         type: 'uint24',
@@ -26561,6 +26605,24 @@ export const useWatchLiquidityDeployerModuleLiquidityDeployedEvent =
   /*#__PURE__*/ createUseWatchContractEvent({
     abi: liquidityDeployerModuleAbi,
     eventName: 'LiquidityDeployed',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"LpFeeCoinPaidToCreator"`
+ */
+export const useWatchLiquidityDeployerModuleLpFeeCoinPaidToCreatorEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'LpFeeCoinPaidToCreator',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"LpFeeCoinReturnedToInstance"`
+ */
+export const useWatchLiquidityDeployerModuleLpFeeCoinReturnedToInstanceEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'LpFeeCoinReturnedToInstance',
   })
 
 /**
