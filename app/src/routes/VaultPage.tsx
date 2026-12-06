@@ -6,7 +6,7 @@
  * (`CommunityPayoutPanel`), the protocol's own accrued cut (`VaultDeliveries`), the collections
  * aligned to it, and a board channel (post about the vault). The board channel is free:
  * GlobalMessageRegistry's
- * post/postBatch accept ANY address as a channel, so it's just MessageFeed + MessageComposer keyed on
+ * post/postBatch accept ANY address as a channel, so it's just MessageFeed + ActivityComposer keyed on
  * the vault address.
  */
 import { ART_BOX } from '../lib/metadata'
