@@ -10286,6 +10286,16 @@ export const liquidityDeployerModuleAbi = [
   },
   {
     type: 'function',
+    inputs: [{ name: 'instance', internalType: 'address', type: 'address' }],
+    name: 'collectLpFees',
+    outputs: [
+      { name: 'ethAmount', internalType: 'uint256', type: 'uint256' },
+      { name: 'coinAmount', internalType: 'uint256', type: 'uint256' },
+    ],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
     inputs: [
       { name: 'pendingOwner', internalType: 'address', type: 'address' },
     ],
@@ -10333,6 +10343,16 @@ export const liquidityDeployerModuleAbi = [
     inputs: [{ name: 'instance', internalType: 'address', type: 'address' }],
     name: 'graduationHook',
     outputs: [{ name: 'hook', internalType: 'address', type: 'address' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [{ name: 'instance', internalType: 'address', type: 'address' }],
+    name: 'graduationLp',
+    outputs: [
+      { name: 'token', internalType: 'address', type: 'address' },
+      { name: 'vault', internalType: 'address', type: 'address' },
+    ],
     stateMutability: 'view',
   },
   {
@@ -10491,7 +10511,7 @@ export const liquidityDeployerModuleAbi = [
   },
   {
     type: 'function',
-    inputs: [{ name: '', internalType: 'bytes', type: 'bytes' }],
+    inputs: [{ name: 'data', internalType: 'bytes', type: 'bytes' }],
     name: 'unlockCallback',
     outputs: [{ name: '', internalType: 'bytes', type: 'bytes' }],
     stateMutability: 'nonpayable',
@@ -10703,6 +10723,81 @@ export const liquidityDeployerModuleAbi = [
       },
     ],
     name: 'LpFeeRateUpdated',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
+        name: 'vault',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'creator',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'amount',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+    ],
+    name: 'LpFeeReturnedToCreator',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
+        name: 'vault',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'instance',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'amount',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+    ],
+    name: 'LpFeeVaultContribution',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
+        name: 'instance',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
+        name: 'ethAmount',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+      {
+        name: 'coinAmount',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+    ],
+    name: 'LpFeesCollected',
   },
   {
     type: 'event',
@@ -10948,6 +11043,7 @@ export const liquidityDeployerModuleAbi = [
   { type: 'error', inputs: [], name: 'LpFeeRateTooHigh' },
   { type: 'error', inputs: [], name: 'NewOwnerIsZeroAddress' },
   { type: 'error', inputs: [], name: 'NoETHForPool' },
+  { type: 'error', inputs: [], name: 'NoGraduationPosition' },
   { type: 'error', inputs: [], name: 'NoHandoverRequest' },
   { type: 'error', inputs: [], name: 'NoPendingVaultCut' },
   { type: 'error', inputs: [], name: 'NoTokensForPool' },
@@ -25955,6 +26051,15 @@ export const useReadLiquidityDeployerModuleGraduationHook =
   })
 
 /**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"graduationLp"`
+ */
+export const useReadLiquidityDeployerModuleGraduationLp =
+  /*#__PURE__*/ createUseReadContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'graduationLp',
+  })
+
+/**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"hookFeeBips"`
  */
 export const useReadLiquidityDeployerModuleHookFeeBips =
@@ -26084,6 +26189,15 @@ export const useWriteLiquidityDeployerModuleCancelOwnershipHandover =
   /*#__PURE__*/ createUseWriteContract({
     abi: liquidityDeployerModuleAbi,
     functionName: 'cancelOwnershipHandover',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"collectLpFees"`
+ */
+export const useWriteLiquidityDeployerModuleCollectLpFees =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'collectLpFees',
   })
 
 /**
@@ -26225,6 +26339,15 @@ export const useSimulateLiquidityDeployerModuleCancelOwnershipHandover =
   /*#__PURE__*/ createUseSimulateContract({
     abi: liquidityDeployerModuleAbi,
     functionName: 'cancelOwnershipHandover',
+  })
+
+/**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `functionName` set to `"collectLpFees"`
+ */
+export const useSimulateLiquidityDeployerModuleCollectLpFees =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: liquidityDeployerModuleAbi,
+    functionName: 'collectLpFees',
   })
 
 /**
@@ -26447,6 +26570,33 @@ export const useWatchLiquidityDeployerModuleLpFeeRateUpdatedEvent =
   /*#__PURE__*/ createUseWatchContractEvent({
     abi: liquidityDeployerModuleAbi,
     eventName: 'LpFeeRateUpdated',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"LpFeeReturnedToCreator"`
+ */
+export const useWatchLiquidityDeployerModuleLpFeeReturnedToCreatorEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'LpFeeReturnedToCreator',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"LpFeeVaultContribution"`
+ */
+export const useWatchLiquidityDeployerModuleLpFeeVaultContributionEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'LpFeeVaultContribution',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link liquidityDeployerModuleAbi}__ and `eventName` set to `"LpFeesCollected"`
+ */
+export const useWatchLiquidityDeployerModuleLpFeesCollectedEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: liquidityDeployerModuleAbi,
+    eventName: 'LpFeesCollected',
   })
 
 /**
