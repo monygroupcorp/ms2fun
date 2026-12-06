@@ -1,0 +1,33 @@
+# Checkpoint keeper — deployment template.
+#
+# THIS FILE CARRIES NO ACCOUNT IDENTIFIER, CREDENTIAL OR RPC URL, and it must stay that way. A
+# deployment sets them in its own environment:
+#
+#   account_id          -> CLOUDFLARE_ACCOUNT_ID in the environment, never here
+#   RPC_URL             -> `wrangler secret put RPC_URL` (most RPC URLs carry a key)
+#   KEEPER_PRIVATE_KEY  -> `wrangler secret put KEEPER_PRIVATE_KEY`, a key that holds gas money and
+#                          nothing else (see README.md)
+#
+# See README.md for why this cadence, who pays, and the order it must start in relative to the
+# Timelock batch that pins MS2's reference.
+
+name = "noesis-checkpoint-keeper"
+main = "src/worker.ts"
+compatibility_date = "2026-09-01"
+
+# Every minute. Each run records only the pools whose newest record is RECORD_AFTER_SECONDS old.
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+CHAIN_ID = "1"
+# The deploy's V4PriceCheckpoint (`contracts.V4PriceCheckpoint` in deployments/mainnet.json). Empty
+# until that deploy exists; the keeper refuses to run without it.
+CHECKPOINT = ""
+# MS2's canonical market: the hookless CULT/MS2 1% / 200 V4 pool. Comma-separated if more are priced
+# through kind-2 references later.
+POOL_IDS = "0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33"
+# 60 to 204. 150 keeps every record inside 300s with one missed run to spare; see src/keeper.ts.
+RECORD_AFTER_SECONDS = "150"
+# /health answers 503 below this: 0.1 ETH, about five days of records at a 1 gwei base fee.
+MIN_BALANCE_WEI = "100000000000000000"
