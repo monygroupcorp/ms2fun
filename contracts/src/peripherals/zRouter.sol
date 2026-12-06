@@ -897,6 +897,9 @@ contract zRouter {
         // ETH nobody sent, spendable out of the router's own balance. A zero-value, zero-amount native
         // call is legal and credits nothing, which the multicall no-op shapes rely on.
         if (token == address(0)) require(msg.value == amount, InvalidMsgVal());
+        // Drawn before the WETH branch below wraps anything, so the baseline still holds all of
+        // `msg.value`; see {_requireEthBacked} at the end.
+        uint256 restingEth = msg.value != 0 ? _restingEth() : 0;
         if (msg.value != 0) {
             require(id == 0, InvalidId());
             if (token == WETH) {
@@ -911,6 +914,9 @@ contract zRouter {
             else IERC6909(token).transferFrom(msg.sender, address(this), id, amount);
         }
         depositFor(token, id, amount, address(this)); // transient storage tracker
+        // Inside a `multicall` every leg sees the same `msg.value`, so a second paid deposit would
+        // credit (or, for WETH, wrap) the same wei again out of what an earlier transaction left here.
+        if (msg.value != 0) _requireEthBacked(restingEth);
     }
 
     /// @dev Transient slot holding this transaction's resting-ETH baseline, stored offset by one so a
@@ -980,6 +986,25 @@ contract zRouter {
         require(_useTransientBalance(address(this), token, id, amount), Unauthorized());
     }
 
+    /// @dev The router's own credit of `token` (`id` for ERC-6909) in this transaction.
+    function _transientBalance(address token, uint256 id) internal view returns (uint256 bal) {
+        assembly ("memory-safe") {
+            let m := mload(0x40)
+            mstore(0x00, address())
+            mstore(0x20, token)
+            mstore(0x40, id)
+            bal := tload(keccak256(0x00, 0x60))
+            mstore(0x40, m)
+        }
+    }
+
+    /// @dev Every ETH credit the router holds must be ETH this transaction brought: the balance has to
+    ///      cover the resting baseline plus the outstanding credit. A credit past that line would be
+    ///      spendable out of what an earlier transaction left here.
+    function _requireEthBacked(uint256 resting) internal view {
+        require(address(this).balance >= resting + _transientBalance(address(0), 0), InvalidMsgVal());
+    }
+
     function _useTransientBalance(address user, address token, uint256 id, uint256 amount)
         internal
         returns (bool credited)
@@ -1038,14 +1063,35 @@ contract zRouter {
 
     // ** WETH HELPERS
 
+    /// @notice Wrap ETH this transaction brought into the router; `amount == 0` wraps all of it.
+    /// @dev Bounded by the balance less the resting baseline, never the whole balance: the WETH credit
+    ///      this mints is spendable by `sweep`, so wrapping ETH an earlier transaction left here would
+    ///      hand it to whoever asks. ETH credit the wrapped wei backed is spent with it, so the same wei
+    ///      cannot be swept once as WETH and again as ETH.
     function wrap(uint256 amount) public payable {
-        amount = amount == 0 ? address(this).balance : amount;
+        uint256 restingEth = _restingEth();
+        uint256 arrived = _changeOver(restingEth, address(0));
+        if (amount == 0) amount = arrived;
+        require(amount <= arrived, Unauthorized());
         _safeTransferETH(WETH, amount);
         depositFor(WETH, 0, amount, address(this));
+        unchecked {
+            uint256 credit = _transientBalance(address(0), 0);
+            uint256 left = arrived - amount;
+            if (credit > left) _useTransientBalance(address(this), address(0), 0, credit - left);
+        }
     }
 
+    /// @notice Unwrap WETH this transaction credited to the router; `amount == 0` unwraps all of it.
+    /// @dev Gated like `sweep`, or a resting WETH balance would come out as ETH above the baseline,
+    ///      where `wrap` reads it as this transaction's own. The ETH that actually arrives is credited,
+    ///      so it can be swept or spent by a later leg.
     function unwrap(uint256 amount) public payable {
-        unwrapETH(WETH, amount == 0 ? balanceOf(WETH) : amount);
+        if (amount == 0) amount = msg.sender == _owner ? balanceOf(WETH) : _transientBalance(WETH, 0);
+        _requireOwnBalance(WETH, 0, amount);
+        uint256 before = address(this).balance;
+        unwrapETH(WETH, amount);
+        depositFor(address(0), 0, address(this).balance - before, address(this));
     }
 
     // ** POOL HELPERS
