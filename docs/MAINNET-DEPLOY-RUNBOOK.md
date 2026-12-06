@@ -100,6 +100,9 @@ As Sepolia §4, against an anvil fork of mainnet, from the vanity deployer addre
 - the acquirer rotated (§6): a second `RouteAcquirer` deployed, every launch Uni and ZAMM vault and
   both factory defaults moved onto it through the Safe and the Timelock, and the CULT Uni vault
   converting 0.05 ETH twice through it;
+- every launch target's reference pin read back off the registry against the pools `DeployMainnet`
+  names (§7), and every launch Uni vault taking 0.05 ETH and converting once: CULT's, SPX6900's and
+  MOG's must buy and add liquidity, MS2's and ZAMM's must revert `NoReferencePool()`;
 - gas totals recorded.
 
 One command runs all of it, starting and stopping its own fork, and writes the record:
@@ -129,11 +132,11 @@ it is the first with the rotatable acquirer, and the first to rotate it (§6) th
 Timelock and then convert the CULT Uni vault twice. None is the freeze run: the rehearsal is re-run on
 the exact commit that will be broadcast.
 
-**Open: reference pools.** That run found that `DeployMainnet` pins no reference pool, and a Uni or
-ZAMM vault's convert reverts `NoReferencePool()` until the registry's owner pins one for its
-`(target, token)`. The rehearsal pins CULT's through the Timelock before its converts. The other four
-targets have none, so their vaults cannot convert after launch until each is pinned by its own
-governed `setReferencePool` call.
+**Reference pools.** That run found that `DeployMainnet` pinned no reference pool, so every Uni and
+ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
+CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's as it registers each target, and
+the rehearsal reads every pin back (step 9). MS2 and ZAMM have no V3 pool that can serve one and
+launch unpinned; §7 says what their vaults can and cannot do.
 
 ## 4. Launch day
 
@@ -169,6 +172,13 @@ SAFE=0xBCE7DF8d399F145745C660DecB9ef50CA723d262
    The deploy is about 92.5M gas (§3). Fund for a 30 gwei spike with margin, about 4.3 ETH, and do
    not broadcast into a spike. The funding transfer is the one public link between the deployer and
    another wallet; decide which wallet sends it before the day (§1).
+5. **The reference pools still hold.** `DeployMainnet` pins the three pools §7 names, and the
+   registry's probe runs inside the deploy, so a pool that has stopped answering a 30-minute TWAP
+   fails the deploy's simulation before anything is sent. What the probe does not check is depth or
+   price. For each of the three, read `liquidity()` and the 30-minute TWAP and compare it with the
+   token's deep venue, as §7 did. A pool that has drained, or whose TWAP sits more than 5% from the
+   deep price, would fail every convert's price floor. Change `DeployMainnet` and re-run §3 rather
+   than broadcast it.
 
 ### 4.2 Broadcast
 
@@ -343,3 +353,55 @@ endowment vaults buy nothing and have no acquirer.
 Until the batch executes, the vaults keep buying through the old acquirer. A convert that fails
 there reverts and leaves the contributions pending, so nothing is lost while the proposal waits; the
 converts go through once it lands.
+
+## 7. Reference pools
+
+A Uni or ZAMM vault prices every swap it makes against the reference pool the alignment registry
+holds for its `(target, token)`: the buy in a convert, and the sale of the token fees its position
+earns. The floor is the pool's 30-minute TWAP less the vault's 5% deviation, so a sandwich cannot move
+it within a transaction. Without a pinned pool the vault reverts `NoReferencePool()` rather than swap
+unguarded. The registry accepts one kind of pool, a Uniswap V3 pool the canonical factory deployed for
+exactly `{token, WETH}` and that answers `observe` over the window. It checks origin, not depth.
+Depth is the pinning owner's judgement.
+
+`DeployMainnet` pins these as it registers each target (`AlignmentTargetConfig.referencePool`, over
+`twapSeconds`, 1800s). They were measured on mainnet at block 26,572,060:
+
+| target | V3 pool | WETH in it | 30-min TWAP against the deep venue |
+| --- | --- | ---: | --- |
+| CULT | 1%, `0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2` | ~1,105 | it is the deep venue |
+| SPX6900 | 0.3%, `0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3` | ~29 | 0.15% under the V2 pair (~2,451 WETH) |
+| MOG | 1%, `0x7832310Cd0de39c4cE0A635F34d9a4B5b47fd434` | ~1.2 | 0.8% under the V2 pair (~1,164 WETH) |
+| MS2 | none usable | | |
+| ZAMM | none | | |
+
+MOG's pool is thin. It is the deepest V3 tier MOG has (its 0.05% pool holds under 0.001 WETH and sits
+3.8% off), and arbitrage against the V2 pair holds it to the market. Lowering the floor means holding
+the pool off the market for most of 30 minutes and paying arbitrage the whole time, and it pays only
+on the MOG converts that land in that window. Pin a deeper MOG pool (§7, pinning one later) if one
+appears.
+
+**MS2 and ZAMM launch unpinned.** MS2's only V3 pool against WETH (1%,
+`0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`) holds no liquidity and sits at the minimum tick. The
+registry's probe would accept it, because it is canonical and answers `observe`, but its TWAP prices
+MS2 at nothing, and every floor read from it would be wrong. **Do not pin it as it stands.** ZAMM has
+no V3 pool against WETH at any fee tier. Until each is pinned, their Uni and ZAMM vaults:
+
+- **can** be chosen by a creator and receive their alignment share: every contribution, a
+  graduation's share included, is held as pending ETH, and nothing is lost;
+- **cannot** convert: `convertAndAddLiquidity` reverts `NoReferencePool()`, so the pending ETH buys
+  no token and adds no liquidity until a pin lands. The first convert after the pin deploys all of it.
+
+The Aave endowment vaults buy nothing and read no reference; they work for all five targets.
+
+**Pinning one later.** The registry is owned by the Timelock, so a pin is one governed call,
+`AlignmentRegistryV1.setReferencePool(targetId, token, (pool, 0, 1800))`. The Safe proposes it, and it
+executes after the 24h delay (§4.5's path). The probe runs on execution, so a pool that cannot serve
+the window reverts the call and pins nothing. A pool earns a pin when it is canonical, pairs the token
+with WETH, holds real liquidity at the market price, and has been there for at least the 30-minute
+window. If a new pool is opened or seeded at a fair price, wait out the window before proposing: a
+TWAP straddling the move blends the old price in. A pool seeded by the platform for its own token is
+priced by the party being priced, and says so to anyone who reads the pin. Repinning another target
+is the same call with a new pool. A pin that no longer serves its window (cardinality, or a drained
+pool) makes that target's converts revert inside the floor until it is repinned.
+
