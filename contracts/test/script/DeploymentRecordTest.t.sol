@@ -62,6 +62,11 @@ contract DeploymentRecordTest is Test {
         assertEq(vm.parseJsonAddress(record, ".contracts.zRouter"), address(s.zrouter()), "zRouter");
         assertEq(vm.parseJsonAddress(record, ".contracts.RouteAcquirer"), address(s.routeAcquirer()), "RouteAcquirer");
         assertEq(
+            vm.parseJsonAddress(record, ".contracts.ZAMMReferenceCheckpointFactory"),
+            address(s.zammCheckpointFactory()),
+            "ZAMMReferenceCheckpointFactory"
+        );
+        assertEq(
             vm.parseJsonAddress(record, ".contracts.ModuleUniV4Deployer"),
             s.moduleUniV4Deployer(),
             "ModuleUniV4Deployer"
@@ -104,7 +109,7 @@ contract DeploymentRecordTest is Test {
         root[6] = "vaults";
         _assertKeys(".", root, "root");
 
-        string[] memory contracts_ = new string[](32);
+        string[] memory contracts_ = new string[](33);
         contracts_[0] = "MasterRegistry";
         contracts_[1] = "ProtocolTreasury";
         contracts_[2] = "FeaturedQueueManager";
@@ -137,6 +142,7 @@ contract DeploymentRecordTest is Test {
         contracts_[29] = "SeedZammVault";
         contracts_[30] = "UniswapVaultPriceValidator";
         contracts_[31] = "RouteAcquirer";
+        contracts_[32] = "ZAMMReferenceCheckpointFactory";
         _assertKeys(".contracts", contracts_, "contracts");
 
         string[] memory factories = new string[](6);
