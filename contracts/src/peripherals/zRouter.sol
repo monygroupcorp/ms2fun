@@ -811,9 +811,23 @@ contract zRouter {
         uint256 deadline
     ) public payable returns (uint256 amount0, uint256 amount1, uint256 liquidity) {
         bool ethIn = (poolKey.token0 == address(0));
+        // The ETH side is paid out of the router's balance, so it must be ETH this transaction brought:
+        // unspent `msg.value` or the router's ETH credit, never what an earlier transaction left here.
+        uint256 before;
+        if (ethIn) {
+            _spendArrivedEth(amount0Desired);
+            before = address(this).balance;
+        }
         (amount0, amount1, liquidity) = IZAMM(ZAMM).addLiquidity{ value: ethIn ? amount0Desired : 0 }(
             poolKey, amount0Desired, amount1Desired, amount0Min, amount1Min, to, deadline
         );
+        // zAMM refunds what the pool did not take; it is still this transaction's, so credit it back.
+        if (ethIn) {
+            unchecked {
+                uint256 refund = address(this).balance + amount0Desired - before;
+                if (refund != 0) depositFor(address(0), 0, refund, address(this));
+            }
+        }
     }
 
     function ensureAllowance(address token, bool is6909, address to) public payable onlyOwner {
@@ -1086,11 +1100,31 @@ contract zRouter {
         require(amount <= arrived, Unauthorized());
         _safeTransferETH(WETH, amount);
         unchecked {
-            uint256 credit = _transientBalance(address(0), 0);
-            uint256 left = arrived - amount;
-            if (credit > left) _useTransientBalance(address(this), address(0), 0, credit - left);
+            _capEthCredit(arrived - amount);
         }
         return amount;
+    }
+
+    /// @dev Account for a leg about to send `amount` of ETH out of the router (to an executor, to
+    ///      Lido, to zAMM). Inside a `multicall` every leg sees the same `msg.value`, so a leg that
+    ///      spends `msg.value` as if it were fresh would, on the second hop, spend what an earlier
+    ///      transaction left here. The leg may spend only what this transaction brought and has not
+    ///      spent, the balance less the resting baseline; ETH credit the spent wei backed goes with it.
+    function _spendArrivedEth(uint256 amount) internal {
+        uint256 arrived = _changeOver(_restingEth(), address(0));
+        require(amount <= arrived, InvalidMsgVal());
+        unchecked {
+            _capEthCredit(arrived - amount);
+        }
+    }
+
+    /// @dev Spend the router's ETH credit down to `left`, the ETH this transaction still holds, so no
+    ///      credit outlives the wei that backed it.
+    function _capEthCredit(uint256 left) internal {
+        uint256 credit = _transientBalance(address(0), 0);
+        unchecked {
+            if (credit > left) _useTransientBalance(address(this), address(0), 0, credit - left);
+        }
     }
 
     /// @notice Unwrap WETH this transaction credited to the router; `amount == 0` unwraps all of it.
@@ -1259,6 +1293,8 @@ contract zRouter {
             }
         }
 
+        // Every snwap leg in a multicall sees the same `msg.value`; forward it only while unspent.
+        if (msg.value != 0) _spendArrivedEth(msg.value);
         safeExecutor.execute{ value: msg.value }(executor, executorData);
 
         uint256 finalBalance = tokenOut == address(0) ? recipient.balance : balanceOfAccount(tokenOut, recipient);
@@ -1313,6 +1349,8 @@ contract zRouter {
             }
         }
 
+        // Every snwap leg in a multicall sees the same `msg.value`; forward it only while unspent.
+        if (msg.value != 0) _spendArrivedEth(msg.value);
         safeExecutor.execute{ value: msg.value }(executor, executorData);
 
         amountsOut = new uint256[](len);
@@ -1338,6 +1376,8 @@ contract zRouter {
         // an explicit guard on a network where it is unbound, or the ETH would be sent to `address(0)`.
         address steth = STETH;
         require(steth != address(0), LegUnavailable());
+        // Every Lido leg in a multicall sees the same `msg.value`; stake it only while unspent.
+        _spendArrivedEth(msg.value);
         assembly ("memory-safe") {
             // submit(address referral) -> returns shares
             mstore(0x00, 0xa1903eab000000000000000000000000)
@@ -1359,6 +1399,7 @@ contract zRouter {
     function exactETHToWSTETH(address to) public payable returns (uint256 wstOut) {
         address wsteth = WSTETH;
         require(wsteth != address(0), LegUnavailable());
+        _spendArrivedEth(msg.value);
         assembly ("memory-safe") {
             // Send ETH to WSTETH (triggers receive() which auto-wraps)
             if iszero(call(gas(), wsteth, callvalue(), codesize(), 0x00, codesize(), 0x00)) {
@@ -1387,6 +1428,8 @@ contract zRouter {
     function ethToExactSTETH(address to, uint256 exactOut) public payable {
         address steth = STETH;
         require(steth != address(0), LegUnavailable());
+        // Stakes part of `msg.value` and refunds the rest: all of it leaves the router.
+        _spendArrivedEth(msg.value);
         assembly ("memory-safe") {
             // getSharesByPooledEth(1e18) to get share rate
             mstore(0x00, 0xd5002f2e000000000000000000000000)
@@ -1431,6 +1474,7 @@ contract zRouter {
     function ethToExactWSTETH(address to, uint256 exactOut) public payable {
         (address steth, address wsteth) = (STETH, WSTETH);
         require(steth != address(0) && wsteth != address(0), LegUnavailable());
+        _spendArrivedEth(msg.value);
         assembly ("memory-safe") {
             // getSharesByPooledEth(1e18) to get share rate
             mstore(0x00, 0xd5002f2e000000000000000000000000)
