@@ -640,12 +640,17 @@ contract zRouter {
             if (!_useTransientBalance(address(this), firstToken, 0, need)) {
                 if (ethIn) {
                     if (msg.value < need) revert InvalidMsgVal();
-                    wrap(need); // wrap exactly what we need as WETH
+                    _wrapArrived(need); // wrap exactly what we need as WETH
                 } else {
                     safeTransferFrom(firstToken, msg.sender, address(this), need);
                 }
             }
         }
+
+        // The router's credit of the output before the route runs: a pool is whatever address the
+        // route names, and one that re-enters `deposit` credits its own payment, which the chaining
+        // credit below must not count again.
+        uint256 outputCredit = _transientBalance(_isETH(outputToken) ? address(0) : outputToken, 0);
 
         // ---- execute the route (forward pass) ----
         address curIn = inputToken;
@@ -664,7 +669,7 @@ contract zRouter {
                         // if first hop, we already wrapped in pre-fund; otherwise wrap what we just got:
                         if (i != 0) {
                             if (address(this).balance < amount) revert BadSwap();
-                            wrap(amount);
+                            _wrapArrived(amount);
                         }
                         curIn = WETH;
                     } else if (curIn == WETH && _isETH(nextToken)) {
@@ -741,10 +746,10 @@ contract zRouter {
         // ---- deliver final output to `to` and refund surplus output (exactOut) ----
         if (!exactOut) {
             // deliver full amount for exact-in:
-            if (_isETH(outputToken)) {
+            if (to == address(this)) {
+                _creditArrival(_isETH(outputToken) ? address(0) : outputToken, amount, outputCredit); // chaining
+            } else if (_isETH(outputToken)) {
                 _safeTransferETH(to, amount);
-            } else if (to == address(this)) {
-                depositFor(outputToken, 0, amount, to); // chaining
             } else {
                 safeTransfer(outputToken, to, amount);
             }
@@ -753,13 +758,14 @@ contract zRouter {
             uint256 surplus = amount - swapAmount;
             if (_isETH(outputToken)) {
                 // pay receiver
-                _safeTransferETH(to, swapAmount);
+                if (to == address(this)) _creditArrival(address(0), swapAmount, outputCredit);
+                else _safeTransferETH(to, swapAmount);
                 // refund any extra output
                 if (surplus != 0) _safeTransferETH(msg.sender, surplus);
             } else {
                 if (to == address(this)) {
                     // chaining: only mark the requested target amount
-                    depositFor(outputToken, 0, swapAmount, to);
+                    _creditArrival(outputToken, swapAmount, outputCredit);
                 } else {
                     safeTransfer(outputToken, to, swapAmount);
                 }
@@ -897,6 +903,9 @@ contract zRouter {
         // ETH nobody sent, spendable out of the router's own balance. A zero-value, zero-amount native
         // call is legal and credits nothing, which the multicall no-op shapes rely on.
         if (token == address(0)) require(msg.value == amount, InvalidMsgVal());
+        // Drawn before the WETH branch below wraps anything, so the baseline still holds all of
+        // `msg.value`; see {_requireEthBacked} at the end.
+        uint256 restingEth = msg.value != 0 ? _restingEth() : 0;
         if (msg.value != 0) {
             require(id == 0, InvalidId());
             if (token == WETH) {
@@ -911,6 +920,9 @@ contract zRouter {
             else IERC6909(token).transferFrom(msg.sender, address(this), id, amount);
         }
         depositFor(token, id, amount, address(this)); // transient storage tracker
+        // Inside a `multicall` every leg sees the same `msg.value`, so a second paid deposit would
+        // credit (or, for WETH, wrap) the same wei again out of what an earlier transaction left here.
+        if (msg.value != 0) _requireEthBacked(restingEth);
     }
 
     /// @dev Transient slot holding this transaction's resting-ETH baseline, stored offset by one so a
@@ -980,6 +992,25 @@ contract zRouter {
         require(_useTransientBalance(address(this), token, id, amount), Unauthorized());
     }
 
+    /// @dev The router's own credit of `token` (`id` for ERC-6909) in this transaction.
+    function _transientBalance(address token, uint256 id) internal view returns (uint256 bal) {
+        assembly ("memory-safe") {
+            let m := mload(0x40)
+            mstore(0x00, address())
+            mstore(0x20, token)
+            mstore(0x40, id)
+            bal := tload(keccak256(0x00, 0x60))
+            mstore(0x40, m)
+        }
+    }
+
+    /// @dev Every ETH credit the router holds must be ETH this transaction brought: the balance has to
+    ///      cover the resting baseline plus the outstanding credit. A credit past that line would be
+    ///      spendable out of what an earlier transaction left here.
+    function _requireEthBacked(uint256 resting) internal view {
+        require(address(this).balance >= resting + _transientBalance(address(0), 0), InvalidMsgVal());
+    }
+
     function _useTransientBalance(address user, address token, uint256 id, uint256 amount)
         internal
         returns (bool credited)
@@ -1038,14 +1069,40 @@ contract zRouter {
 
     // ** WETH HELPERS
 
+    /// @notice Wrap ETH this transaction brought into the router; `amount == 0` wraps all of it.
+    /// @dev The WETH credit this mints is spendable by `sweep`; see {_wrapArrived} for the bound.
     function wrap(uint256 amount) public payable {
-        amount = amount == 0 ? address(this).balance : amount;
-        _safeTransferETH(WETH, amount);
-        depositFor(WETH, 0, amount, address(this));
+        depositFor(WETH, 0, _wrapArrived(amount), address(this));
     }
 
+    /// @dev Wrap `amount` (all of it when zero) of the ETH this transaction brought, and return it.
+    ///      Bounded by the balance less the resting baseline, never the whole balance, or wrapping ETH an
+    ///      earlier transaction left here would hand it to whoever asks. ETH credit the wrapped wei
+    ///      backed is spent with it, so the same wei cannot be swept once as WETH and again as ETH.
+    ///      Mints no WETH credit: `wrap` does, while `swapCurve` wraps WETH its route spends at once.
+    function _wrapArrived(uint256 amount) internal returns (uint256) {
+        uint256 arrived = _changeOver(_restingEth(), address(0));
+        if (amount == 0) amount = arrived;
+        require(amount <= arrived, Unauthorized());
+        _safeTransferETH(WETH, amount);
+        unchecked {
+            uint256 credit = _transientBalance(address(0), 0);
+            uint256 left = arrived - amount;
+            if (credit > left) _useTransientBalance(address(this), address(0), 0, credit - left);
+        }
+        return amount;
+    }
+
+    /// @notice Unwrap WETH this transaction credited to the router; `amount == 0` unwraps all of it.
+    /// @dev Gated like `sweep`, or a resting WETH balance would come out as ETH above the baseline,
+    ///      where `wrap` reads it as this transaction's own. The ETH that actually arrives is credited,
+    ///      so it can be swept or spent by a later leg.
     function unwrap(uint256 amount) public payable {
-        unwrapETH(WETH, amount == 0 ? balanceOf(WETH) : amount);
+        if (amount == 0) amount = msg.sender == _owner ? balanceOf(WETH) : _transientBalance(WETH, 0);
+        _requireOwnBalance(WETH, 0, amount);
+        uint256 before = address(this).balance;
+        unwrapETH(WETH, amount);
+        depositFor(address(0), 0, address(this).balance - before, address(this));
     }
 
     // ** POOL HELPERS
@@ -1183,6 +1240,7 @@ contract zRouter {
         bytes calldata executorData
     ) public payable returns (uint256 amountOut) {
         uint256 initialBalance = tokenOut == address(0) ? recipient.balance : balanceOfAccount(tokenOut, recipient);
+        uint256 initialCredit = _transientBalance(tokenOut, 0);
 
         if (tokenIn != address(0)) {
             if (amountIn != 0) {
@@ -1206,7 +1264,19 @@ contract zRouter {
         uint256 finalBalance = tokenOut == address(0) ? recipient.balance : balanceOfAccount(tokenOut, recipient);
         amountOut = finalBalance - initialBalance;
         if (amountOut < amountOutMin) revert SnwapSlippage(tokenOut, amountOut, amountOutMin);
-        if (recipient == address(this)) depositFor(tokenOut, 0, amountOut, address(this));
+        if (recipient == address(this)) _creditArrival(tokenOut, amountOut, initialCredit);
+    }
+
+    /// @dev Credit the part of an `arrived` balance gain that is not credited already. The executor
+    ///      may re-enter the router (a `deposit`, a leg shipping its output here), and those calls
+    ///      credit what they bring themselves; counting the same arrival again would mint a credit
+    ///      spendable out of the router's resting balance.
+    function _creditArrival(address token, uint256 arrived, uint256 creditBefore) internal {
+        uint256 creditNow = _transientBalance(token, 0);
+        unchecked {
+            uint256 gained = creditNow > creditBefore ? creditNow - creditBefore : 0;
+            if (arrived > gained) depositFor(token, 0, arrived - gained, address(this));
+        }
     }
 
     function snwapMulti(
@@ -1220,8 +1290,10 @@ contract zRouter {
     ) public payable returns (uint256[] memory amountsOut) {
         uint256 len = tokensOut.length;
         uint256[] memory initBals = new uint256[](len);
+        uint256[] memory initCredits = new uint256[](len);
         for (uint256 i; i != len; ++i) {
             initBals[i] = tokensOut[i] == address(0) ? recipient.balance : balanceOfAccount(tokensOut[i], recipient);
+            initCredits[i] = _transientBalance(tokensOut[i], 0);
         }
 
         if (tokenIn != address(0)) {
@@ -1251,9 +1323,8 @@ contract zRouter {
             if (amountsOut[i] < amountsOutMin[i]) {
                 revert SnwapSlippage(tokensOut[i], amountsOut[i], amountsOutMin[i]);
             }
-            if (recipient == address(this)) {
-                depositFor(tokensOut[i], 0, amountsOut[i], address(this));
-            }
+            // Read against the credit as it stands now, so a token listed twice is credited once.
+            if (recipient == address(this)) _creditArrival(tokensOut[i], amountsOut[i], initCredits[i]);
         }
     }
 
