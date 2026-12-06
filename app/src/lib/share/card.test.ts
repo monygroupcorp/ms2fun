@@ -10,6 +10,7 @@ import {
   isAbsoluteUrl,
   originOf,
   readPngDimensions,
+  substituteCardTags,
 } from './card'
 
 function html(tags: Record<string, string>): string {
@@ -182,6 +183,44 @@ describe('findUnservedOrigin', () => {
 
   it('refuses a card with no parseable og:url', () => {
     expect(findUnservedOrigin(new Map(), served)).toBe('unparseable')
+  })
+})
+
+describe('substituteCardTags', () => {
+  it('overwrites only the named tags, leaving the rest of the shell untouched', () => {
+    const shell = html(wholeCard)
+    const out = substituteCardTags(shell, {
+      'og:title': 'Birthday boy',
+      'twitter:card': 'summary_large_image',
+    })
+    const tags = extractMetaTags(out)
+    expect(tags.get('og:title')).toBe('Birthday boy')
+    expect(tags.get('twitter:card')).toBe('summary_large_image')
+    // Every other tag survives unchanged.
+    for (const tag of REQUIRED_CARD_TAGS) {
+      if (tag === 'og:title' || tag === 'twitter:card') continue
+      expect(tags.get(tag)).toBe(wholeCard[tag])
+    }
+  })
+
+  it('is a no-op for a key with no matching tag in the html', () => {
+    expect(substituteCardTags('<html></html>', { 'og:title': 'x' })).toBe('<html></html>')
+  })
+
+  it('leaves other attributes of the touched tag alone', () => {
+    const shell = '<meta property="og:title" content="old" data-x="1" />'
+    expect(substituteCardTags(shell, { 'og:title': 'new' })).toBe(
+      '<meta property="og:title" content="new" data-x="1" />',
+    )
+  })
+
+  it("escapes a creator's own string rather than letting it break out of the attribute", () => {
+    const shell = html(wholeCard)
+    const out = substituteCardTags(shell, {
+      'og:title': '"><script>alert(1)</script>',
+    })
+    expect(out).not.toContain('<script>alert(1)</script>')
+    expect(out).toContain('content="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"')
   })
 })
 

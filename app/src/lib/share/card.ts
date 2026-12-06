@@ -44,6 +44,43 @@ export function extractMetaTags(html: string): Map<string, string> {
   return found
 }
 
+/** Escape a value for safe embedding inside a double-quoted HTML attribute. */
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+/**
+ * Overwrite the `content` of named `<meta>` tags in emitted HTML, leaving every other tag (and
+ * every other attribute of the ones touched) untouched — used by `functions/[[path]].ts` to turn
+ * the site-wide shell into a per-drop card at request time, without re-emitting the whole
+ * `<head>`.
+ *
+ * A key with no matching tag in `html` is a no-op: callers only ever pass tags
+ * `REQUIRED_CARD_TAGS` already lists, and `findCardTagFaults` is what catches one going missing.
+ *
+ * Values are escaped before they land in the attribute — `title`/`description`/`creator` here are
+ * author-chosen on-chain strings, not ours, so an unescaped `"` would close the attribute early and
+ * let the rest of the string (a creator's own collection name) write into the markup.
+ */
+export function substituteCardTags(
+  html: string,
+  overrides: Partial<Record<CardTag, string>>,
+): string {
+  let out = html
+  for (const [tag, value] of Object.entries(overrides)) {
+    if (value === undefined) continue
+    const metaTag = new RegExp(`<meta\\b[^>]*\\b(?:property|name)\\s*=\\s*"${tag}"[^>]*>`, 'i')
+    out = out.replace(metaTag, (match) =>
+      match.replace(/\bcontent\s*=\s*"[^"]*"/i, `content="${escapeHtmlAttr(value)}"`),
+    )
+  }
+  return out
+}
+
 export type CardFinding = { tag: string; reason: 'missing' | 'empty' }
 
 /** A1 — every declared tag present, and none of them present-but-empty. */
