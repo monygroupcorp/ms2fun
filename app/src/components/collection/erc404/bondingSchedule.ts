@@ -151,10 +151,12 @@ export function zoneName(timeZone?: string, at: number = Date.now() / 1000): str
 }
 
 function span(sec: number): string {
-  const abs = Math.abs(sec)
+  // Round once, to whole minutes, before splitting: rounding only the remainder turns 7199 seconds
+  // into "1 hour 60 minutes".
+  const abs = Math.round(Math.abs(sec) / MINUTE) * MINUTE
   const days = Math.floor(abs / DAY)
   const hours = Math.floor((abs % DAY) / HOUR)
-  const minutes = Math.round((abs % HOUR) / MINUTE)
+  const minutes = (abs % HOUR) / MINUTE
   const parts: string[] = []
   if (days) parts.push(`${days} day${days === 1 ? '' : 's'}`)
   if (hours) parts.push(`${hours} hour${hours === 1 ? '' : 's'}`)
