@@ -228,6 +228,7 @@ declare -A FLOOR_RUNTIME=(   # headroom to keep under EIP-170, per row
   [ZAMMAlignmentVaultFactory]=""
   [UniAlignmentVaultFactory]=""
   [zRouter]=""
+  [ZAMMReferenceCheckpointFactory]=""
 )
 declare -A FLOOR_CREATION=(  # headroom to keep under EIP-3860, per row
   [ERC1155Factory]=""
@@ -239,6 +240,7 @@ declare -A FLOOR_CREATION=(  # headroom to keep under EIP-3860, per row
   [ZAMMAlignmentVaultFactory]=""
   [UniAlignmentVaultFactory]=""
   [zRouter]=""
+  [ZAMMReferenceCheckpointFactory]=""
 )
 
 # <label>|<budget>|<embedder artifact>|<embedded contract artifact>
@@ -255,6 +257,7 @@ PAIRS=(
   "ZAMMAlignmentVaultFactory|CREATION|src/vaults/zamm/ZAMMAlignmentVaultFactory.sol:ZAMMAlignmentVaultFactory|src/vaults/zamm/ZAMMAlignmentVault.sol:ZAMMAlignmentVault"
   "UniAlignmentVaultFactory|CREATION|src/vaults/uni/UniAlignmentVaultFactory.sol:UniAlignmentVaultFactory|src/vaults/uni/UniAlignmentVault.sol:UniAlignmentVault"
   "zRouter|CREATION|src/peripherals/zRouter.sol:zRouter|src/peripherals/zRouter.sol:SafeExecutor"
+  "ZAMMReferenceCheckpointFactory|RUNTIME|src/peripherals/ZAMMReferenceCheckpoint.sol:ZAMMReferenceCheckpointFactory|src/peripherals/ZAMMReferenceCheckpoint.sol:ZAMMReferenceCheckpoint"
 )
 
 # ── GRADUATES ─────────────────────────────────────────────────────────────────────────────────────
