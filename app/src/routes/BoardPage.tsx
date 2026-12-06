@@ -324,7 +324,7 @@ export function BoardPage() {
               a form over a list rather than as a room you speak in. */}
           <ActivityBox
             room={roomName}
-            status={rows > 0 ? `${rows} posts` : undefined}
+            posts={rows}
             scrolls
             composer={
               /* channel = sender's own address — the established per-wall convention */

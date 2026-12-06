@@ -24,6 +24,28 @@ describe('ActivityBox', () => {
     expect(screen.getByText('12 posts')).toBeInTheDocument()
   })
 
+  it('counts the posts in the plate, in the singular for one and not at all for none', () => {
+    const { unmount, rerender } = render(
+      <ActivityBox room="All discourse" posts={1}>
+        …
+      </ActivityBox>,
+    )
+    expect(screen.getByText('1 post')).toBeInTheDocument()
+    rerender(
+      <ActivityBox room="All discourse" posts={12}>
+        …
+      </ActivityBox>,
+    )
+    expect(screen.getByText('12 posts')).toBeInTheDocument()
+    rerender(
+      <ActivityBox room="All discourse" posts={0}>
+        …
+      </ActivityBox>,
+    )
+    expect(screen.queryByText(/post/)).not.toBeInTheDocument()
+    unmount()
+  })
+
   it('puts everything the surface hands it in the transcript, states included', () => {
     render(
       <ActivityBox room="Activity" logTestId="message-feed">

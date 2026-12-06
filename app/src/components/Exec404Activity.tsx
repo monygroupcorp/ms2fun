@@ -98,7 +98,7 @@ export function Exec404Activity() {
   return (
     <ActivityBox
       room="Legacy activity"
-      status={messages.length > 0 ? `${messages.length} posts` : undefined}
+      posts={messages.length}
       logTestId="exec404-activity"
       scrolls={messages.length > 4}
     >

@@ -69,7 +69,7 @@ export function MessageFeed({
     <div className={styles.section}>
       <ActivityBox
         room="Activity"
-        status={posts > 0 ? `${posts} posts` : undefined}
+        posts={posts}
         composer={footer}
         logTestId="message-feed"
         scrolls={threads.length > 4}

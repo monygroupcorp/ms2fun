@@ -21,6 +21,7 @@ import styles from './ActivityBox.module.css'
 export function ActivityBox({
   room,
   status,
+  posts,
   children,
   composer,
   scrolls = false,
@@ -28,8 +29,13 @@ export function ActivityBox({
 }: {
   /** The room, on the name plate — "the salon", "activity", the active channel. */
   room: ReactNode
-  /** The plate's right-hand slot: a count, a state, a way out to the full board. */
+  /** The plate's right-hand slot: a state, a way out to the full board. */
   status?: ReactNode
+  /**
+   * How many posts the transcript draws, said in the plate's right-hand slot when `status` is not.
+   * Worded here, once: three surfaces each wrote "N posts" and read "1 posts" on a one-post room.
+   */
+  posts?: number
   /** The transcript, newest first. States (loading/empty/error) go here too, not around the box. */
   children: ReactNode
   /** Docked in the well. Omit on a read-only surface and the box ends at the transcript. */
@@ -38,11 +44,15 @@ export function ActivityBox({
   scrolls?: boolean
   logTestId?: string | undefined
 }) {
+  const plate =
+    status ??
+    (posts !== undefined && posts > 0 ? `${posts} ${posts === 1 ? 'post' : 'posts'}` : undefined)
+
   return (
     <section className={`${styles.box} ${scrolls ? styles.scrolls : ''}`}>
       <div className={styles.bar}>
         <span className={styles.room}>{room}</span>
-        {status !== undefined && <span className={styles.status}>{status}</span>}
+        {plate !== undefined && <span className={styles.status}>{plate}</span>}
       </div>
 
       <div className={styles.log} data-testid={logTestId}>
