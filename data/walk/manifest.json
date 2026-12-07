@@ -494,6 +494,18 @@
           "do": "on the collection page, open the community-endowment panel. Press claim yield as the collection owner, then look at it again from a wallet that is not the owner. Press deliver community share when one is shown as undelivered. There is no vest control and no maturity date, and the panel states no split at all: what it shows is this collection's principal, marked permanent \u2014 leaves only when the target withdraws it, the harvestable yield, the community payout address, and the total endowment across every aligned collection. The 19% here is a share of the YIELD that principal earns, never of a fee \u2014 the split itself is watched in B-11 \u2014 and the principal is the target's to deploy from the block it arrives",
           "expect": "the claim pays the owner and the accrued figure falls to zero; from any other wallet the claim button is not on the page at all, rather than present and reverting. The delivery is disabled while no community payout is wired, and names that as the reason",
           "blocking": true
+        },
+        {
+          "id": "C-20",
+          "title": "collect the graduated pool's LP fees on an ERC-404 collection",
+          "route": "/:chainId/:slug",
+          "calls": [
+            "liquidityDeployerModuleAbi.collectLpFees"
+          ],
+          "given": "an ERC-404 collection from C-15 that graduated to Uniswap v4, aligned to a vault, with swaps through its pool from B-6",
+          "do": "in the collection's creator admin panel, read the collect-lp-fees row and press collect fees. On a collection that graduated to ZAMM, or has not graduated, the row should say there is no collectable graduation position instead",
+          "expect": "the transaction confirms; the ETH side of the fees reaches the collection's alignment vault and the coin side lands in the creator's wallet. Without a Uniswap graduation position the button is disabled rather than reverting. The call is permissionless, so it works from a wallet that owns nothing: walk it once from the creator and once from the collector wallet",
+          "blocking": true
         }
       ]
     },
