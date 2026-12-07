@@ -1,5 +1,5 @@
-# ms2.fun — Cloudflare Pages deployment template, for the per-drop share card
-# (noesis/per-drop-share-card). Not wired to a live deploy: ms2.fun still publishes a static
+# ms2.fun — Cloudflare Pages deployment template, for the per-drop share card.
+# Not wired to a live deploy: ms2.fun still publishes a static
 # redirect through .github/workflows/deploy.yml (a GitHub Pages target, which has no Functions
 # runtime). See scripts/ipfs-dist/RUNBOOK.md, "Share cards never render on this pin, by design".
 #

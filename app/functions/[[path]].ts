@@ -1,6 +1,5 @@
 /**
- * Per-drop share card (noesis/per-drop-share-card clause 5, shape A' — rth 2026-12-06 picks A'):
- * ms2.fun becomes the render host for the three chain-scoped drop routes
+ * Per-drop share card: ms2.fun becomes the render host for the three chain-scoped drop routes
  * (`/:chainId/:slug[/edition|token/:id]`, mirroring `CollectionPage.tsx`'s own route shapes), and
  * passes every other request straight through to the static SPA shell.
  *
@@ -19,8 +18,8 @@
  * for a long-lived browser tab, across that boundary. See `../src/lib/share/dropRpc.ts` and
  * `../src/lib/share/dropMetadata.ts`'s doc comments for the rest of that reasoning.
  *
- * TWO guards bound how much of that cost a real visitor ever pays, both added once a review held
- * on the first cut for leaving them out:
+ * TWO guards bound how much of that cost a real visitor ever pays, because without them every
+ * visitor would wait on a chain read meant only for a scraper:
  *
  *  1. `isCrawlerUserAgent` gates the whole slow path on the request's `User-Agent` — see that
  *     file's doc comment. A human with a browser never reaches `clientFor`/`fetchDropMetadata` at

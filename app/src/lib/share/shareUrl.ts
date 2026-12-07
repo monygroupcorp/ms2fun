@@ -4,8 +4,7 @@
  * built from at build time, see `./origin.ts`), never `window.location.href`.
  *
  * Why this matters more than it would on an ordinary SPA: this app is ALSO published as a
- * hash-routed IPFS pin (noesis/per-drop-share-card clause 3 — see
- * `scripts/ipfs-dist/RUNBOOK.md`), on purpose, because a public gateway has no SPA fallback and a
+ * hash-routed IPFS pin (see `scripts/ipfs-dist/RUNBOOK.md`), on purpose, because a public gateway has no SPA fallback and a
  * fragment never reaches a server there — no scraper can ever card a route on that build, however
  * good the render host gets. `window.location.href` on that build is a `.../#/:chainId/:slug` url a
  * scraper cannot read even once the brand domain renders a per-drop card — the share button has to

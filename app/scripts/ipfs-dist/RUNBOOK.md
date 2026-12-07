@@ -29,7 +29,7 @@ entirely. `scripts/ipfs-dist/smoke.ts` asserts both against the emitted bytes on
 
 ## Share cards never render on this pin, by design — and that is fine
 
-A per-drop share card (noesis/per-drop-share-card) needs a server to answer a scraper's request
+A per-drop share card needs a server to answer a scraper's request
 for `/:chainId/:slug` with that drop's own tags. The pin cannot grow one: the whole reason for hash
 routing above is that a fragment never reaches a server, so a path a scraper can card does not
 exist here, whatever gets built to serve one somewhere else. This is not a gap to close later — a

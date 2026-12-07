@@ -146,7 +146,7 @@ for (const fault of findFallbackFaults(read('_redirects'))) {
   failures.push(fault.detail)
 }
 
-// A8 — the per-drop card (`functions/[[path]].ts`, noesis/per-drop-share-card): prove that
+// A8 — the per-drop card (`functions/[[path]].ts`): prove that
 // `substituteCardTags`, applied to THIS build's own emitted shell with a representative resolved
 // drop, still yields a well-formed card — A1 (every required tag present and non-empty) and A5 (an
 // image tag has to be absolute) — rather than asserting that only indirectly, through

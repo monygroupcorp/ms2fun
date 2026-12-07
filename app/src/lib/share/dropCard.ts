@@ -4,9 +4,8 @@
  * happened to run against a live chain. Nothing here reads the chain, fetches metadata, or touches
  * `env` — it is a pathname in, a resolved (title, description, image) in, a tag map out.
  *
- * Route shapes mirror `app/src/routes/CollectionPage.tsx`'s three chain-scoped routes
- * (chain-scoped-slug-routes noesis-079): `/:chainId/:slug`, `/:chainId/:slug/edition/:id`,
- * `/:chainId/:slug/token/:id`.
+ * Route shapes mirror `app/src/routes/CollectionPage.tsx`'s three chain-scoped routes:
+ * `/:chainId/:slug`, `/:chainId/:slug/edition/:id`, `/:chainId/:slug/token/:id`.
  */
 import type { CardTag } from './card'
 
