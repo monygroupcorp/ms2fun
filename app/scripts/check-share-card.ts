@@ -8,8 +8,11 @@
  * `404.html` stops matching `index.html`, `_redirects` deleted, a tag dropped, or the pending
  * origin substitution landing on two of its three sites.
  *
- * It reads the *emitted* `dist/`, never the source, and it knows no origin, title or description —
- * structure and resolvability only, so a decision about the origin never has to edit this file.
+ * It reads the *emitted* `dist/`, never the source, and it knows no title or description —
+ * structure and resolvability only. With `--pinned` it checks the IPFS build in `dist/ipfs/`
+ * instead, closing `pnpm build:ipfs`, and adds one content rule: the card's origin must be one of
+ * the names a release points at (`RELEASE_ORIGINS`), since a pinned card naming any other host
+ * points its image at bytes that host does not serve.
  */
 import { readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -19,11 +22,14 @@ import {
   extractMetaTags,
   findCardTagFaults,
   findOriginSplit,
+  findUnservedOrigin,
   isAbsoluteUrl,
   readPngDimensions,
 } from '../src/lib/share/card'
+import { RELEASE_ORIGINS } from './ipfs-dist/verify-release'
 
-const distDir = resolve(import.meta.dirname, '..', 'dist')
+const pinned = process.argv.includes('--pinned')
+const distDir = resolve(import.meta.dirname, '..', ...(pinned ? ['dist', 'ipfs'] : ['dist']))
 const failures: string[] = []
 
 function read(path: string): string | null {
@@ -67,6 +73,17 @@ if (split !== null) {
     `og:url / og:image / twitter:image are on different origins: ${split.join(' | ')} — ` +
       'a card with a working title and a picture nobody can fetch',
   )
+}
+
+// A7 — a pinned card names a host that serves the pin.
+if (pinned) {
+  const unserved = findUnservedOrigin(tags, RELEASE_ORIGINS)
+  if (unserved !== null) {
+    failures.push(
+      `the pinned card's origin is ${unserved}, which does not serve the pin ` +
+        `(served at ${RELEASE_ORIGINS.join(', ')}) — set VITE_PUBLIC_ORIGIN to one of those`,
+    )
+  }
 }
 
 // A2 — the image tags resolve to a file that exists in dist/.
@@ -133,5 +150,6 @@ const shape =
     : `${dimensions.width}x${dimensions.height}`
 console.log(
   `share-card guard: OK — ${REQUIRED_CARD_TAGS.length} card tags, image ${resolvedImage} (${shape}), ` +
-    'one origin, 404.html identical to index.html, _redirects present',
+    `one origin${pinned ? ' that serves the pin' : ''}, 404.html identical to index.html, ` +
+    '_redirects present',
 )

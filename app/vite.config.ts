@@ -19,13 +19,12 @@ import {
 //   default   → ms2.fun. Server-backed static host, root-anchored (`base: '/'`), history routing,
 //               service worker on. Unchanged by this file's IPFS branch.
 //   'ipfs'    → the share-safe distribution: a content-addressed pin, served from under a gateway
-//               path prefix (`/ipfs/<cid>/...`) at whatever origin fronts it. This target names no
-//               host on purpose — 2026-09-10: it previously documented itself as "reached through
-//               noesis.gwei.domains", which is a dead premise (that ENS-gateway front does not
-//               resolve to an address we control and has been moved off). Where the pin is fronted
-//               is still open; the target does not depend on the answer, and hash routing is what
-//               makes that true — a copied link resolves at any origin with no host rewrite rule,
-//               which is what took the origin block off share links. Under the prefix:
+//               path prefix (`/ipfs/<cid>/...`) or at the root of an ENS name's gateway
+//               (`noesis.gwei.domains`, `noesis.wei.domains` — see `RELEASE_ORIGINS`). The bundle
+//               itself does not depend on which, and hash routing is what makes that true — a
+//               copied link resolves at any origin with no host rewrite rule. Only the share card
+//               names a host, because a scraper needs an absolute one; see the origin block below.
+//               Under the prefix:
 //                 * `base: './'`   — every emitted asset URL is relative to the document.
 //                 * hash routing   — see `src/App.tsx`; a public gateway has no SPA fallback, so a
 //                                    history-mode deep link is a 404 from the gateway itself.
@@ -57,9 +56,10 @@ function buildCommit(): string {
 
 // Share-card origin. `index.html`'s og:/twitter: tags have to name an absolute
 // origin — a scraper fetches them with no page context — and that origin used to be typed into the
-// markup three times. It was typed wrong: it named an ENS-gateway front that answers 404 and is not
-// ours, so a shared link rendered a title beside a picture nobody could fetch, and the card guard
-// could not see it (it knows structure and same-origin consistency, never an origin string).
+// markup three times, and it has been wrong in both directions: once naming a host that did not
+// serve the build, later naming `ms2.fun` after that host became a has-moved page — each time a
+// shared link rendered a title beside a picture nobody could fetch. The pinned build's guard
+// (`check-share-card.ts --pinned`) now refuses a card whose origin does not serve the pin.
 //
 // So the origin is deployment config. This substitutes it at every site from one value, which is
 // what makes the origin split the guard checks for unreachable by editing markup, and it throws
