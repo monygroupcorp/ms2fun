@@ -1,0 +1,359 @@
+{
+  "forkRehearsal": {
+    "channel": "mainnet-fork",
+    "note": "Fork only. Nothing here was broadcast to mainnet."
+  },
+  "startedAt": "2026-12-07T01:20:41.037Z",
+  "finishedAt": "2026-12-07T01:34:09.622Z",
+  "commit": "adc33bd653067b20a338518a49a7f858836c3422",
+  "workingTreeDirty": false,
+  "forkBlock": "26575010",
+  "forkBaseFeeWei": "106026651",
+  "deployer": "0x000888695d3e361434f67D9dbd110f1A443822b9",
+  "safe": "0xBCE7DF8d399F145745C660DecB9ef50CA723d262",
+  "timelock": "0xb46b863e4c6646a9d787b7e53a823d89a9c56111",
+  "titheOn": true,
+  "registryOwners": {
+    "MasterRegistry": "0xb46b863e4C6646A9d787b7E53A823D89a9c56111",
+    "ProtocolTreasury": "0xb46b863e4C6646A9d787b7E53A823D89a9c56111",
+    "FeaturedQueueManager": "0xb46b863e4C6646A9d787b7E53A823D89a9c56111",
+    "GlobalMessageRegistry": "0xb46b863e4C6646A9d787b7E53A823D89a9c56111",
+    "AlignmentRegistry": "0xb46b863e4C6646A9d787b7E53A823D89a9c56111",
+    "ComponentRegistry": "0xb46b863e4C6646A9d787b7E53A823D89a9c56111"
+  },
+  "ownershipSweep": {
+    "contractsCreated": 83,
+    "proxyImplementationsExcluded": 6,
+    "swept": 77
+  },
+  "contractsStillOwnedByDeployer": [],
+  "gas": {
+    "steps": [
+      {
+        "step": "DeployMainnet",
+        "txs": 117,
+        "gas": "94126522"
+      },
+      {
+        "step": "DeployTimelock",
+        "txs": 2,
+        "gas": "1136798"
+      },
+      {
+        "step": "MigrateOwnership phase 1: Safe proposes",
+        "txs": 1,
+        "gas": "71953"
+      },
+      {
+        "step": "MigrateOwnership phase 1: Timelock executes",
+        "txs": 1,
+        "gas": "264939"
+      },
+      {
+        "step": "MigrateOwnership phase 2",
+        "txs": 29,
+        "gas": "894511"
+      },
+      {
+        "step": "alignment tithe on: Safe proposes",
+        "txs": 1,
+        "gas": "55700"
+      },
+      {
+        "step": "alignment tithe on: Timelock executes",
+        "txs": 1,
+        "gas": "65021"
+      },
+      {
+        "step": "collections: create",
+        "txs": 5,
+        "gas": "3466463"
+      },
+      {
+        "step": "collections: mint, withdraw, buy out, graduate",
+        "txs": 4,
+        "gas": "11868518"
+      },
+      {
+        "step": "acquirer rotation: deploy the second acquirer",
+        "txs": 1,
+        "gas": "962953"
+      },
+      {
+        "step": "acquirer rotation: Safe proposes",
+        "txs": 1,
+        "gas": "100665"
+      },
+      {
+        "step": "acquirer rotation: Timelock executes",
+        "txs": 1,
+        "gas": "240483"
+      },
+      {
+        "step": "acquirer rotation: CULT Uni vault, contribution 1",
+        "txs": 1,
+        "gas": "110054"
+      },
+      {
+        "step": "acquirer rotation: CULT Uni vault, convert 1",
+        "txs": 1,
+        "gas": "1805072"
+      },
+      {
+        "step": "acquirer rotation: CULT Uni vault, contribution 2",
+        "txs": 1,
+        "gas": "43280"
+      },
+      {
+        "step": "acquirer rotation: CULT Uni vault, convert 2",
+        "txs": 1,
+        "gas": "1694974"
+      },
+      {
+        "step": "reference pools: CULT Uni vault, contribution",
+        "txs": 1,
+        "gas": "43280"
+      },
+      {
+        "step": "reference pools: CULT Uni vault, convert",
+        "txs": 1,
+        "gas": "1691065"
+      },
+      {
+        "step": "reference pools: MS2 Uni vault, contribution",
+        "txs": 1,
+        "gas": "181254"
+      },
+      {
+        "step": "reference pools: SPX6900 Uni vault, contribution",
+        "txs": 1,
+        "gas": "181254"
+      },
+      {
+        "step": "reference pools: SPX6900 Uni vault, convert",
+        "txs": 1,
+        "gas": "4212168"
+      },
+      {
+        "step": "reference pools: MOG Uni vault, contribution",
+        "txs": 1,
+        "gas": "181254"
+      },
+      {
+        "step": "reference pools: MOG Uni vault, convert",
+        "txs": 1,
+        "gas": "9415701"
+      },
+      {
+        "step": "reference pools: ZAMM Uni vault, contribution",
+        "txs": 1,
+        "gas": "181254"
+      }
+    ],
+    "deployer": {
+      "txs": 148,
+      "gas": "96157831",
+      "spentAtForkBaseFeeWei": "800092530450152",
+      "at1GweiEth": "0.096157831",
+      "at30GweiEth": "2.88473493"
+    },
+    "total": "132995136"
+  },
+  "collections": {
+    "coinBurned": "59340544",
+    "creatorGainedEth": "275",
+    "erc1155": "0x217E1025D5fD3c56a58885fd003AF345Ebb71bC9",
+    "erc1155CreatorPaid": "8000000000000000",
+    "erc1155MintCost": "10000000000000000",
+    "erc1155Withdrawn": "10000000000000000",
+    "erc404": "0x6a5420F8DC4a154694d0A903D8ec2cCbF67EDc05",
+    "erc404BuyCost": "5050000000000000033",
+    "erc404Hooked": true,
+    "erc404LpLeg": "4000000000000000027",
+    "erc404Preset": "0",
+    "erc404Raise": "5000000000000000033",
+    "instanceEthAfter": "0",
+    "lpLegEthNotPlaced": "343",
+    "moduleCoinResidual": "0",
+    "moduleEthResidual": "0",
+    "poolTookCoin": "9999999999999999940659456",
+    "poolTookEth": "3999999999999999684",
+    "treasuryGainedEth": "50000000000000003",
+    "moduleEthResidualOnChain": "0",
+    "moduleCoinResidualOnChain": "0"
+  },
+  "acquirerRotation": {
+    "previousAcquirer": "0x1F74d0A829670e1C3Aa44d0352eb8E6b8d8387Bc",
+    "newAcquirer": "0x404c6c8ba04382d3d63e6df11852501e8d3755aa",
+    "batchCalls": 12,
+    "vaultsRotated": [
+      {
+        "address": "0xEd8FA86a52E327fE15e1050A08e3497F997eDe76",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0x2b2658Fba408c498D25dFd2Ae67CC2065Cb37536",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0xbDE1689Eb6909736C37bFb237e4FBF6430A4820D",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0x56d1c112A7af968E0E75BFC5B098E00eaAc613EE",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0xD35FB4693353712a8C333D1bECbe31cCadFa9B2f",
+        "type": "UNIv4"
+      },
+      {
+        "address": "0x681773AaFc50aa98727b0ABd2A2cDDa178EF9789",
+        "type": "ZAMM"
+      },
+      {
+        "address": "0x63a9B91C193C01dC93bbd298b03745c7980F6Be4",
+        "type": "ZAMM"
+      },
+      {
+        "address": "0xA367E2AFc60091b9fc386aBfFe44E79AE06487dE",
+        "type": "ZAMM"
+      },
+      {
+        "address": "0x313D32c94EaB530946018450C55EA7501c37ff64",
+        "type": "ZAMM"
+      },
+      {
+        "address": "0x8F9300a289a5CC0ee22d05b78b3c88bBc0148B03",
+        "type": "ZAMM"
+      }
+    ],
+    "factoryDefaults": {
+      "UNI": "0x404c6C8BA04382D3d63e6df11852501e8d3755AA",
+      "ZAMM": "0x404c6C8BA04382D3d63e6df11852501e8d3755AA"
+    },
+    "cultUniVault": "0xEd8FA86a52E327fE15e1050A08e3497F997eDe76",
+    "converts": [
+      {
+        "contributionWei": "50000000000000000",
+        "ethPaidToNewAcquirerWei": "500950000000000035",
+        "cultBoughtThroughNewAcquirer": "7839668199593204623072743",
+        "lpUnitsBefore": "0",
+        "lpUnitsAfter": "1956669276361669931630",
+        "pendingEthAfterWei": "12593278824432748",
+        "gasUsed": "1805072"
+      },
+      {
+        "contributionWei": "50000000000000000",
+        "ethPaidToNewAcquirerWei": "31296639412216374",
+        "cultBoughtThroughNewAcquirer": "489232160107166140700383",
+        "lpUnitsBefore": "1956669276361669931630",
+        "lpUnitsAfter": "2078774640047778141449",
+        "pendingEthAfterWei": "820883612248560",
+        "gasUsed": "1694974"
+      }
+    ],
+    "newAcquirerResidual": {
+      "wei": "0",
+      "cult": "0"
+    }
+  },
+  "referencePools": [
+    {
+      "symbol": "CULT",
+      "token": "0x0000000000c5dc95539589fbD24BE07c6C14eCa4",
+      "targetId": 1,
+      "pool": "0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2",
+      "kind": 0,
+      "twapWindow": 1800,
+      "uniVault": "0xEd8FA86a52E327fE15e1050A08e3497F997eDe76",
+      "convert": {
+        "contributionWei": "50000000000000000",
+        "ethSwappedWei": "25410441806124280",
+        "tokenReceived": "397171206172809780017874",
+        "lpUnitsBefore": "2078774640047778141449",
+        "lpUnitsAfter": "2177902903743194261933",
+        "gasUsed": "1691065"
+      }
+    },
+    {
+      "symbol": "MS2",
+      "token": "0x98Ed411B8cf8536657c660Db8aA55D9D4bAAf820",
+      "targetId": 2,
+      "pool": "0x0000000000000000000000000000000000000000",
+      "kind": 0,
+      "twapWindow": 0,
+      "uniVault": "0x2b2658Fba408c498D25dFd2Ae67CC2065Cb37536",
+      "convert": {
+        "reverted": "NoReferencePool"
+      }
+    },
+    {
+      "symbol": "SPX6900",
+      "token": "0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C",
+      "targetId": 3,
+      "pool": "0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3",
+      "kind": 0,
+      "twapWindow": 1800,
+      "uniVault": "0xbDE1689Eb6909736C37bFb237e4FBF6430A4820D",
+      "convert": {
+        "contributionWei": "50000000000000000",
+        "ethSwappedWei": "25000000000000000",
+        "tokenReceived": "14006031211",
+        "lpUnitsBefore": "0",
+        "lpUnitsAfter": "18672037345842",
+        "gasUsed": "4212168"
+      }
+    },
+    {
+      "symbol": "MOG",
+      "token": "0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a",
+      "targetId": 4,
+      "pool": "0x7832310Cd0de39c4cE0A635F34d9a4B5b47fd434",
+      "kind": 0,
+      "twapWindow": 1800,
+      "uniVault": "0x56d1c112A7af968E0E75BFC5B098E00eaAc613EE",
+      "convert": {
+        "contributionWei": "50000000000000000",
+        "ethSwappedWei": "25000000000000000",
+        "tokenReceived": "524901986785358929148527838",
+        "lpUnitsBefore": "0",
+        "lpUnitsAfter": "3597323557886066456341",
+        "gasUsed": "9415701"
+      }
+    },
+    {
+      "symbol": "ZAMM",
+      "token": "0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED",
+      "targetId": 5,
+      "pool": "0x0000000000000000000000000000000000000000",
+      "kind": 0,
+      "twapWindow": 0,
+      "uniVault": "0xD35FB4693353712a8C333D1bECbe31cCadFa9B2f",
+      "convert": {
+        "reverted": "NoReferencePool"
+      }
+    }
+  ],
+  "validation": {
+    "green": true,
+    "redOnAlteredFork": [
+      {
+        "alteration": "registry: the MasterRegistry proxy points at no implementation",
+        "validatorSaid": "MasterRegistry: the proxy points at no implementation with code"
+      },
+      {
+        "alteration": "presets: NICHE carries HYPE's rung",
+        "validatorSaid": "preset 0: unitPerNFT is not the shipped rung"
+      },
+      {
+        "alteration": "owners: CurveParamsComputer handed to an outside address",
+        "validatorSaid": "CurveParamsComputer: owned by 0x94700fac62B8109dF333af16ac44660A94695064, not the Timelock"
+      },
+      {
+        "alteration": "acquirer: one Uni vault left on the deploy's first acquirer",
+        "validatorSaid": "UniswapV4LP vault 0xD35FB4693353712a8C333D1bECbe31cCadFa9B2f: left on another acquirer"
+      }
+    ]
+  }
+}

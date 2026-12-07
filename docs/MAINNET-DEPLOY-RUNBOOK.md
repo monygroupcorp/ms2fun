@@ -103,6 +103,9 @@ As Sepolia §4, against an anvil fork of mainnet, from the vanity deployer addre
 - every launch target's reference pin read back off the registry against the pools `DeployMainnet`
   names (§7), and every launch Uni vault taking 0.05 ETH and converting once: CULT's, SPX6900's and
   MOG's must buy and add liquidity, MS2's and ZAMM's must revert `NoReferencePool()`;
+- `ValidateMainnet` (§4.6.1) read green over what the run leaves, then red on four forks each altered
+  in one place it checks (a registry proxy, a preset rung, an owner, one vault's acquirer), each
+  reverted before the next;
 - gas totals recorded.
 
 One command runs all of it, starting and stopping its own fork, and writes the record:
@@ -126,18 +129,19 @@ broadcast into a spike.
 Sepolia rehearsal was.
 
 Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11-17/` (f5fcfa65),
-`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51) and
-`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17) and
-`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), all passing. The last is the launch gate: it
-is the first in which the deploy pins the reference pools (§7), and the first to convert every launch
-Uni vault that has one. The run before it was the first with the rotatable acquirer and the first to
-rotate it (§6) through the Safe and the Timelock. None is the freeze run: the rehearsal is re-run on
+`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51),
+`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17),
+`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), `fork-rehearsal-2026-12-06-validator/`
+(60cef6c1) and `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6), all passing. The last
+is the launch gate: the two before it ran side by side, one adding the deploy's reference pins (§7)
+and a convert on every launch Uni vault, the other `ValidateMainnet` (§4.6.1), and it is the first run
+with both, the validator reading green over the pinned deploy and red on four altered forks. None is the freeze run: the rehearsal is re-run on
 the exact commit that will be broadcast.
 
-**Reference pools.** That run found that `DeployMainnet` pinned no reference pool, so every Uni and
+**Reference pools.** The acquirer-rotation run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
 CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's as it registers each target, and
-the 2026-12-06 run reads every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
+the 2026-12-06 and 2026-12-07 runs read every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
 launch unpinned; §7 says what their vaults can and cannot do.
 
 ## 4. Launch day
@@ -276,8 +280,27 @@ does not graduate, so it can open before this lands; no ERC-404 should be launch
 forge script script/EnableAlignmentTithe.s.sol --sig "printEnableBatch()" --rpc-url "$MAINNET_RPC_URL"
 # propose that one call through the Safe, wait 24h, execute it, then:
 forge script script/EnableAlignmentTithe.s.sol --sig "verify()" --rpc-url "$MAINNET_RPC_URL"
+```
+
+### 4.6.1 Read the deploy back
+
+`script/ValidateMainnet.s.sol` is the mainnet counterpart of `ValidateSepolia`. It writes nothing
+and reads the live chain against what this repo says the deploy is: the six registry proxies at the
+addresses the salt set derives for the deployer, each with an implementation; the LaunchManager
+carrying the `LaunchPresets` ladder; the Timelock at the 24h delay with the Safe as its only admin,
+proposer and canceller, every contract in the record that answers `owner()` owned by the Timelock (a
+vault by its factory), and the emergency revoker, PROTOCOL_ROLE and the stamped hook owner moved to
+it; and the 15 roster vaults registered and bound to their targets, with every Uni and ZAMM vault on
+its factories' default acquirer, built with the canonical zRouter and zQuoter and the roster's known
+venues. It names the vaults that have no reference pool pinned yet (§3, open) without failing on them.
+
+```sh
+TIMELOCK_ADDRESS=$TIMELOCK forge script script/ValidateMainnet.s.sol --rpc-url "$MAINNET_RPC_URL"
 cd ..
 ```
+
+**Expected result.** Exit 0 and `MAINNET DEPLOY VALIDATED`. Run it again after any governed change
+to these (a preset, an owner, an acquirer rotation, §6), and before the app is published (§4.7).
 
 ### 4.7 Publish the app
 
@@ -345,6 +368,10 @@ TIMELOCK_ADDRESS=$TIMELOCK forge script script/RotateAcquirer.s.sol --sig "print
 
 # 4. Read it back: both factory defaults and every vault in the record hold the new acquirer.
 forge script script/RotateAcquirer.s.sol --sig "verify()" --rpc-url "$MAINNET_RPC_URL"
+
+# 5. And the whole deploy (§4.6.1), which checks the new acquirer is built the way DeployMainnet
+#    builds one.
+TIMELOCK_ADDRESS=$TIMELOCK forge script script/ValidateMainnet.s.sol --rpc-url "$MAINNET_RPC_URL"
 ```
 
 The batch is built from the record's vault list. A vault the Timelock deployed after launch is not
