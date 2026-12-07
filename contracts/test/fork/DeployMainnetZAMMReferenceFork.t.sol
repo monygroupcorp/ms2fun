@@ -27,13 +27,16 @@ contract DeployMainnetZAMMHarness is DeployMainnet {
 /**
  * @title DeployMainnetZAMMReferenceForkTest
  * @notice The mainnet deploy pins the ZAMM token's reference to its real market, ZAMM V0's 1% pool
- *         keyed by its Coins entry, as a kind-1 reference, and leaves the Uniswap-traded targets unpinned
- *         for the owner. Once a window has passed, the floor reads a positive price from it.
+ *         keyed by its Coins entry, as a kind-1 reference. Once a window has passed, the floor reads a
+ *         positive price from it. Each other target keeps the path its own config names: one with a
+ *         configured V3 pool is pinned to it as kind 0, and one with neither is left for the owner.
  * @dev Fork-gated: skips unless run against mainnet.
  */
 contract DeployMainnetZAMMReferenceForkTest is Test {
     address internal constant ZAMM_TOKEN = 0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED;
     address internal constant CULT_TOKEN = 0x0000000000c5dc95539589fbD24BE07c6C14eCa4;
+    address internal constant CULT_V3_POOL = 0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2;
+    address internal constant MS2_TOKEN = 0x98Ed411B8cf8536657c660Db8aA55D9D4bAAf820;
 
     DeployMainnetZAMMHarness internal s;
 
@@ -66,7 +69,17 @@ contract DeployMainnetZAMMReferenceForkTest is Test {
         assertGt(s.priceValidator().quoteEthForTokensVia(ref.pool, ref.kind, ref.twapWindow, ZAMM_TOKEN, 1e18), 0);
     }
 
-    function test_UniswapTargetsAreLeftForTheOwner() public view {
-        assertEq(s.alignmentRegistry().getReferencePool(s.alignmentTargetIds(0), CULT_TOKEN).pool, address(0));
+    /// @dev The ZAMM pin is one path beside the V3 one, not a replacement: CULT's configured pool still
+    ///      lands as kind 0.
+    function test_V3TargetIsPinnedToItsConfiguredPool() public view {
+        IAlignmentRegistry.ReferencePool memory ref =
+            s.alignmentRegistry().getReferencePool(s.alignmentTargetIds(0), CULT_TOKEN);
+        assertEq(ref.pool, CULT_V3_POOL);
+        assertEq(uint256(ref.kind), 0, "kind 0");
+    }
+
+    /// @dev MS2 has no configured V3 pool and no ZAMM venue, so the deploy pins nothing for it.
+    function test_TargetWithNoConfiguredReferenceIsLeftForTheOwner() public view {
+        assertEq(s.alignmentRegistry().getReferencePool(s.alignmentTargetIds(1), MS2_TOKEN).pool, address(0));
     }
 }
