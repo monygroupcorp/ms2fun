@@ -45,10 +45,12 @@ import { IV4PriceCheckpoint } from "../interfaces/IV4PriceCheckpoint.sol";
  *      Liveness is the price of the coverage floor: a read needs records at most `MAX_RECORD_WEIGHT`
  *      seconds apart to cover its whole window, and at most `2 * MAX_RECORD_WEIGHT` to cover half. Nothing
  *      has to keep a pool recorded between reads. Whoever wants a read marks the pool first, a record every
- *      few minutes for one window, and reads once the window is covered; a pool left alone goes cold and its
- *      reads fail closed until someone marks it again. Marking inside the reading transaction cannot help
- *      it, since a record weighs nothing in its own block. `record` is permissionless and cheap, and a call
- *      inside the spacing is a no-op rather than a revert, so any number of callers can mark one pool.
+ *      few minutes, and reads once the records reach back a window; a pool left alone goes cold and its
+ *      reads fail closed until someone marks it again. The alignment vaults mark on every convert and stop
+ *      without reverting while the read would fail (`ReferenceQuote.v4Ready`). Marking inside the reading
+ *      transaction cannot help that read, since a record weighs nothing in its own block. `record` is
+ *      permissionless and cheap, and a call inside the spacing is a no-op rather than a revert, so any number
+ *      of callers can mark one pool.
  */
 contract V4PriceCheckpoint is IV4PriceCheckpoint {
     using StateLibrary for IPoolManager;
