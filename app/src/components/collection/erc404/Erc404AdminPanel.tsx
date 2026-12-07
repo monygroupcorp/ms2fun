@@ -67,6 +67,7 @@ import { MetadataArtistPanel } from './MetadataArtistPanel'
 import { canDeployLiquidity, derivePhase } from './bondingPhase'
 import { useBondingData } from './useBondingData'
 import { useStrandedTithe } from './useStrandedTithe'
+import { useGraduationLpFees } from './useGraduationLpFees'
 import { useNowSec } from './useNowSec'
 import { useChainClock } from './useChainClock'
 import {
@@ -142,6 +143,7 @@ export function Erc404AdminPanel({ instance }: Erc404AdminPanelProps) {
         <ClaimAllFeesRow instance={instance} />
         <WithdrawDustRow instance={instance} />
         <StrandedTitheRow instance={instance} />
+        <CollectLpFeesRow instance={instance} />
         <SetAgentDelegationRow instance={instance} />
         <AllowlistConfigRow instance={instance} />
       </AdminSection>
@@ -937,6 +939,36 @@ function StrandedTitheRow({ instance }: { instance: `0x${string}` }) {
         disabledHint="the flush reverts with nothing stashed"
         errorText="flush failed — try again"
         testId="erc404-admin-flush-tithe"
+      />
+    </ActionRow>
+  )
+}
+
+// ── vault: collect the graduation position's LP fees (permissionless) ──────────
+
+function CollectLpFeesRow({ instance }: { instance: `0x${string}` }) {
+  const { hasPosition, known, collect, tx } = useGraduationLpFees(instance)
+
+  return (
+    <ActionRow
+      label="collect lp fees"
+      hint={
+        known && !hasPosition
+          ? 'no collectable graduation position — not graduated, or graduated to a venue without LP fees'
+          : "permissionless — route the graduated pool's LP fees: ETH to the alignment vault, coin to you"
+      }
+    >
+      <TxButton
+        state={tx.state}
+        onClick={collect}
+        label="collect fees"
+        successLabel="LP fees collected — tx confirmed."
+        onReset={tx.reset}
+        className="btn btn-secondary"
+        disabled={!hasPosition}
+        disabledHint="the collect reverts without a graduation position"
+        errorText="collect failed — try again"
+        testId="erc404-admin-collect-lp-fees"
       />
     </ActionRow>
   )
