@@ -1091,19 +1091,6 @@ contract zRouter {
         return amount;
     }
 
-    /// @dev Account for `amount` of the router's ETH about to leave as a leg's input. Only ETH this
-    ///      transaction brought may go: the balance less the resting baseline, which is `msg.value` not
-    ///      yet spent plus whatever ETH this transaction credited here. Uncredited ETH goes first and the
-    ///      ETH credit covers the rest, so every credit left standing is still backed by a wei above the
-    ///      baseline.
-    function _spendArrivedEth(uint256 amount) internal {
-        uint256 arrived = _changeOver(_restingEth(), address(0));
-        require(amount <= arrived, Unauthorized());
-        unchecked {
-            _capEthCredit(arrived - amount);
-        }
-    }
-
     /// @dev ETH above the resting baseline that no credit claims: the part of `msg.value` this
     ///      transaction has not spent, which is the change an ETH-input leg owes its caller. Credited ETH
     ///      is not change; paying it out would leave the credit standing on the resting balance.

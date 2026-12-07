@@ -256,21 +256,21 @@ contract ZRouterEthInputBackedTest is Test {
 
     function test_unpaidSwapVZExactInOfTheRestingBalanceReverts() public {
         vm.prank(attacker);
-        vm.expectRevert(zRouter.Unauthorized.selector);
+        vm.expectRevert(zRouter.InvalidMsgVal.selector);
         router.swapVZ(attacker, false, 30, address(0), address(token), 0, 0, RESTING, 0, block.timestamp + 1);
         assertEq(address(router).balance, RESTING, "the resting ETH stayed where it was");
     }
 
     function test_unpaidSwapVZExactOutCannotStakeTheRestingBalance() public {
         vm.prank(attacker);
-        vm.expectRevert(zRouter.Unauthorized.selector);
+        vm.expectRevert(zRouter.InvalidMsgVal.selector);
         router.swapVZ(attacker, true, 30, address(0), address(token), 0, 0, 1, RESTING, block.timestamp + 1);
         assertEq(address(router).balance, RESTING, "the resting ETH stayed where it was");
     }
 
     function test_unpaidSwapV2ExactInOfTheRestingBalanceReverts() public {
         vm.prank(attacker);
-        vm.expectRevert(zRouter.Unauthorized.selector);
+        vm.expectRevert(zRouter.InvalidMsgVal.selector);
         router.swapV2(attacker, false, address(0), address(token), RESTING, 0, block.timestamp + 1);
         assertEq(address(router).balance, RESTING, "the resting ETH stayed where it was");
     }
@@ -310,7 +310,7 @@ contract ZRouterEthInputBackedTest is Test {
         calls[1] = calls[0];
 
         vm.prank(attacker);
-        vm.expectRevert(zRouter.Unauthorized.selector);
+        vm.expectRevert(zRouter.InvalidMsgVal.selector);
         router.multicall{ value: 1 ether }(calls);
         assertEq(address(router).balance, RESTING, "the resting ETH stayed where it was");
     }
