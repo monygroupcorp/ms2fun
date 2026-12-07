@@ -55,6 +55,24 @@ const mockStrandedTithe = vi.hoisted(() =>
 )
 vi.mock('./useStrandedTithe', () => ({ useStrandedTithe: mockStrandedTithe }))
 
+// Same reasoning as the stranded tithe: which module holds the position is useGraduatedVenue's job.
+const mockLpFees = vi.hoisted(() =>
+  vi.fn(() => ({
+    hasPosition: false,
+    known: false,
+    collect: vi.fn(),
+    tx: {
+      state: 'idle',
+      reset: vi.fn(),
+      send: vi.fn(),
+      isBusy: false,
+      hash: undefined,
+      reason: undefined,
+    },
+  })),
+)
+vi.mock('./useGraduationLpFees', () => ({ useGraduationLpFees: mockLpFees }))
+
 vi.mock('../../useCollection', () => ({
   useCollection: () => ({ data: { metadataURI: 'ipfs://placeholder' } }),
 }))
@@ -213,12 +231,33 @@ afterEach(() => {
   mockPreviewCarve.mockReset()
   mockWriteContract.mockReset()
   mockStrandedTithe.mockReset()
+  mockLpFees.mockReset()
   mockStoredTimes.mockReset()
   mockStoredTimes.mockReturnValue({ open: 0n, maturity: 0n })
   mockPublicClient.mockReset()
   mockPublicClient.mockReturnValue(undefined)
   strandedTithe({ amount: undefined, canFlush: false })
+  lpFees({ hasPosition: false, known: false })
 })
+
+/** Point the mocked LP-fee hook at one position state; returns the collect spy the row is wired to. */
+function lpFees({ hasPosition, known }: { hasPosition: boolean; known: boolean }) {
+  const collect = vi.fn()
+  mockLpFees.mockReturnValue({
+    hasPosition,
+    known,
+    collect,
+    tx: {
+      state: 'idle',
+      reset: vi.fn(),
+      send: vi.fn(),
+      isBusy: false,
+      hash: undefined,
+      reason: undefined,
+    },
+  })
+  return collect
+}
 
 /** Point the mocked hook at one stash state; returns the flush spy the row is wired to. */
 function strandedTithe({ amount, canFlush }: { amount: bigint | undefined; canFlush: boolean }) {
@@ -448,6 +487,29 @@ test('stranded tithe: a real stash names the amount and sends the flush', () => 
   expect(screen.getByText(/0\.001 ETH stranded on the liquidity module/i)).toBeInTheDocument()
   fireEvent.click(button)
   expect(flush).toHaveBeenCalledTimes(1)
+})
+
+// ── graduation LP fees ─────────────────────────────────────────────────────────
+//
+// The Uni graduation position's fees are collectable by anyone and routed by the module, so the row's
+// job is to offer the collect only where the module holds a position: `collectLpFees` reverts
+// `NoGraduationPosition` anywhere else.
+
+test('lp fees: no graduation position says so and does not offer a transaction that reverts', () => {
+  lpFees({ hasPosition: false, known: true })
+  mount(GRADUATED)
+  expect(screen.getByTestId('erc404-admin-collect-lp-fees')).toBeDisabled()
+  expect(screen.getByText(/no collectable graduation position/i)).toBeInTheDocument()
+})
+
+test('lp fees: a graduation position offers the collect and states where the fees go', () => {
+  const collect = lpFees({ hasPosition: true, known: true })
+  mount(GRADUATED)
+  const button = screen.getByTestId('erc404-admin-collect-lp-fees')
+  expect(button).toBeEnabled()
+  expect(screen.getByText(/ETH to the alignment vault, coin to you/i)).toBeInTheDocument()
+  fireEvent.click(button)
+  expect(collect).toHaveBeenCalledTimes(1)
 })
 
 // ── the bonding schedule: every rule is stated before a pick, and an invalid pick cannot be sent.
