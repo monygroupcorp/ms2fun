@@ -132,11 +132,13 @@ Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11
 `fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51),
 `fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17),
 `fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), `fork-rehearsal-2026-12-06-validator/`
-(60cef6c1) and `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6), all passing. The last
-is the launch gate: the two before it ran side by side, one adding the deploy's reference pins (§7)
-and a convert on every launch Uni vault, the other `ValidateMainnet` (§4.6.1), and it is the first run
-with both, the validator reading green over the pinned deploy and red on four altered forks. None is the freeze run: the rehearsal is re-run on
-the exact commit that will be broadcast.
+(60cef6c1), `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6) and
+`fork-rehearsal-2026-12-07/` (15d54c31), all passing. The 12-06 pair ran side by side, one adding the
+deploy's reference pins (§7) and a convert on every launch Uni vault, the other `ValidateMainnet`
+(§4.6.1); adc33bd6 was the first run with both. The last is the launch gate: the same steps on `main`
+after the graduated-pool LP fee routing, the zRouter funding fixes and the on-demand V4 reference
+mark landed, none of which adc33bd6 carried. None is the freeze run: the rehearsal is re-run on the
+exact commit that will be broadcast.
 
 **Reference pools.** The acquirer-rotation run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
