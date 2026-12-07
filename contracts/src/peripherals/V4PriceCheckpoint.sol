@@ -38,11 +38,13 @@ import { IV4PriceCheckpoint } from "../interfaces/IV4PriceCheckpoint.sol";
  *      about `f / share` in log-price, or a sandwich on every record in the window. Both cost swap fees
  *      on the pool's depth, which is what the integrating fork test measures.
  *
- *      Liveness is the price of the coverage floor: something must call `record` at least every
- *      `MAX_RECORD_WEIGHT` seconds for a read to cover the whole window, and at least every
- *      `2 * MAX_RECORD_WEIGHT` for it to cover half. `record` is permissionless and cheap, and a call
- *      inside the spacing is a no-op rather than a revert, so a keeper and any other contract can call
- *      it freely.
+ *      Liveness is the price of the coverage floor: a read needs records at most `MAX_RECORD_WEIGHT`
+ *      seconds apart to cover its whole window, and at most `2 * MAX_RECORD_WEIGHT` to cover half. Nothing
+ *      has to keep a pool recorded between reads. Whoever wants a read marks the pool first, a record every
+ *      few minutes for one window, and reads once the window is covered; a pool left alone goes cold and its
+ *      reads fail closed until someone marks it again. Marking inside the reading transaction cannot help
+ *      it, since a record weighs nothing in its own block. `record` is permissionless and cheap, and a call
+ *      inside the spacing is a no-op rather than a revert, so any number of callers can mark one pool.
  */
 contract V4PriceCheckpoint is IV4PriceCheckpoint {
     using StateLibrary for IPoolManager;

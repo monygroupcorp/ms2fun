@@ -410,8 +410,7 @@ the pool off the market for most of 30 minutes and paying arbitrage the whole ti
 on the MOG converts that land in that window. Pin a deeper MOG pool (§7, pinning one later) if one
 appears.
 
-**MS2 and ZAMM launch unpinned**, because the registry reads only V3 today and neither token's market
-is a V3 pool. That is a limit of the code, not of the markets:
+**MS2 and ZAMM are not pinned by the deploy**, because neither token's market is a V3 pool:
 
 - **ZAMM** trades on the original ZAMM deployment's 1% pool, keyed through the Coins ledger (~3.2 ETH
   at block 26,572,060). A ZAMM pool keeps V2-style price accumulators (`price0CumulativeLast`,
@@ -420,12 +419,35 @@ is a V3 pool. That is a limit of the code, not of the markets:
   plus a checkpoint contract. Until then ZAMM is unpinned.
 - **MS2**'s canonical market is the V4 CULT/MS2 1% / 200 pool, which has no hook (pool id
   `0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33`); its ETH price is that pool's
-  price times CULT's. V4 core keeps no price history, so a hookless pool can give only its current
-  price, which the transaction the floor is guarding can move. A sound MS2 reference needs that history
-  kept for it, by a checkpoint contract that records the pool over time, and then composed with CULT's
-  V3 TWAP. That too takes a reference kind the registry does not have yet. MS2's only V3 pool against
-  WETH (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`) holds no liquidity and sits at the minimum
-  tick. The probe would accept it, but it prices MS2 at nothing. **Do not pin it as it stands.**
+  price times CULT's. V4 core keeps no price history, so the registry prices it as a V4 reference
+  (kind 2): the pool's time-weighted price from `V4PriceCheckpoint`, which averages what callers have
+  recorded of the pool, times CULT's V3 TWAP. `PinLaunchReferences.s.sol` pins it, over 30 minutes,
+  through the Timelock. MS2's only V3 pool against WETH (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`)
+  holds no liquidity and sits at the minimum tick. **Never pin that one**: it prices MS2 at nothing.
+
+**Sweeping a V4-priced target: mark, wait, sweep.** Nothing keeps a V4 reference's checkpoint recorded;
+there is no keeper and no standing cost. A read reverts (`CheckpointHistoryTooShort`,
+`CheckpointCoverageTooThin`) unless the pool was recorded every few minutes across the window just
+before it, so whoever wants to convert a vault priced this way, MS2's or any later V4-priced target's,
+pays for that history first, from their own wallet:
+
+1. Run `contracts/scripts/mark-v4-reference.sh` with `RPC_URL`, `REGISTRY` and `TOKEN`, plus `cast send`
+   signing flags. It records the pool every four minutes until the checkpoint covers the window. From
+   cold that is about half an hour and eight marks, at about 60,000 to 75,000 gas each. If someone marked
+   recently it needs fewer, or none.
+2. When it says ready, call `convertAndAddLiquidity`. The read keeps working for about 15 minutes after
+   the last mark without another.
+
+Marking inside the convert would not help: a record weighs nothing in its own block. The pin works the
+same way. Setting a V4 reference refuses until the checkpoint covers the window, so run the script by
+pool (`CHECKPOINT`, `POOL_ID`, `WINDOW`) in the half hour before the Timelock executes the batch.
+
+The 30-minute window is a trade. Every sweep from cold waits the window out, so a shorter window halves
+the wait and the marks. It also halves what it costs to move the floor. On the mainnet fork of
+2026-12-07, moving MS2's floor 5% cost about 0.002 ETH in pool fees at 30 minutes and 0.004 ETH at an
+hour. The sweeper marks every record itself, so it can make that move on its own convert. The move pays
+when the convert swaps more than about twenty times its cost: roughly 0.04 ETH at 30 minutes, 0.08 ETH
+at an hour. `PinLaunchReferences.s.sol` records the reasoning beside the constant.
 
 Until each is pinned, their Uni and ZAMM vaults:
 
