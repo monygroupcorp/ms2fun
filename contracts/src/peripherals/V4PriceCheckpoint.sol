@@ -32,7 +32,11 @@ import { IV4PriceCheckpoint } from "../interfaces/IV4PriceCheckpoint.sol";
  *      - a record weighs nothing to a read in the block it was written, so a transaction that moves
  *        the pool and records cannot move its own read;
  *      - the coverage floor: a read fails unless the records in it weigh at least half the window, so
- *        a pool nobody has recorded recently fails closed instead of reporting a stale price.
+ *        a pool nobody has recorded recently fails closed instead of reporting a stale price;
+ *      - the freshness bound: the record an average starts from carries up to `MAX_RECORD_WEIGHT` seconds of
+ *        its tick into the read, so a read fails unless that record is at most `MAX_RECORD_WEIGHT` seconds older
+ *        than the window. Without it, fresh records after a long gap would pass the coverage floor with the last
+ *        record before the gap, however old, counted as a third of a 30-minute read.
  *
  *      Moving the average by a fraction `f` therefore takes either one sandwich that moves the pool by
  *      about `f / share` in log-price, or a sandwich on every record in the window. Both cost swap fees
@@ -50,11 +54,6 @@ contract V4PriceCheckpoint is IV4PriceCheckpoint {
     using StateLibrary for IPoolManager;
 
     error PoolNotInitialized();
-    /// @notice No record is old enough to start a `window`-second average.
-    error CheckpointHistoryTooShort();
-    /// @notice The records over the window weigh less than half of it: the pool has not been recorded often
-    ///         enough recently to say what it traded at.
-    error CheckpointCoverageTooThin(uint256 weight, uint256 required);
     error CheckpointWindowTooShort(uint32 window, uint32 minimum);
 
     event Checkpointed(bytes32 indexed poolId, int24 tick, uint32 timestamp);
@@ -128,8 +127,9 @@ contract V4PriceCheckpoint is IV4PriceCheckpoint {
     /**
      * @notice The weighted mean tick of `poolId` over the last `window` seconds.
      * @dev The average runs from the newest record at or before `now - window` to now, so it can span
-     *      somewhat more than `window`. Reverts rather than return a price it cannot stand behind: no
-     *      record old enough, or records over the span weighing less than `window / 2`.
+     *      somewhat more than `window`, at most `window + MAX_RECORD_WEIGHT`. Reverts rather than return a price
+     *      it cannot stand behind: no record old enough, a starting record older than that, or records over the
+     *      span weighing less than `window / 2`.
      * @return meanTick Mean tick, rounded toward negative infinity
      * @return weight   Seconds of record weight the mean is taken over
      */
@@ -141,6 +141,9 @@ contract V4PriceCheckpoint is IV4PriceCheckpoint {
 
         (int56 tickWeightNow, uint32 weightNow) = _extend(records[poolId][ring.newest], now_);
         Record memory anchor = _newestAtOrBefore(poolId, ring, now_ - window);
+        if (anchor.timestamp + MAX_RECORD_WEIGHT < now_ - window) {
+            revert CheckpointHistoryStale(anchor.timestamp, now_ - window);
+        }
 
         weight = weightNow - anchor.weightCumulative;
         if (uint256(weight) * 2 < window) revert CheckpointCoverageTooThin(weight, (uint256(window) + 1) / 2);
