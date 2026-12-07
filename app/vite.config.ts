@@ -204,11 +204,12 @@ export default defineConfig({
   ],
   // Dev over Tailscale (walking the app from another machine): allow any host and let the HMR
   // client dial the same host:port it loaded from, so the live-reload WebSocket upgrades cleanly
-  // instead of logging "Connection header did not include 'upgrade'". Dev-only.
+  // instead of logging "Connection header did not include 'upgrade'". Dev-only. `APP_DEV_PORT` moves
+  // it with the server when the e2e run starts one off 5173 (see `scripts/dev-chain/app-port.ts`).
   server: {
     host: true,
     allowedHosts: true,
-    hmr: { clientPort: 5173 },
+    hmr: { clientPort: Number(process.env.APP_DEV_PORT || 5173) },
     proxy: devChainProxy,
     // `src/lib/vaults/acquireVenues.test.ts` reads the registry interface out of the contracts tree
     // so the app's venue-label mirror is pinned to the enum it mirrors rather than to a copy of it.
