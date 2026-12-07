@@ -1401,17 +1401,24 @@ contract zRouter {
         require(wsteth != address(0), LegUnavailable());
         _spendArrivedEth(msg.value);
         assembly ("memory-safe") {
-            // Send ETH to WSTETH (triggers receive() which auto-wraps)
-            if iszero(call(gas(), wsteth, callvalue(), codesize(), 0x00, codesize(), 0x00)) {
-                revert(0x00, 0x00)
-            }
-            // balanceOf(address) to get wstETH received
+            // balanceOf(address) before the wrap, so wstETH already resting here is not sent on
             mstore(0x14, address())
             mstore(0x00, 0x70a08231000000000000000000000000)
             if iszero(staticcall(gas(), wsteth, 0x10, 0x24, 0x00, 0x20)) {
                 revert(0x00, 0x00)
             }
-            wstOut := mload(0x00)
+            let before := mload(0x00)
+            // Send ETH to WSTETH (triggers receive() which auto-wraps)
+            if iszero(call(gas(), wsteth, callvalue(), codesize(), 0x00, codesize(), 0x00)) {
+                revert(0x00, 0x00)
+            }
+            // balanceOf(address) after the wrap; the difference is what this leg produced
+            mstore(0x14, address())
+            mstore(0x00, 0x70a08231000000000000000000000000)
+            if iszero(staticcall(gas(), wsteth, 0x10, 0x24, 0x00, 0x20)) {
+                revert(0x00, 0x00)
+            }
+            wstOut := sub(mload(0x00), before)
             // transfer(address to, uint256 amount)
             mstore(0x00, 0xa9059cbb000000000000000000000000)
             mstore(0x14, to)
