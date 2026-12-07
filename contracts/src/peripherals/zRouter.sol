@@ -808,6 +808,10 @@ contract zRouter {
             _spendArrivedEth(amount0Desired);
             before = address(this).balance;
         }
+        // zAMM pulls each token side from the router under its standing allowance, so a side left
+        // unfunded would be paid out of whatever an earlier transaction left resting here.
+        uint256 held0 = ethIn ? 0 : _fundLiquiditySide(poolKey.token0, poolKey.id0, amount0Desired);
+        uint256 held1 = _fundLiquiditySide(poolKey.token1, poolKey.id1, amount1Desired);
         (amount0, amount1, liquidity) = IZAMM(ZAMM).addLiquidity{ value: ethIn ? amount0Desired : 0 }(
             poolKey, amount0Desired, amount1Desired, amount0Min, amount1Min, to, deadline
         );
@@ -817,6 +821,33 @@ contract zRouter {
                 uint256 refund = address(this).balance + amount0Desired - before;
                 if (refund != 0) depositFor(address(0), 0, refund, address(this));
             }
+        } else {
+            _refundLiquiditySide(poolKey.token0, poolKey.id0, amount0Desired, held0);
+        }
+        _refundLiquiditySide(poolKey.token1, poolKey.id1, amount1Desired, held1);
+    }
+
+    /// @dev Put `amount` of a token side in the router for zAMM to pull: spent from the router's credit
+    ///      of it when this transaction staged one, otherwise pulled from the caller. Returns the
+    ///      router's balance of the side once funded, the line the refund is measured from.
+    function _fundLiquiditySide(address token, uint256 id, uint256 amount) internal returns (uint256) {
+        if (!_useTransientBalance(address(this), token, id, amount)) {
+            if (id == 0) safeTransferFrom(token, msg.sender, address(this), amount);
+            else IERC6909(token).transferFrom(msg.sender, address(this), id, amount);
+        }
+        return id == 0 ? balanceOf(token) : IERC6909(token).balanceOf(address(this), id);
+    }
+
+    /// @dev Hand back the part of a funded side zAMM did not take. The pool takes what its ratio
+    ///      uses, never more than was funded; a pull past that would reach the resting balance.
+    function _refundLiquiditySide(address token, uint256 id, uint256 funded, uint256 held) internal {
+        uint256 left = id == 0 ? balanceOf(token) : IERC6909(token).balanceOf(address(this), id);
+        require(held - left <= funded, Unauthorized());
+        unchecked {
+            uint256 refund = funded - (held - left);
+            if (refund == 0) return;
+            if (id == 0) safeTransfer(token, msg.sender, refund);
+            else IERC6909(token).transfer(msg.sender, id, refund);
         }
     }
 
