@@ -331,6 +331,8 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
 
     /// @notice Buy alignment token and add ETH+token to ZAMM. Permissionless — the caller is paid
     ///         nothing for the call.
+    /// @dev Against a V4 reference too short of history to price from, it records the pool, emits
+    ///      {ReferenceQuote.ReferenceWarming} and returns 0 having converted nothing; retry it later.
     function convertAndAddLiquidity(uint256 minTokenOut, uint256 minEth, uint256 minToken)
         external
         nonReentrant
@@ -338,6 +340,13 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     {
         uint256 totalEth = pendingETH;
         if (totalEth == 0) revert NoPendingETH();
+        // Before anything reads the price, so a cold V4 reference returns here and keeps its new record.
+        if (!ReferenceQuote.v4Ready(
+                alignmentRegistry,
+                alignmentTargetId,
+                alignmentToken,
+                alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken)
+            )) return 0;
 
         // Crystallize any accrued LP fees into the accumulator at the CURRENT totalContributions BEFORE
         // this convert enlarges it below, so a benefactor arriving in this batch cannot claim a share of
