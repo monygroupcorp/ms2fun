@@ -15,12 +15,13 @@ name = "noesis-checkpoint-keeper"
 main = "src/worker.ts"
 compatibility_date = "2026-09-01"
 
-# Every minute, forever: an always-on keeper, rate-bounded by MAX_BASE_FEE_WEI below rather than
-# bounded in how long it runs. Comment this trigger out (or deploy with an empty crons list) to run
-# ONLY on demand instead, through POST /warm/start; see README.md "Two ways to keep it warm". Both can
-# run at once with no conflict: record() is a no-op inside its own one-minute spacing.
+# MS2 runs on demand only: nothing ticks on a timer, so nothing costs anything until a convert
+# actually needs coverage. Whoever wants to convert calls POST /warm/start first, waits for the
+# window to fill, then converts — see README.md "Two ways to keep it warm". An always-on,
+# rate-bounded cron (`crons = ["* * * * *"]`, bounded by MAX_BASE_FEE_WEI below) remains available in
+# the code for a deployment that decides it needs one; this template ships without it.
 [triggers]
-crons = ["* * * * *"]
+crons = []
 
 # The Warmer: ticks on its own alarm for a bounded burst after POST /warm/start, and costs nothing
 # between bursts. Needed whether or not the cron above runs.

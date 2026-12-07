@@ -33,31 +33,43 @@ it writes and when**, which is what the rest of this document is about.
 
 ## Two ways to keep it warm
 
-**Always-on, rate-bounded** (`[triggers] crons` in `wrangler.toml`, on by default): a Cloudflare Worker
-ticks once a minute, forever, and records a pool once its newest record is `RECORD_AFTER_SECONDS` old —
-about every three to four minutes. `MAX_BASE_FEE_WEI` bounds the *rate* it will pay: a run due to record
-skips the call, rather than pay above the cap, while mainnet's base fee is over it, turning an
-open-ended bet on network congestion into a known monthly ceiling (records/month, about 12,300 at the
-default cadence, times the cap — roughly 1.2 ETH a month at a 2 gwei cap, 3.1 ETH at 5 gwei). It still
-runs every month, cap or no cap, whether or not MS2 sees a single convert that month.
+**On demand, in bounded bursts** (`POST /warm/start`, a Durable Object, `src/warmer.ts`) — what this
+template deploys: nothing runs, and nothing costs anything, until something asks. A call to
+`/warm/start` (optionally `{"minutes": N}`) arms the same ticking for `N` minutes (120 by default, 1440
+at most per call — call it again to extend rather than ask for longer at once) and then it stops on its
+own; `/warm/stop` ends it early, `/warm/status` reads whether it's running and what it last did. This
+bounds the *total runtime* instead of a rate: one burst, started by whoever is about to convert, costs a
+few hundred transactions once — cents to a few dollars at ordinary gas prices — and nothing between
+bursts, nothing while MS2 sees no converts, no standing cost ever. See "Before you convert" below for
+the two-step shape this gives a convert.
 
-**On demand, in bounded bursts** (`POST /warm/start`, a Durable Object, `src/warmer.ts`): nothing runs,
-and nothing costs anything, until something asks. A call to `/warm/start` (optionally `{"minutes": N}`)
-arms the same ticking for `N` minutes (120 by default, 1440 at most per call — call it again to extend
-rather than ask for longer at once) and then it stops on its own; `/warm/stop` ends it early, `/warm/status`
-reads whether it's running and what it last did. This bounds the *total runtime* instead of the rate:
-one burst, warmed well before MS2 sees any real use, costs a few hundred transactions once — cents to a
-few dollars at ordinary gas prices — and nothing between bursts. The honest cost of this mode is not
-money: it's that MS2 converts only work during, and shortly after, a burst someone remembered to start.
-Left unused, the pool goes cold and the next convert attempt has to wait out a fresh burst reaching
-coverage (tens of minutes) before it can succeed.
+**Always-on, rate-bounded** (`[triggers] crons` in `wrangler.toml`, shipped empty here): a Cloudflare
+Worker ticks once a minute, forever, and records a pool once its newest record is `RECORD_AFTER_SECONDS`
+old — about every three to four minutes. `MAX_BASE_FEE_WEI` bounds the *rate* it will pay, turning an
+open-ended bet on network congestion into a known monthly ceiling (records/month, about 12,300 at the
+default cadence, times the cap — roughly 1.2 ETH a month at a 2 gwei cap, 3.1 ETH at 5 gwei) — but it
+still runs every month, cap or no cap, whether or not MS2 sees a single convert that month, which is a
+standing cost this deployment does not carry. The code stays in `scheduled()` for a deployment that
+decides it needs converts available at any moment rather than after a known lead time; MS2 does not.
 
 Both can run at once, or either alone: `record()` is a no-op inside its own one-minute spacing, so a
-cron tick and a burst tick never conflict. **Which to run, and whether to run the cron at all, is a
-tradeoff between a small standing monthly cost and converts that are available at any moment, versus no
-standing cost and converts that need a known lead time.** It is not a number to re-tune; it is which of
-those two MS2 actually needs, which depends on how often anyone expects to convert against it — a
-question about MS2's real usage, not about this code.
+cron tick and a burst tick never conflict.
+
+## Before you convert
+
+MS2's floor reads a kind-2 reference, which fails `CheckpointCoverageTooThin` until the checkpoint has
+been written often enough, recently enough, to cover the window. With no standing keeper, that coverage
+exists only right after a burst — so converting is two transactions, not one, with the second waiting on
+the first:
+
+1. `POST /warm/start` (once; extend with another call if the convert is delayed) and watch `/warm/status`
+   until `lastRun` is recent and the gap since has stayed inside `RECORD_AFTER_SECONDS`.
+2. Wait out the window (`MS2_REFERENCE_WINDOW` in `PinLaunchReferences.s.sol`) before calling
+   `convertAndAddLiquidity` — a record written inside the convert's own transaction cannot help its own
+   read (see "Vault converts do not record" below), so the wait is real, not a formality.
+
+Skipping step 1, or converting before the window has filled, reverts the convert rather than pricing it
+wrong — the floor fails closed.
 
 ```
 scheduled (every minute)   record each pool whose newest record is RECORD_AFTER_SECONDS old, unless
@@ -109,17 +121,17 @@ modes, or any other contract, never conflict.
 ## Starting it before MS2 is pinned
 
 MS2's pin refuses until the checkpoint has an hour of records of the pool, and the Timelock executes the
-pin batch 24 hours after the Safe proposes it. So, whichever mode is chosen for the long run:
+pin batch 24 hours after the Safe proposes it.
 
 1. Deploy the core (it deploys `V4PriceCheckpoint`) and set `CHECKPOINT` to its address.
 2. Fund the keeper account and deploy this worker.
-3. Get an hour of coverage: either let the cron run for an hour, or call `POST /warm/start` once (120
-   minutes comfortably covers it).
+3. Get an hour of coverage: call `POST /warm/start` once (120 minutes comfortably covers it).
 4. Watch `/health` go green, and stay green, for at least an hour.
 5. Only then let the Timelock execute `PinLaunchReferences`' batch. Proposing earlier is fine; the
    24-hour delay covers the hour.
-6. Keep coverage going for as long as any token is priced through a kind-2 reference — the cron, a
-   renewed burst before each expected convert, or both. Point an uptime check at `/health` either way.
+6. After that, coverage is on demand: see "Before you convert" above. Point an uptime check at
+   `/health` so a burst that stopped early, or a keeper account running low, shows up before a convert
+   does.
 
 ## Deploying
 
@@ -131,9 +143,9 @@ wrangler deploy --var CHECKPOINT:<the deploy's V4PriceCheckpoint>
 ```
 
 The cadence, the pools, and the base-fee cap are `[vars]` in `wrangler.toml`; the Durable Object
-binding for on-demand bursts is declared there too and needs no extra setup. Comment out `[triggers]
-crons` (or deploy with an empty crons list) to run on demand only. Everything that names an account, a
-key or a host stays out of this repository.
+binding for on-demand bursts is declared there too and needs no extra setup. `[triggers] crons` ships
+empty, the on-demand-only mode MS2 runs; give it `["* * * * *"]` to also run the always-on cron.
+Everything that names an account, a key or a host stays out of this repository.
 
 A pending record from a run whose transaction has not landed is replaced by the next run at the same
 nonce with a doubled tip, rather than queued behind it. This is a different cap from
