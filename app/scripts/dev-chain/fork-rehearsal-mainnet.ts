@@ -17,6 +17,9 @@
  *   8. the acquirer rotation (`RotateAcquirer`): a second `RouteAcquirer` deployed, every launch Uni
  *      and ZAMM vault and both factory defaults moved onto it through the same governed path, read
  *      back with `verify()`, and the CULT Uni vault converting 0.05 ETH twice through it;
+ *   9. the reference pools `DeployMainnet` pinned, read back off the registry for every launch target
+ *      against the pools it names, and every launch Uni vault converting 0.05 ETH once: a pinned
+ *      target's vault converts, and an unpinned one's reverts `NoReferencePool`, as the runbook says;
  *
  * and writes the record to `contracts/deployments/fork-rehearsal-<date>/`. Any failed step exits
  * non-zero, and so does any registry whose owner is not the Timelock.
@@ -53,9 +56,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  BaseError,
   createPublicClient,
   createTestClient,
   createWalletClient,
+  decodeErrorResult,
   decodeEventLog,
   defineChain,
   encodeAbiParameters,
@@ -66,6 +71,7 @@ import {
   parseAbi,
   parseEther,
   toHex,
+  zeroAddress,
   type Address,
   type Hex,
 } from 'viem'
@@ -133,8 +139,6 @@ const recordDir = resolve(
 /** The CULT Uni vault converts this twice on the rotated acquirer: the demo-sized contribution. */
 const ROTATION_CONVERT_ETH = parseEther('0.05')
 const CULT = '0x0000000000c5dc95539589fbD24BE07c6C14eCa4' as Address
-/** CULT's deep WETH/CULT Uniswap V3 1% pool, the reference `VaultAcquireLegFork` pins for it. */
-const CULT_REFERENCE_POOL = '0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2' as Address
 
 const chain = defineChain({
   id: 1,
@@ -506,26 +510,8 @@ async function rotateAcquirer(
   )
   if (!cultVault) throw new Error('the record has no CULT Uni vault')
 
-  // A vault's convert reads its price floor off the target's reference pool and reverts
-  // `NoReferencePool` while none is pinned. `DeployMainnet` pins none, so the registry's owner, the
-  // Timelock, has to; the rehearsal pins CULT's the same governed way before the converts.
-  await governed('CULT reference pool pinned', safe, timelock, [
-    {
-      to: record.contracts.AlignmentRegistry,
-      data: encodeFunctionData({
-        abi: parseAbi([
-          'function setReferencePool(uint256 targetId, address token, (address pool, uint8 kind, uint32 twapWindow) ref)',
-        ]),
-        functionName: 'setReferencePool',
-        args: [
-          BigInt(cultVault.targetId),
-          CULT,
-          { pool: CULT_REFERENCE_POOL, kind: 0, twapWindow: 0 },
-        ],
-      }),
-    },
-  ])
-  console.log(`✓ CULT's reference pool pinned to ${CULT_REFERENCE_POOL} through the Timelock`)
+  // The converts price their floor off CULT's reference pool, which `DeployMainnet` pinned; step 9
+  // reads every target's pin back.
   const converts: Record<string, string>[] = []
   for (const n of [1, 2]) {
     const lpBefore = await publicClient.readContract({
@@ -622,10 +608,168 @@ async function rotateAcquirer(
     vaultsRotated: acquiring.map((v) => ({ address: v.address, type: v.type })),
     factoryDefaults: defaults,
     cultUniVault: cultVault.address,
-    cultReferencePool: CULT_REFERENCE_POOL,
     converts,
     newAcquirerResidual: { wei: leftEth.toString(), cult: leftCult.toString() },
   }
+}
+
+const registryAbi = parseAbi([
+  'function getReferencePool(uint256 targetId, address token) view returns ((address pool, uint8 kind, uint32 twapWindow))',
+])
+const convertAbi = parseAbi([
+  'function convertAndAddLiquidity(uint256 minOutTarget) returns (uint256)',
+  'error NoReferencePool()',
+])
+
+/**
+ * The reference pools as `DeployMainnet` states them: every `<NAME>_TOKEN` constant, with the
+ * `<NAME>_REFERENCE_POOL` beside it, or none for a token it leaves unpinned.
+ */
+function launchReferencePools(): { name: string; token: Address; pool?: Address }[] {
+  const source = readFileSync(resolve(contractsDir, 'script/DeployMainnet.s.sol'), 'utf8')
+  const constants = new Map<string, Address>()
+  for (const m of source.matchAll(/address internal constant (\w+) = (0x[0-9a-fA-F]{40});/g))
+    constants.set(m[1] as string, m[2] as Address)
+  const targets = [...constants.keys()]
+    .filter((k) => k.endsWith('_TOKEN'))
+    .map((k) => {
+      const name = k.slice(0, -'_TOKEN'.length)
+      return {
+        name,
+        token: constants.get(k) as Address,
+        pool: constants.get(`${name}_REFERENCE_POOL`),
+      }
+    })
+  if (targets.length !== 5)
+    throw new Error(`DeployMainnet names ${targets.length} launch tokens, the rehearsal expects 5`)
+  return targets
+}
+
+/**
+ * The reference pools are pinned by the deploy itself, so this reads each launch target's pin back off
+ * the registry against the pool `DeployMainnet` names, then has every launch Uni vault take 0.05 ETH and
+ * convert once. A pinned target's vault must buy and add liquidity; an unpinned one's convert must
+ * revert `NoReferencePool`, the state the runbook says it launches in.
+ */
+async function referencePoolsAndConverts(record: DeployRecord) {
+  const vaults = JSON.parse(record.vaults) as {
+    address: Address
+    type: string
+    alignmentToken: Address
+    targetId: number
+  }[]
+  const pins: Record<string, unknown>[] = []
+  for (const t of launchReferencePools()) {
+    const uni = vaults.find(
+      (v) => v.type === 'UNIv4' && v.alignmentToken.toLowerCase() === t.token.toLowerCase(),
+    )
+    if (!uni) throw new Error(`the record has no ${t.name} Uni vault`)
+    const ref = await publicClient.readContract({
+      address: record.contracts.AlignmentRegistry,
+      abi: registryAbi,
+      functionName: 'getReferencePool',
+      args: [BigInt(uni.targetId), t.token],
+    })
+    const expected = (t.pool ?? zeroAddress).toLowerCase()
+    if (ref.pool.toLowerCase() !== expected)
+      throw new Error(`${t.name}: the registry pins ${ref.pool}, DeployMainnet names ${expected}`)
+    if (t.pool && (ref.kind !== 0 || ref.twapWindow === 0))
+      throw new Error(`${t.name}: pinned as kind ${ref.kind} over ${ref.twapWindow}s`)
+
+    await send(
+      `reference pools: ${t.name} Uni vault, contribution`,
+      BUYER,
+      uni.address,
+      '0x',
+      ROTATION_CONVERT_ETH,
+    )
+    const convertData = encodeFunctionData({
+      abi: convertAbi,
+      functionName: 'convertAndAddLiquidity',
+      args: [1n],
+    })
+    const pin: Record<string, unknown> = {
+      symbol: t.name,
+      token: t.token,
+      targetId: uni.targetId,
+      pool: ref.pool,
+      kind: ref.kind,
+      twapWindow: ref.twapWindow,
+      uniVault: uni.address,
+    }
+    if (!t.pool) {
+      let reverted: string | undefined
+      try {
+        await publicClient.call({ account: EXECUTOR, to: uni.address, data: convertData })
+      } catch (err) {
+        // The revert data sits on the innermost error that carries it; anything else is a failure.
+        const raw =
+          err instanceof BaseError
+            ? err.walk((e) => typeof (e as { data?: unknown }).data === 'string')
+            : undefined
+        const data = (raw as { data?: Hex } | undefined)?.data
+        reverted = data ? decodeErrorResult({ abi: convertAbi, data }).errorName : String(err)
+      }
+      if (reverted !== 'NoReferencePool')
+        throw new Error(
+          `${t.name}: an unpinned vault's convert did not revert NoReferencePool (${reverted ?? 'it succeeded'})`,
+        )
+      pin.convert = { reverted }
+      console.log(
+        `✓ ${t.name}: no reference pool pinned, and its Uni vault's convert reverts NoReferencePool`,
+      )
+    } else {
+      const lpBefore = await publicClient.readContract({
+        address: uni.address,
+        abi: vaultAbi,
+        functionName: 'totalLPUnits',
+      })
+      const estimate = await publicClient.estimateGas({
+        account: EXECUTOR,
+        to: uni.address,
+        data: convertData,
+      })
+      const receipt = await send(
+        `reference pools: ${t.name} Uni vault, convert`,
+        EXECUTOR,
+        uni.address,
+        convertData,
+        0n,
+        (estimate * 3n) / 2n,
+      )
+      const added = receipt.logs
+        .filter((l) => l.address.toLowerCase() === uni.address.toLowerCase())
+        .flatMap((l) => {
+          try {
+            return [decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics })]
+          } catch {
+            return []
+          }
+        })
+        .find((e) => e.eventName === 'LiquidityAdded')
+      if (!added) throw new Error(`${t.name}: the convert emitted no LiquidityAdded`)
+      if (added.args.tokenReceived === 0n) throw new Error(`${t.name}: the convert bought nothing`)
+      const lpAfter = await publicClient.readContract({
+        address: uni.address,
+        abi: vaultAbi,
+        functionName: 'totalLPUnits',
+      })
+      if (lpAfter <= lpBefore) throw new Error(`${t.name}: the vault's LP did not grow`)
+      pin.convert = {
+        contributionWei: ROTATION_CONVERT_ETH.toString(),
+        ethSwappedWei: added.args.ethSwapped.toString(),
+        tokenReceived: added.args.tokenReceived.toString(),
+        lpUnitsBefore: lpBefore.toString(),
+        lpUnitsAfter: lpAfter.toString(),
+        gasUsed: receipt.gasUsed.toString(),
+      }
+      console.log(
+        `✓ ${t.name}: reference pool ${ref.pool} pinned by the deploy, and its Uni vault converted once`,
+      )
+    }
+    pins.push(pin)
+  }
+  return pins
 }
 
 async function main(): Promise<void> {
@@ -938,6 +1082,9 @@ async function main(): Promise<void> {
     // ── 8. The acquirer rotation ──
     const acquirerRotation = await rotateAcquirer(record, safe, timelock, deployer)
 
+    // ── 9. The reference pools, and a convert on every launch Uni vault ──
+    const referencePools = await referencePoolsAndConverts(record)
+
     // ── The record ──
     const deployerSpent = DEPLOYER_FUNDING - (await publicClient.getBalance({ address: deployer }))
     const deployerSteps = ['DeployMainnet', 'DeployTimelock', 'MigrateOwnership phase 2']
@@ -982,6 +1129,7 @@ async function main(): Promise<void> {
       },
       collections,
       acquirerRotation,
+      referencePools,
     }
     writeFileSync(resolve(recordDir, 'rehearsal.json'), `${JSON.stringify(rehearsal, null, 2)}\n`)
     rmSync(statePath)

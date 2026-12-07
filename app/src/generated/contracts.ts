@@ -926,6 +926,7 @@ export const alignmentRegistryV1Abi = [
     inputs: [
       { name: '_weth', internalType: 'address', type: 'address' },
       { name: '_v3Factory', internalType: 'address', type: 'address' },
+      { name: '_v4Checkpoint', internalType: 'address', type: 'address' },
     ],
     stateMutability: 'nonpayable',
   },
@@ -1096,6 +1097,27 @@ export const alignmentRegistryV1Abi = [
           { name: 'pool', internalType: 'address', type: 'address' },
           { name: 'kind', internalType: 'uint8', type: 'uint8' },
           { name: 'twapWindow', internalType: 'uint32', type: 'uint32' },
+        ],
+      },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [
+      { name: 'targetId', internalType: 'uint256', type: 'uint256' },
+      { name: 'token', internalType: 'address', type: 'address' },
+    ],
+    name: 'getV4ReferenceLeg',
+    outputs: [
+      {
+        name: '',
+        internalType: 'struct IAlignmentRegistry.V4ReferenceLeg',
+        type: 'tuple',
+        components: [
+          { name: 'poolId', internalType: 'bytes32', type: 'bytes32' },
+          { name: 'pairToken', internalType: 'address', type: 'address' },
+          { name: 'pairTargetId', internalType: 'uint256', type: 'uint256' },
         ],
       },
     ],
@@ -1296,6 +1318,28 @@ export const alignmentRegistryV1Abi = [
   {
     type: 'function',
     inputs: [
+      { name: 'targetId', internalType: 'uint256', type: 'uint256' },
+      { name: 'token', internalType: 'address', type: 'address' },
+      {
+        name: 'ref',
+        internalType: 'struct IAlignmentRegistry.V4Reference',
+        type: 'tuple',
+        components: [
+          { name: 'pairToken', internalType: 'address', type: 'address' },
+          { name: 'pairTargetId', internalType: 'uint256', type: 'uint256' },
+          { name: 'fee', internalType: 'uint24', type: 'uint24' },
+          { name: 'tickSpacing', internalType: 'int24', type: 'int24' },
+          { name: 'twapWindow', internalType: 'uint32', type: 'uint32' },
+        ],
+      },
+    ],
+    name: 'setV4Reference',
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    inputs: [
       { name: '', internalType: 'address', type: 'address' },
       { name: '', internalType: 'uint256', type: 'uint256' },
     ],
@@ -1335,6 +1379,13 @@ export const alignmentRegistryV1Abi = [
     type: 'function',
     inputs: [],
     name: 'v3Factory',
+    outputs: [{ name: '', internalType: 'address', type: 'address' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    inputs: [],
+    name: 'v4Checkpoint',
     outputs: [{ name: '', internalType: 'address', type: 'address' }],
     stateMutability: 'view',
   },
@@ -1583,6 +1634,43 @@ export const alignmentRegistryV1Abi = [
         indexed: true,
       },
       {
+        name: 'poolId',
+        internalType: 'bytes32',
+        type: 'bytes32',
+        indexed: false,
+      },
+      {
+        name: 'pairTargetId',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: false,
+      },
+      {
+        name: 'pairToken',
+        internalType: 'address',
+        type: 'address',
+        indexed: false,
+      },
+    ],
+    name: 'V4ReferenceSet',
+  },
+  {
+    type: 'event',
+    anonymous: false,
+    inputs: [
+      {
+        name: 'targetId',
+        internalType: 'uint256',
+        type: 'uint256',
+        indexed: true,
+      },
+      {
+        name: 'token',
+        internalType: 'address',
+        type: 'address',
+        indexed: true,
+      },
+      {
         name: 'requester',
         internalType: 'address',
         type: 'address',
@@ -1605,6 +1693,7 @@ export const alignmentRegistryV1Abi = [
   { type: 'error', inputs: [], name: 'NoHandoverRequest' },
   { type: 'error', inputs: [], name: 'NotAmbassador' },
   { type: 'error', inputs: [], name: 'ReferenceKindUnavailable' },
+  { type: 'error', inputs: [], name: 'ReferencePairUnpinned' },
   { type: 'error', inputs: [], name: 'ReferencePoolNotCanonical' },
   { type: 'error', inputs: [], name: 'ReferencePoolTokenMismatch' },
   { type: 'error', inputs: [], name: 'ReferencePoolUnusable' },
@@ -16705,6 +16794,15 @@ export const useReadAlignmentRegistryV1GetReferencePool =
   })
 
 /**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"getV4ReferenceLeg"`
+ */
+export const useReadAlignmentRegistryV1GetV4ReferenceLeg =
+  /*#__PURE__*/ createUseReadContract({
+    abi: alignmentRegistryV1Abi,
+    functionName: 'getV4ReferenceLeg',
+  })
+
+/**
  * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"hasActiveTarget"`
  */
 export const useReadAlignmentRegistryV1HasActiveTarget =
@@ -16792,6 +16890,15 @@ export const useReadAlignmentRegistryV1V3Factory =
   /*#__PURE__*/ createUseReadContract({
     abi: alignmentRegistryV1Abi,
     functionName: 'v3Factory',
+  })
+
+/**
+ * Wraps __{@link useReadContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"v4Checkpoint"`
+ */
+export const useReadAlignmentRegistryV1V4Checkpoint =
+  /*#__PURE__*/ createUseReadContract({
+    abi: alignmentRegistryV1Abi,
+    functionName: 'v4Checkpoint',
   })
 
 /**
@@ -16934,6 +17041,15 @@ export const useWriteAlignmentRegistryV1SetReferencePool =
   /*#__PURE__*/ createUseWriteContract({
     abi: alignmentRegistryV1Abi,
     functionName: 'setReferencePool',
+  })
+
+/**
+ * Wraps __{@link useWriteContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"setV4Reference"`
+ */
+export const useWriteAlignmentRegistryV1SetV4Reference =
+  /*#__PURE__*/ createUseWriteContract({
+    abi: alignmentRegistryV1Abi,
+    functionName: 'setV4Reference',
   })
 
 /**
@@ -17096,6 +17212,15 @@ export const useSimulateAlignmentRegistryV1SetReferencePool =
   })
 
 /**
+ * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"setV4Reference"`
+ */
+export const useSimulateAlignmentRegistryV1SetV4Reference =
+  /*#__PURE__*/ createUseSimulateContract({
+    abi: alignmentRegistryV1Abi,
+    functionName: 'setV4Reference',
+  })
+
+/**
  * Wraps __{@link useSimulateContract}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `functionName` set to `"transferOwnership"`
  */
 export const useSimulateAlignmentRegistryV1TransferOwnership =
@@ -17243,6 +17368,15 @@ export const useWatchAlignmentRegistryV1UpgradedEvent =
   /*#__PURE__*/ createUseWatchContractEvent({
     abi: alignmentRegistryV1Abi,
     eventName: 'Upgraded',
+  })
+
+/**
+ * Wraps __{@link useWatchContractEvent}__ with `abi` set to __{@link alignmentRegistryV1Abi}__ and `eventName` set to `"V4ReferenceSet"`
+ */
+export const useWatchAlignmentRegistryV1V4ReferenceSetEvent =
+  /*#__PURE__*/ createUseWatchContractEvent({
+    abi: alignmentRegistryV1Abi,
+    eventName: 'V4ReferenceSet',
   })
 
 /**

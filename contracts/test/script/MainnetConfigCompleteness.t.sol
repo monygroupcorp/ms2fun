@@ -197,6 +197,19 @@ contract MainnetConfigCompletenessTest is Test {
         }
     }
 
+    /// @dev A Uni or ZAMM vault's convert reverts `NoReferencePool` until its target's reference pool is
+    ///      pinned, and the deploy is where three of the five are. MS2 and ZAMM have no V3 pool that can
+    ///      serve one and are left unpinned on purpose (runbook §7); a pool appearing for either here
+    ///      should arrive with that section rewritten.
+    function test_theLaunchReferencePoolsArePinnedByTheDeploy() public view {
+        DeployCore.NetworkConfig memory cfg = harness.config();
+        assertEq(cfg.alignmentTargets[0].referencePool, 0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2, "CULT: V3 1%");
+        assertEq(cfg.alignmentTargets[1].referencePool, address(0), "MS2: no usable V3 pool, launches unpinned");
+        assertEq(cfg.alignmentTargets[2].referencePool, 0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3, "SPX6900: V3 0.3%");
+        assertEq(cfg.alignmentTargets[3].referencePool, 0x7832310Cd0de39c4cE0A635F34d9a4B5b47fd434, "MOG: V3 1%");
+        assertEq(cfg.alignmentTargets[4].referencePool, address(0), "ZAMM: no V3 pool, launches unpinned");
+    }
+
     // ── What is still owed before this script may be run ─────────────────────
 
     /// @dev `cfg.safe` administers the Timelock that owns the protocol (`DeployTimelock`,

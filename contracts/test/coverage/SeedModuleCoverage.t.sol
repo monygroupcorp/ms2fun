@@ -1080,6 +1080,7 @@ contract SeedModuleCoverageTest is Test {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
         targets[1] = DeployCore.AlignmentTargetConfig({
@@ -1090,6 +1091,7 @@ contract SeedModuleCoverageTest is Test {
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
         // The two ARTIST targets. Endowment-only — no LP vault, because an endowment has no liquidity
@@ -1104,6 +1106,7 @@ contract SeedModuleCoverageTest is Test {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: ArtistEndowments.payout(ArtistEndowments.PARADILF_SLUG),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
         targets[3] = DeployCore.AlignmentTargetConfig({
@@ -1114,6 +1117,7 @@ contract SeedModuleCoverageTest is Test {
             deployUniVault: false,
             deployZAMMVault: false,
             communityPayout: ArtistEndowments.payout(ArtistEndowments.PETRAVOICE_SLUG),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
 

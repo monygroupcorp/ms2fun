@@ -8,7 +8,7 @@
  */
 import { privateKeyToAccount } from 'viem/accounts'
 import { createSiweMessage } from 'viem/siwe'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import worker, { type Env } from '../worker'
 import type { CollectionFacts } from './chain'
@@ -31,7 +31,7 @@ const T0 = Date.UTC(2026, 10, 1)
 let env: Env & { hosted: ReturnType<typeof memoryBucket> }
 let ledgerObject: HostingLedger
 let chain: { graduated: boolean; metadataURI: string; failing: boolean }
-let readFacts: ReturnType<typeof vi.fn>
+let readFacts: Mock<(rpcUrl: string, instance: `0x${string}`) => Promise<CollectionFacts>>
 
 function ctx() {
   return { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext

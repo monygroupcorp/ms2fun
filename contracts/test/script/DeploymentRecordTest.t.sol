@@ -104,7 +104,7 @@ contract DeploymentRecordTest is Test {
         root[6] = "vaults";
         _assertKeys(".", root, "root");
 
-        string[] memory contracts_ = new string[](32);
+        string[] memory contracts_ = new string[](33);
         contracts_[0] = "MasterRegistry";
         contracts_[1] = "ProtocolTreasury";
         contracts_[2] = "FeaturedQueueManager";
@@ -137,6 +137,7 @@ contract DeploymentRecordTest is Test {
         contracts_[29] = "SeedZammVault";
         contracts_[30] = "UniswapVaultPriceValidator";
         contracts_[31] = "RouteAcquirer";
+        contracts_[32] = "V4PriceCheckpoint";
         _assertKeys(".contracts", contracts_, "contracts");
 
         string[] memory factories = new string[](6);
@@ -179,6 +180,7 @@ contract DeploymentRecordTest is Test {
             deployUniVault: true,
             deployZAMMVault: false,
             communityPayout: address(0),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
 

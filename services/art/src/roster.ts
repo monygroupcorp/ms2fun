@@ -207,7 +207,7 @@ export function walkRoster<T>(
 
     const finish = (value: T | null) => {
       done = true
-      clearTimeout(hedge)
+      if (hedge !== undefined) clearTimeout(hedge)
       const now = Date.now()
       for (const running of inFlight) {
         if (value !== null && now - running.startedAt >= HEDGE_MS) {
@@ -222,7 +222,7 @@ export function walkRoster<T>(
 
     const launch = () => {
       if (done) return
-      clearTimeout(hedge)
+      if (hedge !== undefined) clearTimeout(hedge)
       if (next >= queue.length) {
         if (inFlight.size === 0) finish(null)
         return

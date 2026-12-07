@@ -20,6 +20,7 @@ import { ZAMMAlignmentVaultFactory } from "../src/vaults/zamm/ZAMMAlignmentVault
 import { AlignmentEndowmentVaultFactory } from "../src/vaults/aave/AlignmentEndowmentVaultFactory.sol";
 import { IStataToken } from "../src/vaults/aave/AlignmentEndowmentVault.sol";
 import { UniswapVaultPriceValidator } from "../src/peripherals/UniswapVaultPriceValidator.sol";
+import { V4PriceCheckpoint } from "../src/peripherals/V4PriceCheckpoint.sol";
 import { RouteAcquirer } from "../src/shared/RouteAcquirer.sol";
 import { IVaultPriceValidator } from "../src/interfaces/IVaultPriceValidator.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
@@ -71,6 +72,11 @@ contract DeployCore is Script {
         bool deployUniVault;
         bool deployZAMMVault;
         address communityPayout; // endowment community destination; address(0) = pinned on the registry after deploy
+        // The WETH/token Uniswap V3 pool whose TWAP prices this token for every Uni and ZAMM vault's
+        // swap floor (`AlignmentRegistryV1.setReferencePool`), proved over `twapSeconds`. A vault's
+        // convert reverts `NoReferencePool` until one is pinned. address(0) = none pinned at deploy:
+        // the registry owner pins it later, or the token has no V3 pool that can serve one.
+        address referencePool;
         // The native-ETH pool the acquirer buys this token through when no quoted route applies: one
         // the quoter does not search (see `RouteAcquirer.Venue`). `noKnownVenue()` is none. Baked into
         // the `RouteAcquirer`; changing it means deploying another and rotating.
@@ -185,6 +191,7 @@ contract DeployCore is Script {
     GlobalMessageRegistry public globalMessageRegistryImpl;
     AlignmentRegistryV1 public alignmentRegistry;
     AlignmentRegistryV1 public alignmentRegistryImpl;
+    V4PriceCheckpoint public v4PriceCheckpoint;
     AlignmentTargetRequestRegistry public targetRequestRegistry;
     ComponentRegistry public componentRegistry;
     ComponentRegistry public componentRegistryImpl;
@@ -318,7 +325,12 @@ contract DeployCore is Script {
             )
         );
 
-        alignmentRegistryImpl = new AlignmentRegistryV1(cfg.weth, cfg.v3Factory);
+        // The checkpoint kind-2 references read. Ownerless and permissionless; a network without a V4
+        // PoolManager gets none, and the registry refuses kind-2 references there.
+        if (cfg.v4PoolManager != address(0)) {
+            v4PriceCheckpoint = new V4PriceCheckpoint(IPoolManager(cfg.v4PoolManager));
+        }
+        alignmentRegistryImpl = new AlignmentRegistryV1(cfg.weth, cfg.v3Factory, address(v4PriceCheckpoint));
         alignmentRegistry = AlignmentRegistryV1(
             _deployProxyCreate3(
                 address(alignmentRegistryImpl),
@@ -460,6 +472,17 @@ contract DeployCore is Script {
                     _vaultSalt(cfg.chainId, i, "AAVE", cfg.saltNonce), t.token, targetId
                 );
                 aaveVaults.push(aaveVault);
+            }
+
+            // The pin runs the registry's own probe: a pool the canonical V3 factory did not make, one
+            // that does not pair the token with WETH, or one with no TWAP over the window reverts the
+            // deploy here rather than every convert after it.
+            if (t.referencePool != address(0)) {
+                alignmentRegistry.setReferencePool(
+                    targetId,
+                    t.token,
+                    IAlignmentRegistry.ReferencePool({ pool: t.referencePool, kind: 0, twapWindow: cfg.twapSeconds })
+                );
             }
 
             if (t.deployUniVault) {
@@ -731,6 +754,7 @@ contract DeployCore is Script {
         vm.serializeAddress(c, "FeaturedQueueManager", address(queueManager));
         vm.serializeAddress(c, "GlobalMessageRegistry", address(globalMessageRegistry));
         vm.serializeAddress(c, "AlignmentRegistry", address(alignmentRegistry));
+        vm.serializeAddress(c, "V4PriceCheckpoint", address(v4PriceCheckpoint));
         vm.serializeAddress(c, "ComponentRegistry", address(componentRegistry));
         vm.serializeAddress(c, "ProfileRegistry", address(profileRegistry));
         vm.serializeAddress(c, "CurationRegistry", address(curationRegistry));

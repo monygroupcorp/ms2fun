@@ -130,6 +130,7 @@ contract AaveEndowmentWethParamTest is Test {
             deployUniVault: false,
             deployZAMMVault: true,
             communityPayout: address(0),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
 

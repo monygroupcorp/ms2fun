@@ -51,6 +51,7 @@ contract DeployComponentRegistryWiringTest is Test {
             deployUniVault: true,
             deployZAMMVault: false,
             communityPayout: address(0),
+            referencePool: address(0),
             knownVenue: noKnownVenue()
         });
 

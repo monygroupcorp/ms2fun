@@ -805,6 +805,10 @@
       "why": "The pool a target's price is read from: venue wiring. See setAcquireRoute."
     },
     {
+      "match": "AlignmentRegistryV1.setV4Reference",
+      "why": "The V4 pool and pair a target's price is composed through: venue wiring. See setReferencePool."
+    },
+    {
       "match": "*.setPoolKey",
       "why": "Venue wiring for a vault's position. See setAcquireRoute."
     },
@@ -1226,6 +1230,10 @@
       "why": "A wired venue address (the v3 factory the price validator reads reference pools from). See masterRegistry."
     },
     {
+      "match": "*.v4Checkpoint",
+      "why": "A wired venue address (the checkpoint kind-2 reference prices are read from). See v3Factory."
+    },
+    {
       "match": "*.zRouterFee",
       "why": "The pool fee tier the vault acquires its alignment token through, fixed at construction. It describes a route the vault walks inside its own swap; nothing a user does chooses it or sees it."
     },
@@ -1586,6 +1594,10 @@
     {
       "match": "AlignmentRegistryV1.getReferencePool",
       "why": "The pool a vault prices its swap against, read by the vault mid-transaction to floor the caller's slippage bound. See maxPriceDeviationBps."
+    },
+    {
+      "match": "AlignmentRegistryV1.getV4ReferenceLeg",
+      "why": "The pool and pair a kind-2 reference prices through, read by the vault mid-transaction beside getReferencePool. See getReferencePool."
     },
     {
       "match": "ComponentRegistry.isApprovedComponent",
