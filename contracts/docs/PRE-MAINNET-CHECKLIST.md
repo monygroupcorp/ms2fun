@@ -177,9 +177,33 @@ rather than widening this entry.
 
 ---
 
-## 3. A-C5 — unmeasured dust in the liquidity module
+## 3. A-C5 — unmeasured dust in the liquidity module — STRUCK 2026-12-07
 
-**Finding.** Audit finding A-C5 (unconsumed LP side stranded in the module) is closed in substance
+**Struck 2026-12-07, measured against `15d54c31` and read by monyrth.**
+`test/audit/GraduationLpDustMeasure.t.sol` graduates through the real `LiquidityDeployerModule`
+over a pool manager that runs v4-core's own `Pool.sol` in-range arithmetic (`SqrtPriceMath`,
+`TickMath`), and logs the leg the pool did not take, in wei and as a fraction of that leg.
+
+> **Fresh pool, the only case a graduation meets unless a third party pre-initializes the pool:**
+> 24 cases, raises of 0.1 to 1,000 ETH against coin reserves of 1e3 to 1e10 whole coins. The worst
+> ETH residue is **153,734 wei** (1,000 ETH raise, 1e10 coins: 1.9e-16 of the leg); the worst
+> fraction is **1.9e-14** of the ETH leg (1,537 wei of the 0.08 ETH leg of a 0.1 ETH raise). On the
+> 25 ETH mid preset it is **243 wei of ETH and 97 wei of coin**. The coin residue never reaches
+> 1e-18 of its leg. The test pins both legs under 1e-12.
+>
+> **Pre-initialized pool, swept across the ±1% on-price band the module accepts** (mid preset,
+> -99 to +99 bps): the unbound leg keeps the whole gap, not half of it, because for a full-range
+> position `L1 / L0 = P_graduation / P_pool`. At +99 bps that is **0.196 ETH of the 20 ETH
+> leg (0.980%)**; at -99 bps, **9,900 coins of 1,000,000 (0.990%)**. The binding leg is consumed
+> to rounding. That is the band, not dust, and the band is the module's stated tolerance.
+
+**None of it is stranded.** In every case the module ends graduation holding zero ETH and zero
+coin: `_returnResidue` puts the unconsumed ETH on the 80/19/1 rail as a second excess leg and sends
+the unconsumed coin to the instance, whose second burn pass (`GraduationResidueBurned`) destroys it.
+The finding as filed — a remainder left "in the singleton" — no longer describes the code; the
+remaining question it carried, how large the remainder is, is the number above.
+
+**Finding at filing — SUPERSEDED, see the strike above.** Audit finding A-C5 (unconsumed LP side stranded in the module) is closed in substance
 with a small residual. The closed half: `_sizePoolAtCurvePrice` sizes the pool from the *actual*
 stopping supply, clamps ETH rather than parity, and burns the residual placeable coin outright
 (`GraduationSupplyBurned`). The residual: the module still sizes the position with
@@ -198,7 +222,8 @@ this launch is what that finding asks for; that is why nothing was built.
 
 **Discharges when.** The measurement has been redone against then-current code and read.
 
-**Re-read the finding before measuring — the code under it has already moved.** As filed, A-C5
+**Re-read the finding before measuring — the code under it has already moved.** (At the strike
+the sizing call is at `LiquidityDeployerModule.sol:620`, inside `unlockCallback`.) As filed, A-C5
 pointed at line 357 of the module; on the code current at this filing (2026-09-10) line 357 is
 inside `unlockCallback` and the sizing call is at 364. The mechanism is unchanged, the line number
 was not. A number taken against the old shape, or against a stale line reference, would not answer
