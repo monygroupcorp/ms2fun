@@ -12,6 +12,7 @@ import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol"
 import { IAlignmentRegistry } from "../../master/interfaces/IAlignmentRegistry.sol";
 import { IRouteAcquirer } from "../../shared/RouteAcquirer.sol";
 import { SmartTransferLib } from "../../libraries/SmartTransferLib.sol";
+import { ReferenceQuote } from "../../shared/libraries/ReferenceQuote.sol";
 
 /// @notice Minimal ZAMM interface (mirrors ZAMM.sol ABI without requiring its compiler version)
 interface IZAMM {
@@ -661,15 +662,12 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     /// @dev Floor a caller-supplied token-out minimum (ETH->token swap) to a canonical-reference-derived
     ///      value. Reads the DAO-pinned {ReferencePool} for this (target, token) and prices it via the
     ///      validator's pinned-pool TWAP path. NO fail-open: an unset reference reverts {NoReferencePool}
-    ///      and an unusable one reverts inside {quoteEthForTokensVia}, so a permissionless caller cannot
+    ///      and an unusable one reverts inside the oracle {ReferenceQuote.ethFor} reads, so a permissionless caller cannot
     ///      disable the floor. 1e18 is the reference token amount; the pinned quote is linear so the
     ///      per-unit price cancels the decimals.
     function _floorTokenOut(uint256 ethIn, uint256 callerMin) internal view returns (uint256) {
-        IAlignmentRegistry.ReferencePool memory ref =
-            alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken);
-        if (ref.pool == address(0)) revert NoReferencePool();
         uint256 ethPerTokenUnit =
-            priceValidator.quoteEthForTokensVia(ref.pool, ref.kind, ref.twapWindow, alignmentToken, 1e18);
+            ReferenceQuote.ethFor(alignmentRegistry, priceValidator, alignmentTargetId, alignmentToken, 1e18);
         uint256 expectedOut = ethIn * 1e18 / ethPerTokenUnit;
         uint256 floor = expectedOut * (10000 - maxPriceDeviationBps) / 10000; // round down: lenient floor
         return callerMin > floor ? callerMin : floor;
@@ -679,11 +677,8 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     ///      value, using the SAME pinned {ReferencePool} as the buy-side floor. NO fail-open (see
     ///      {_floorTokenOut}).
     function _floorEthOut(uint256 tokenIn, uint256 callerMin) internal view returns (uint256) {
-        IAlignmentRegistry.ReferencePool memory ref =
-            alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken);
-        if (ref.pool == address(0)) revert NoReferencePool();
         uint256 expectedEth =
-            priceValidator.quoteEthForTokensVia(ref.pool, ref.kind, ref.twapWindow, alignmentToken, tokenIn);
+            ReferenceQuote.ethFor(alignmentRegistry, priceValidator, alignmentTargetId, alignmentToken, tokenIn);
         uint256 floor = expectedEth * (10000 - maxPriceDeviationBps) / 10000; // round down: lenient floor
         return callerMin > floor ? callerMin : floor;
     }

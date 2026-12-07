@@ -4,6 +4,7 @@ pragma solidity ^0.8.20;
 import { SafeOwnableUUPS } from "../shared/SafeOwnableUUPS.sol";
 import { IAlignmentRegistry } from "./interfaces/IAlignmentRegistry.sol";
 import { MetadataUtils } from "../shared/libraries/MetadataUtils.sol";
+import { IV4PriceCheckpoint } from "../interfaces/IV4PriceCheckpoint.sol";
 
 /// @notice Minimal Uniswap V3 pool surface the reference-pool setter probes. Hand-written (repo practice:
 ///         see the identical interface in `peripherals/UniswapVaultPriceValidator.sol`) rather than vendored.
@@ -49,6 +50,8 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     /// @notice No canonical factory is configured for this reference kind on this deployment.
     error ReferenceKindUnavailable();
     error ReferenceTwapWindowTooShort(uint32 window, uint32 minimum);
+    /// @notice A kind-2 reference's pair token has no kind-0 reference of its own to carry the price to ETH.
+    error ReferencePairUnpinned();
     error InvalidMetadataURI();
     error CommunityPayoutAlreadySet();
     error CommunityPayoutNotSet();
@@ -75,6 +78,12 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     ///      300 is deep enough for any pair; depth is the pinning owner's judgement.
     uint32 internal constant MIN_TWAP_WINDOW = 300;
 
+    /// @notice Kind of a reference priced from a Uniswap V3 token/WETH pool's own oracle.
+    uint8 internal constant V3_REFERENCE = 0;
+    /// @notice Kind of a reference priced from a hookless V4 pool against another target's token: the pool's
+    ///         time-weighted price from `v4Checkpoint`, times the pair token's own V3 reference.
+    uint8 internal constant V4_REFERENCE = 2;
+
     /// @notice Canonical WETH, injected at deploy. It is the mandatory counter-asset of every reference pool:
     ///         the anti-sandwich floor denominates in ETH, so a reference pool's other side MUST be WETH or its
     ///         TWAP is the wrong numeraire. Immutable: lives in impl bytecode, not proxy storage.
@@ -85,6 +94,11 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     ///         venue is not on this network and no kind-0 pool can be pinned, matching the deploy config's
     ///         "address(0) means that AMM isn't here" convention. Immutable: impl bytecode, not proxy storage.
     address public immutable v3Factory;
+
+    /// @notice The `V4PriceCheckpoint` every kind-2 reference reads, injected at deploy. Trusted as `v3Factory` is:
+    ///         it fixes which PoolManager a pool id is read from. `address(0)` disables kind-2 references.
+    ///         Immutable: impl bytecode, not proxy storage.
+    address public immutable v4Checkpoint;
 
     // ── State ──
     bool private _initialized;
@@ -104,14 +118,19 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     // Appended after `acquireRoutes`; layout pinned by AlignmentRegistryReferencePoolUpgrade.t.sol.
     mapping(uint256 => mapping(address => ReferencePool)) internal referencePools;
 
+    // Appended after `referencePools`. Set beside a kind-2 reference, cleared when a kind-0 one replaces it.
+    mapping(uint256 => mapping(address => V4ReferenceLeg)) internal v4ReferenceLegs;
+
     /// @param _weth Canonical WETH address (the mandatory counter-asset of every reference pool). Stored as an
     ///        immutable, so it lives in impl bytecode and adds nothing to proxy storage.
     /// @param _v3Factory Canonical Uniswap V3 factory; `address(0)` disables kind-0 references entirely.
-    /// @dev Both are immutables (impl bytecode, not proxy storage), so neither moves a storage slot; the
+    /// @param _v4Checkpoint The `V4PriceCheckpoint` for kind-2 references; `address(0)` disables them.
+    /// @dev All three are immutables (impl bytecode, not proxy storage), so none moves a storage slot; the
     ///      property is pinned by `AlignmentRegistryReferencePoolUpgrade.t.sol`.
-    constructor(address _weth, address _v3Factory) {
+    constructor(address _weth, address _v3Factory, address _v4Checkpoint) {
         weth = _weth;
         v3Factory = _v3Factory;
+        v4Checkpoint = _v4Checkpoint;
         _initializeOwner(msg.sender);
     }
 
@@ -465,7 +484,8 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
      *      which pool is read, and only the window's length says over how long.
      * @param targetId ID of the alignment target (must exist and be active)
      * @param token    Token that must already belong to the target
-     * @param ref      Reference pool: `pool`, `kind` (0 = Uniswap V3, the only accepted value), `twapWindow`
+     * @param ref      Reference pool: `pool`, `kind` (0 = Uniswap V3, the only kind this setter takes; a
+     *                 kind-2 reference is pinned with `setV4Reference`), `twapWindow`
      *                 (0 => `DEFAULT_TWAP_WINDOW`, resolved here and stored, so what is read back is the
      *                 window this pool was proved over and never a bare `0`)
      */
@@ -474,11 +494,9 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         if (!alignmentTargets[targetId].active) revert TargetNotFound();
         if (!_isTokenInTarget(targetId, token)) revert TokenNotInTarget();
         if (ref.pool.code.length == 0) revert ReferencePoolUnusable();
-        if (ref.kind != 0) revert InvalidReferenceKind();
+        if (ref.kind != V3_REFERENCE) revert InvalidReferenceKind();
 
-        uint32 window = ref.twapWindow == 0 ? DEFAULT_TWAP_WINDOW : ref.twapWindow;
-        // Checked on the resolved window, so the `0` shorthand meets the same floor as an explicit value.
-        if (window < MIN_TWAP_WINDOW) revert ReferenceTwapWindowTooShort(window, MIN_TWAP_WINDOW);
+        uint32 window = _resolveWindow(ref.twapWindow);
         _probeUniswapReference(ref.pool, token, window);
 
         // Store the window that was proved, never the caller's `0`: a zero would otherwise resolve against
@@ -487,7 +505,78 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         // validator configured at 3600 would otherwise pin cleanly and then revert `ReferenceTwapUnavailable`
         // in the vault's floor path.
         referencePools[targetId][token] = ReferencePool({ pool: ref.pool, kind: ref.kind, twapWindow: window });
+        delete v4ReferenceLegs[targetId][token];
         emit ReferencePoolSet(targetId, token, ref.pool, ref.kind);
+    }
+
+    /**
+     * @notice Pin a kind-2 reference: price `token` from the hookless V4 pool that pairs it with `pairToken`,
+     *         where `pairToken` is another target's token with a V3 reference of its own.
+     * @dev For a token whose deep market is against another target's token rather than ETH. The price is the
+     *      pool's time-weighted price from `v4Checkpoint` (token in `pairToken`) times `pairToken`'s pinned
+     *      kind-0 reference (`pairToken` in ETH); the vaults compose the two at read time, so re-pinning the
+     *      pair moves this price with it.
+     *
+     *      The pool key is built here with no hooks, so the pinned pool is hookless by construction: a hook
+     *      could move the price it reports. A hookless pool keeps no price history, which is why the price is
+     *      the checkpoint's record of it and not the pool's own. Each record reads the pool's spot price as
+     *      it is written, so a record can be sandwiched; `V4PriceCheckpoint` bounds what one such record
+     *      moves and its fork test prices the attack against the pool's depth.
+     *
+     *      Reverts unless both tokens are in their targets, the pair has a kind-0 reference (the pair is not
+     *      itself composed, so a read is two oracles deep at most), and the checkpoint already serves this
+     *      pool over the window. That last check means the pool must have been recorded for a window before
+     *      it can be pinned.
+     * @param targetId ID of the alignment target `token` belongs to (must exist and be active)
+     * @param token    Token to price
+     * @param ref      The pool's fee and tick spacing, the pair, and the window (0 => `DEFAULT_TWAP_WINDOW`)
+     */
+    function setV4Reference(uint256 targetId, address token, V4Reference calldata ref) external override onlyOwner {
+        if (alignmentTargets[targetId].approvedAt == 0) revert TargetNotFound();
+        if (!alignmentTargets[targetId].active) revert TargetNotFound();
+        if (!_isTokenInTarget(targetId, token)) revert TokenNotInTarget();
+        if (v4Checkpoint == address(0)) revert ReferenceKindUnavailable();
+        if (ref.pairToken == token || ref.pairToken == address(0)) revert ReferencePoolTokenMismatch();
+        if (!alignmentTargets[ref.pairTargetId].active) revert TargetNotFound();
+        if (!_isTokenInTarget(ref.pairTargetId, ref.pairToken)) revert TokenNotInTarget();
+
+        ReferencePool memory pairRef = referencePools[ref.pairTargetId][ref.pairToken];
+        if (pairRef.pool == address(0) || pairRef.kind != V3_REFERENCE) revert ReferencePairUnpinned();
+
+        uint32 window = _resolveWindow(ref.twapWindow);
+        bytes32 poolId = _hooklessPoolId(token, ref.pairToken, ref.fee, ref.tickSpacing);
+        try IV4PriceCheckpoint(v4Checkpoint).consult(poolId, window) returns (int24, uint32) { }
+        catch {
+            revert ReferencePoolUnusable();
+        }
+
+        referencePools[targetId][token] = ReferencePool({ pool: v4Checkpoint, kind: V4_REFERENCE, twapWindow: window });
+        v4ReferenceLegs[targetId][token] =
+            V4ReferenceLeg({ poolId: poolId, pairToken: ref.pairToken, pairTargetId: ref.pairTargetId });
+        emit ReferencePoolSet(targetId, token, v4Checkpoint, V4_REFERENCE);
+        emit V4ReferenceSet(targetId, token, poolId, ref.pairTargetId, ref.pairToken);
+    }
+
+    /**
+     * @notice The pool and pair a kind-2 reference prices through.
+     * @dev Zeroed unless the pair's reference is kind 2.
+     */
+    function getV4ReferenceLeg(uint256 targetId, address token) external view override returns (V4ReferenceLeg memory) {
+        return v4ReferenceLegs[targetId][token];
+    }
+
+    /// @dev Resolve the `0` shorthand to `DEFAULT_TWAP_WINDOW` and hold the result to `MIN_TWAP_WINDOW`, so the
+    ///      shorthand meets the same floor as an explicit value.
+    function _resolveWindow(uint32 requested) private pure returns (uint32 window) {
+        window = requested == 0 ? DEFAULT_TWAP_WINDOW : requested;
+        if (window < MIN_TWAP_WINDOW) revert ReferenceTwapWindowTooShort(window, MIN_TWAP_WINDOW);
+    }
+
+    /// @dev The V4 pool id of the hookless pool on `{a, b}`: `keccak256` of the ABI-encoded `PoolKey`
+    ///      (currency0, currency1, fee, tickSpacing, hooks), currencies sorted and hooks zero.
+    function _hooklessPoolId(address a, address b, uint24 fee, int24 tickSpacing) private pure returns (bytes32) {
+        (address c0, address c1) = a < b ? (a, b) : (b, a);
+        return keccak256(abi.encode(c0, c1, fee, tickSpacing, address(0)));
     }
 
     /**
