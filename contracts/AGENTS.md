@@ -37,3 +37,5 @@ A comment says what a thing is and why it is that way, and nothing else. The cod
 - **Trust statements are facts.** Say who can do what and what gates it ("only a seated ambassador for the target, while it is curated, can withdraw"). Do not say an audit is owed or done; audit status lives in `audits/`.
 - **NatSpec** (`@notice`, `@dev`, `@param`, `@return`) follows the same rules; `@notice` is one sentence for a reader of the ABI.
 - A comment change leaves the build output identical but for metadata.
+
+`CONTRACT-COMMENTS.md` is the full standard: the smells a review flags, where an explanation lives, and worked examples from this code.
