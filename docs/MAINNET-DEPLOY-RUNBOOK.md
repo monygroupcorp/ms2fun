@@ -102,7 +102,8 @@ As Sepolia §4, against an anvil fork of mainnet, from the vanity deployer addre
   converting 0.05 ETH twice through it;
 - every launch target's reference pin read back off the registry against the pools `DeployMainnet`
   names (§7), and every launch Uni vault taking 0.05 ETH and converting once: CULT's, SPX6900's and
-  MOG's must buy and add liquidity, MS2's and ZAMM's must revert `NoReferencePool()`;
+  MOG's and ZAMM's must buy and add liquidity, and ZAMM's ZAMM vault too, since it reads the same
+  checkpoint; MS2's must revert `NoReferencePool()`;
 - `ValidateMainnet` (§4.6.1) read green over what the run leaves, then red on four forks each altered
   in one place it checks (a registry proxy, a preset rung, an owner, one vault's acquirer), each
   reverted before the next;
@@ -142,9 +143,11 @@ exact commit that will be broadcast.
 
 **Reference pools.** The acquirer-rotation run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
-CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's as it registers each target, and
-the 2026-12-06 and 2026-12-07 runs read every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
-launch unpinned; §7 says what their vaults can and cannot do.
+CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's V3 pools and ZAMM's ZAMM pool as it registers
+each target, and the 2026-12-06 and 2026-12-07 runs read every pin back and convert each launch Uni
+vault (step 9); the `zamm-reference` run of 2026-12-07 is the first with ZAMM pinned, and converts its
+ZAMM vault too. MS2 has no pool the deploy can pin and launches unpinned; §7 says what its vaults can
+and cannot do.
 
 ## 4. Launch day
 
@@ -391,9 +394,11 @@ A Uni or ZAMM vault prices every swap it makes against the reference pool the al
 holds for its `(target, token)`: the buy in a convert, and the sale of the token fees its position
 earns. The floor is the pool's 30-minute TWAP less the vault's 5% deviation, so a sandwich cannot move
 it within a transaction. Without a pinned pool the vault reverts `NoReferencePool()` rather than swap
-unguarded. The registry accepts one kind of pool, a Uniswap V3 pool the canonical factory deployed for
-exactly `{token, WETH}` and that answers `observe` over the window. It checks origin, not depth.
-Depth is the pinning owner's judgement.
+unguarded. The registry accepts three kinds: a Uniswap V3 pool the canonical factory deployed for
+exactly `{token, WETH}` and that answers `observe` over the window (kind 0); a ZAMM pool against ETH,
+named by the `ZAMMReferenceCheckpoint` the registry's checkpoint factory deployed for it (kind 1); and a
+hookless V4 pool against another target's token (kind 2, below). It checks origin, not depth. Depth is
+the pinning owner's judgement.
 
 `DeployMainnet` pins these as it registers each target (`AlignmentTargetConfig.referencePool`, over
 `twapSeconds`, 1800s). They were measured on mainnet at block 26,572,060:
@@ -404,7 +409,7 @@ Depth is the pinning owner's judgement.
 | SPX6900 | 0.3%, `0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3` | ~29 | 0.15% under the V2 pair (~2,451 WETH) |
 | MOG | 1%, `0x7832310Cd0de39c4cE0A635F34d9a4B5b47fd434` | ~1.2 | 0.8% under the V2 pair (~1,164 WETH) |
 | MS2 | none usable | | |
-| ZAMM | none | | |
+| ZAMM | none; pinned to its ZAMM pool, below | | |
 
 MOG's pool is thin. It is the deepest V3 tier MOG has (its 0.05% pool holds under 0.001 WETH and sits
 3.8% off), and arbitrage against the V2 pair holds it to the market. Lowering the floor means holding
@@ -412,14 +417,20 @@ the pool off the market for most of 30 minutes and paying arbitrage the whole ti
 on the MOG converts that land in that window. Pin a deeper MOG pool (§7, pinning one later) if one
 appears.
 
-**MS2 and ZAMM are not pinned by the deploy**, because neither token's market is a V3 pool:
+Neither ZAMM's market nor MS2's is a V3 pool:
 
 - **ZAMM** trades on the original ZAMM deployment's 1% pool, keyed through the Coins ledger (~3.2 ETH
   at block 26,572,060). A ZAMM pool keeps V2-style price accumulators (`price0CumulativeLast`,
   `price1CumulativeLast`), which give a TWAP as manipulation-resistant as V3's once a checkpoint at
-  least a window old is recorded. That takes a ZAMM reference kind in the registry and the validator,
-  plus a checkpoint contract. Until then ZAMM is unpinned.
-- **MS2**'s canonical market is the V4 CULT/MS2 1% / 200 pool, which has no hook (pool id
+  least a window old is recorded. **The deploy pins it**: it creates that pool's
+  `ZAMMReferenceCheckpoint` and pins it as a kind-1 reference over 30 minutes. A vault's convert pokes
+  the checkpoint, so no keeper is needed; the floor reads once the checkpoint is a window old, which the
+  24h Timelock handover alone guarantees before launch. To re-pin it later, to the same pool or another
+  ZAMM pool if ZAMM's market moves, use `PinZammReference.s.sol`: `createCheckpoint()` when the batch is
+  proposed, so the Timelock delay warms a new checkpoint before the pin lands, then `printPinBatch()`
+  for the Safe and `verify()` after execution. `ZAMM_REFERENCE_ZAMM`, `ZAMM_REFERENCE_FEE_OR_HOOK` and
+  `ZAMM_REFERENCE_BY_ERC20` name a pool other than the deploy's.
+- **MS2** is not pinned by the deploy. Its canonical market is the V4 CULT/MS2 1% / 200 pool, which has no hook (pool id
   `0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33`); its ETH price is that pool's
   price times CULT's. V4 core keeps no price history, so the registry prices it as a V4 reference
   (kind 2): the pool's time-weighted price from `V4PriceCheckpoint`, which averages what callers have
@@ -457,7 +468,7 @@ at an hour. Those figures assume six records in the window. A sweep from cold re
 three records, where one sandwiched record is a third of the price instead of a sixth, so the one-record
 move costs less there. `PinLaunchReferences.s.sol` records the reasoning beside the constant.
 
-Until each is pinned, their Uni and ZAMM vaults:
+Until MS2 is pinned, its Uni and ZAMM vaults:
 
 - **can** be chosen by a creator and receive their alignment share: every contribution, a
   graduation's share included, is held as pending ETH, and nothing is lost;
