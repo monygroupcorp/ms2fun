@@ -16,9 +16,11 @@ import {
   CollectionChainProvider,
   useCollectionAddresses,
   useCollectionChainId,
+  useCollectionSlug,
 } from '../components/collection/useCollectionChain'
 import { addressesForChain, forkChainId, type SupportedChainId } from '../lib/addresses'
 import { formatPrice, formatPriceTitle, formatSupplyCount, truncateAddress } from '../lib/format'
+import { canonicalShareUrl } from '../lib/share/shareUrl'
 import { StateBlock } from '../components/ui/StateBlock'
 import { MintBar } from '../components/ui/MintBar'
 import { ShareLink } from '../components/ui/ShareLink'
@@ -201,6 +203,7 @@ export function CollectionPage() {
 
 function CollectionBody({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
+  const slug = useCollectionSlug()
   const addresses = useCollectionAddresses()
   const { data: card, isPending, isError } = useCollection(instance, { chainId, addresses })
   const metadata = useCollectionMetadata(card?.metadataURI)
@@ -222,7 +225,9 @@ function CollectionBody({ instance }: { instance: `0x${string}` }) {
       {/* The collection's title lives in CollectionHero (its own module), so there is no header
           slot in this file to place the share control inside of — it sits here, next to the crumb,
           only once the collection has actually resolved. */}
-      {!isPending && !isError && card && card.instance !== ZERO_ADDRESS && <ShareLink />}
+      {!isPending && !isError && card && card.instance !== ZERO_ADDRESS && (
+        <ShareLink url={canonicalShareUrl(collectionRoutePath(chainId, slug))} />
+      )}
 
       {isPending && <StateBlock variant="loading">hanging the work…</StateBlock>}
       {isError && (

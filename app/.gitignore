@@ -10,3 +10,6 @@ test-results
 
 # pnpm release:sepolia output: noesis_v<N>.car and its record
 releases
+
+# wrangler's local-dev cache (pnpm pages:dev) — build output, not source
+.wrangler
