@@ -129,20 +129,19 @@ broadcast into a spike.
 Sepolia rehearsal was.
 
 Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11-17/` (f5fcfa65),
-`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51) and
+`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51),
 `fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17),
-`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7) and `fork-rehearsal-2026-12-06-validator/`
-(60cef6c1), all passing. The last two ran side by side off the acquirer-rotation run, and each covers
-what the other lacks: the reference-pools run is the first in which the deploy pins the reference
-pools (§7) and the first to convert every launch Uni vault that has one; the validator run is the
-first to read the result back with `ValidateMainnet` (§4.6.1), green on the result and red on four
-altered forks. The launch gate is a run with both steps in it. None is the freeze run: the rehearsal is re-run on
+`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), `fork-rehearsal-2026-12-06-validator/`
+(60cef6c1) and `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6), all passing. The last
+is the launch gate: the two before it ran side by side, one adding the deploy's reference pins (§7)
+and a convert on every launch Uni vault, the other `ValidateMainnet` (§4.6.1), and it is the first run
+with both, the validator reading green over the pinned deploy and red on four altered forks. None is the freeze run: the rehearsal is re-run on
 the exact commit that will be broadcast.
 
-**Reference pools.** That run found that `DeployMainnet` pinned no reference pool, so every Uni and
+**Reference pools.** The acquirer-rotation run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
 CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's as it registers each target, and
-the 2026-12-06 run reads every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
+the 2026-12-06 and 2026-12-07 runs read every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
 launch unpinned; §7 says what their vaults can and cannot do.
 
 ## 4. Launch day
