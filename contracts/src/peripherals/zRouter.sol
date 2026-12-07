@@ -1085,7 +1085,9 @@ contract zRouter {
     ///      backed is spent with it, so the same wei cannot be swept once as WETH and again as ETH.
     ///      Mints no WETH credit: `wrap` does, while `swapCurve` wraps WETH its route spends at once.
     function _wrapArrived(uint256 amount) internal returns (uint256) {
-        if (amount == 0) amount = _changeOver(_restingEth(), address(0));
+        uint256 arrived = _changeOver(_restingEth(), address(0));
+        if (amount == 0) amount = arrived;
+        require(amount <= arrived, Unauthorized());
         _spendArrivedEth(amount);
         _safeTransferETH(WETH, amount);
         return amount;
