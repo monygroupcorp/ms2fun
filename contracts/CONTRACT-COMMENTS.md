@@ -1,82 +1,179 @@
 # Comments in `contracts/src`
 
-A comment in a contract is read by an auditor, an integrator reading the ABI, and the next person
-to change the code. Each of them has the code open. A comment earns its place only by telling them
-something the code cannot: what must stay true, what constrains the code from outside, who can do
-what, or why it is shaped the way it is. Everything else is something they read and then have to
-check against the code, and the first time it disagrees with the code it does harm.
+The model is Solady (`lib/solady/src`) and DN404 (`lib/dn404/src`), which our tokens inherit. Read
+`lib/solady/src/auth/Ownable.sol` and the header of `lib/dn404/src/DN404.sol` before writing a
+comment here: they are short, and everything below is drawn from them.
 
-This file is the standard. `AGENTS.md` carries the short form.
+A comment is read by an auditor, an integrator and the next person to change the code, each with
+the code open. It earns its place by telling them what the code does, in terms they can check, and
+what must hold that no single line shows. When it disagrees with the code, it does harm.
 
-## What a comment is for
+`AGENTS.md` carries the short form of these rules.
 
-A comment earns its place when it states one of these, and states it as a fact about the code as it
-is today:
+## The shape
 
-- **A hidden invariant.** Something every path must preserve that no single line shows: "`sum(pendingETH)
-  == totalPendingETH` after every conversion", "a withdrawal moves the share price, never the shares".
-- **A constraint from outside.** A limit the code answers to but does not contain: EIP-170, a
-  `via_ir` size cliff, an external protocol's rounding, a selector another contract calls verbatim.
-- **An attack surface and its guard.** Who could abuse this path, how, and which check stops them.
-  "A call routed through `data` could move the position out without debiting `totalPrincipal`, so
-  `execute` refuses the position as a target."
-- **A trust statement.** Who can call this, what gates it, and what the caller is trusting. Said as
-  a rule, not as an audit status.
-- **A why no reader would guess.** The reason for an order of operations, an unchecked block, a
-  constant's value, a choice that looks wrong and is not.
+**Contract header.** `@title` when the name needs it, then a one-sentence `@notice`. Under it, a
+`@dev Note:` list for what a user of the contract must know: invariants, caveats, trust, and
+things that MUST or MUST NOT happen, each a bullet of one to three lines. DN404's header is the
+pattern:
 
-A short `@notice` on every external function is the one exception to "only what the code cannot
-say": it is the ABI reader's only text. It is one sentence.
+```solidity
+/// @notice DN404 is a hybrid ERC20 and ERC721 implementation that mints
+/// and burns NFTs based on an account's ERC20 token balance.
+///
+/// @dev Note:
+/// - The ERC721 data is stored in this base DN404 contract, however a
+///   DN404Mirror contract ***MUST*** be deployed and linked during
+///   initialization.
+/// ...
+/// - Invariant: `mirror.balanceOf(owner) <= base.balanceOf(owner) / _unit()`.
+/// - For MEV safety, users should NOT have concurrently open orders for the ERC20 and ERC721.
+```
 
-## What a comment is not for
+The header holds the model of the whole contract: money flow, who can do what, lifecycle. Members
+do not repeat it.
 
-- **Restating the code.** `/// @notice Get the preset` over `getPreset`. `@param features Array of
-  feature IDs` over `bytes32[] memory features`. `// Only callable by owner` over `onlyOwner`.
-  `// 1%` next to `= 100` when the line above already says "1% of all yield".
-- **Narrating history.** What the code used to do, what a change fixed, what was moved, renamed,
-  collapsed or "deliberately kept". The commit log holds that. A comment says how things are.
-- **Process and provenance.** Audit finding numbers, ticket ids, dates, who decided. A public
-  document may be cited when the reader can open it: an ADR under `docs/decisions/`, a test by
-  its function name, a script by its path. A finding number is not a reason. State the reason.
-- **Hedging.** "Should", "probably", "roughly", "we believe", "for now", "in theory", "TODO". A
-  comment that is not sure is either wrong or a task. Make it true or delete it.
-- **Section banners that only name the next block.** A boxed `Custom Errors` above a run of `error`
-  declarations tells the reader what the next line already does.
+**Every declaration gets one line.** Each error, event, constant, storage variable, modifier and
+function carries a `/// @dev` line, even when it looks obvious. The line is a specification: what
+it is, or what it returns, in terms of its inputs. It names its arguments in backticks, and it says
+when it reverts and what it emits:
+
+```solidity
+/// @dev The `newOwner` cannot be the zero address.
+error NewOwnerIsZeroAddress();
+
+/// @dev Returns `ceil(x * y / d)`.
+/// Reverts if `x * y` overflows, or `d` is zero.
+function mulDivUp(uint256 x, uint256 y, uint256 d) internal pure returns (uint256 z) {
+
+/// @dev Sets the caller's skipNFT flag to `skipNFT`. Returns true.
+///
+/// Emits a {SkipNFTSet} event.
+function setSkipNFT(bool skipNFT) public virtual returns (bool) {
+```
+
+A line that only repeats the name ("Get the preset") is not a specification. Say what comes back
+and when it reverts.
+
+**`@dev`, not `@param` and `@return`.** Arguments are named in the sentence. Solady and DN404 carry
+two `@param`/`@return` lines between them. `@notice` appears once, on the contract.
+
+**`Note:` for caveats.** A member that carries a caveat, a requirement on overriders or a
+non-obvious consequence gets a blank `///` line and then `/// Note:` with one sentence or a short
+list. Keep it apart from the specification line:
+
+```solidity
+/// @dev Amount of token balance that is equal to one NFT.
+///
+/// Note: The return value MUST be kept constant after `_initializeDN404` is called.
+function _unit() internal view virtual returns (uint256) {
+```
+
+**Every magic number is pinned to its derivation.** A selector, event topic or storage slot written
+as a literal carries the expression that produces it, exactly, so a reader can recompute it:
+
+```solidity
+/// @dev Equivalent to: `uint72(bytes9(keccak256("_REENTRANCY_GUARD_SLOT")))`.
+uint256 private constant _REENTRANCY_GUARD_SLOT = 0x929eee149b4bd21268;
+
+mstore(0x00, 0xab143c06) // `Reentrancy()`.
+```
+
+If the literal does not equal the expression, the comment is wrong.
+
+**Cross-references in braces.** Name another member as `{name}` or `{Contract.member}`, and an
+event as "Emits a {Transfer} event." A name in a comment is a promise that the name exists.
+
+**Section banners: one form, a fixed vocabulary.** In a contract with more than one section, use
+Solady's three-line banner, centred, in capitals (DN404 uses the same layout with its own
+ornament):
+
+```solidity
+/*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/
+/*                       CUSTOM ERRORS                        */
+/*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
+```
+
+Use the names Solady uses where they fit (CUSTOM ERRORS, EVENTS, CONSTANTS, STORAGE, CONSTRUCTOR,
+INITIALIZER, PUBLIC UPDATE FUNCTIONS, PUBLIC READ FUNCTIONS, INTERNAL FUNCTIONS, PRIVATE HELPERS,
+MODIFIERS), and a plain domain name otherwise (HARVEST, GRADUATION). Box-drawing banners,
+`// ── x ──` rules and `// ===== x =====` lines are replaced with this form.
+
+**Inside assembly, narrate.** Assembly does not read like Solidity, so a short comment per step is
+expected there (`// Clean the upper 96 bits.`, `// Store the new value.`). Outside assembly, an
+inline comment that reads the next line aloud is noise.
+
+**Words.** Present tense, short sentences, no hedging. MUST and NOT in capitals when a rule binds
+a caller or an overrider. Credit borrowed code with its source and licence, as Solady credits
+`fullMulDiv`.
+
+## What a longer comment is for
+
+A comment longer than the specification line is justified by one of these, stated as a fact
+about the code as it is:
+
+- **A hidden invariant:** something every path must preserve that no single line shows.
+- **A constraint from outside:** EIP-170, a `via_ir` size cliff, an external protocol's rounding,
+  a selector another contract calls verbatim.
+- **An attack surface and its guard:** who could abuse this path, how, and which check stops them.
+- **A trust statement:** who can call this and what gates it, said as a rule.
+- **A why no reader would guess:** "intentionally kept the same as OpenZeppelin's Ownable to be
+  compatible with indexers" (Solady, on `OwnershipTransferred`).
+
+Even then, a member's comment is a few lines. When a design needs a page, the page belongs in the
+contract header's `Note:` list or an ADR under `docs/decisions/`, and the member's comment points
+there.
 
 ## The smells
 
-A reviewer flags these. Each finding names the smell.
+A review flags these. Each finding names the smell.
 
 | id | smell | what it looks like | cost |
 |---|---|---|---|
-| **D** | Drift | A comment names a function, error, test, file or number that does not exist or no longer matches the code beside it. | Wrong. A reader who trusts it is misled. Fix first. |
-| **P** | Process or history | Finding numbers, audit paths cited as authority, "was", "now", "no longer", "deliberately kept", what a refactor changed. | Points at private history. |
-| **X** | Duplicate explanation | The same reason written at a function and its callers, an error and the function that throws it, an interface and its implementation, a contract header and a storage slot, or two sibling contracts. | Copies drift apart. Only one gets updated. |
-| **E** | Essay | A doc comment longer than the simple thing it documents; a multi-paragraph `@notice`; a design rationale on a storage slot that belongs in the header or an ADR. | Real content buried. Readers skim past the important line. |
-| **R** | Restates the code | NatSpec that echoes names and types; an inline comment that reads the next line aloud; a banner that names the block under it. | Noise, and a new place for drift. |
-| **H** | Hedge | Qualifiers that leave the claim unsure; work deferred in prose. | The reader cannot tell what is true. |
+| **D** | Drift | A comment names a member, error, test, file, selector, slot or number that does not exist or does not match the code beside it. | Wrong. A reader who trusts it is misled. Fix first. |
+| **P** | Process or history | Audit finding numbers or reports cited as authority, ticket ids, dates, "was", "now", "no longer", "deliberately kept", what a refactor changed. | Points at private history. Git holds the past and `audits/` holds audit status. |
+| **X** | Duplicate explanation | The same reason at a function and its callers, an error and its thrower, an interface and its implementation, a header and a storage slot, or two sibling contracts. | Copies drift apart. Only one gets updated. |
+| **E** | Essay | A member's comment of many paragraphs; a design argument on a storage slot; a multi-paragraph `@notice`. | Buries the line that matters. |
+| **R** | Restates the code | A line that only repeats the name; `@param`/`@return` that echo name and type; an inline comment outside assembly that reads the next line aloud. | Noise, and a new place for drift. |
+| **S** | Off-pattern shape | `@notice` on members, `@param`/`@return` blocks, a missing `@dev` line on a declaration, banners in any form but the one above. | Not wrong, but unlike the model. Fix when the file is touched. |
+| **H** | Hedge | "Should", "probably", "roughly", "for now", TODO, and work deferred in prose. | The reader cannot tell what is true. |
 
 **Where an explanation lives.** Write each reason once, at the narrowest place that enforces it:
-the check, the error it throws, or the storage it protects. Everywhere else refers to it by name
-(`see _closeRoundIfPriceCollapsed`). The contract header holds the model of the whole contract:
-money flow, trust, lifecycle. Functions do not repeat it. An interface says what the call
-promises, and the implementation says how it keeps that promise. When two contracts share a
-mechanism, one of them explains it and the other names it, and the one it names must exist.
+the check, the error it throws, or the storage it protects. Everywhere else names it in braces.
+An interface says what the call promises, and the implementation says how it keeps that promise.
+When two contracts share a mechanism, one explains it and the other names it, and the name it
+gives must exist.
 
-**Length.** `@notice` is one sentence. A `@dev` on a function of a few lines is a line or two. A
-paragraph is for an invariant, a trust boundary or an attack surface. When a comment needs more
-than a paragraph, the design belongs in the contract header or an ADR, and the comment points
-there.
-
-**Cross-references are code.** A name in backticks is a promise that the name exists. Renaming a
-function, error, test or file means grepping for it in comments too. A reference to a test pins a
-claim. A reference to a test that has been renamed pins nothing and reads as if it did.
+**Adapted upstream code.** A file forked from an upstream project (`src/peripherals/zRouter.sol`
+from `lib/zRouter`) keeps the upstream's comments on code it has not changed, so that a diff
+against upstream stays readable. Lines we change follow this standard, and a comment that is
+wrong (D) is fixed wherever it sits.
 
 ## Worked examples
 
 Every "before" below is in `contracts/src` at the time of writing.
 
-### 1. Drift: a cross-reference that resolves to nothing (D)
+### 1. A derivation that does not derive the literal (D)
+
+`src/peripherals/AlignmentHookSwapRouter.sol`:
+
+```solidity
+///      ... the latch is a second check costing two gas. The slot is
+///      `uint256(keccak256("AlignmentHookSwapRouter.swapping")) - 1`, written as a literal ...
+uint256 private constant SWAPPING_SLOT = 0x9b3a1f0e2c5d47a8b6e0d31f8c7a25b4e91d6038fa4c72e5d80b1a3c6f9e4d20;
+```
+
+That expression is `0x27f8f383…0391505a`, not this literal, and a `TLOAD`/`TSTORE` pair costs 200
+gas, not two. Solady pins a slot so that `cast keccak` checks it. Either the literal changes to
+match the expression, which is a code change, or the comment states what is true:
+
+```solidity
+/// @dev Transient slot of the swap latch. An arbitrary constant, chosen to collide with no
+/// slot another contract in the same transaction reserves.
+uint256 private constant SWAPPING_SLOT = 0x9b3a1f0e2c5d47a8b6e0d31f8c7a25b4e91d6038fa4c72e5d80b1a3c6f9e4d20;
+```
+
+### 2. A cross-reference that resolves to nothing (D)
 
 `src/vaults/uni/UniAlignmentVault.sol`, in `_distributeSharesAndCleanup`:
 
@@ -87,20 +184,16 @@ Every "before" below is in `contracts/src` at the time of writing.
 // stays exactly equal to `totalPendingETH`.
 ```
 
-`ZAMMAlignmentVault` has no `_addLiquidity`. The bookkeeping it points at is in
-`convertAndAddLiquidity`, so a reader sent to compare the two finds nothing. Name what exists, and
-state the invariant without leaning on the other contract:
+`ZAMMAlignmentVault` has no `_addLiquidity`. State the invariant without leaning on the other
+contract, and name the test that pins it:
 
 ```solidity
 // `carriedTotal` sums the per-benefactor carries and `dustTaker` is the last benefactor eligible
-// for one, so the round-down remainder settles after the loop and `sum(pendingETH) ==
-// totalPendingETH` (`invariant_pendingSumConsistency`).
+// for one, so the round-down remainder settles after the loop and
+// `sum(pendingETH) == totalPendingETH` (`invariant_pendingSumConsistency`).
 ```
 
-The same smell in `src/factories/erc404/ERC404BondingOps.sol`: "`ERC404BondingOpsSelectorParity.t.sol`
-asserts the two selectors stay equal". The test is `ERC404OpsSelectorParity.t.sol`.
-
-### 2. Restating the code (R)
+### 3. NatSpec that restates the signature (R, S)
 
 `src/master/libraries/FeatureUtils.sol`:
 
@@ -114,19 +207,17 @@ asserts the two selectors stay equal". The test is `ERC404OpsSelectorParity.t.so
 function hasFeature(bytes32[] memory features, bytes32 featureId) internal pure returns (bool) {
 ```
 
-All five lines are already in the signature. An internal library function has no ABI reader, so
-nothing is lost by cutting it to nothing. If a line is wanted, it is the one thing the signature
-does not say:
+Five lines, all in the signature already. In Solady's shape this is one line:
 
 ```solidity
-/// @dev Linear scan; feature arrays are a handful of tags.
+/// @dev Returns whether `features` contains `featureId`.
 function hasFeature(bytes32[] memory features, bytes32 featureId) internal pure returns (bool) {
 ```
 
-### 3. One fact, three places (X, R)
+### 4. One fact in three places, and an audit pointer (X, P)
 
-`src/vaults/aave/AlignmentEndowmentVault.sol`. The contract header already says "80 creator / 19
-target / 1 protocol ... The bps are constants with no setter", and then:
+`src/vaults/aave/AlignmentEndowmentVault.sol`. The header already says "80 creator / 19 target / 1
+protocol ... The bps are constants with no setter", and then:
 
 ```solidity
 /// @dev Protocol cut: exactly 1% of all yield. No setter.
@@ -136,62 +227,46 @@ uint256 internal constant PROTOCOL_BPS = 100; // 1%
 uint256 internal constant TARGET_BPS = 1_900; // 19%
 ```
 
-The header owns the split. "No setter" is visible from the absence of one. The trailing `// 1%`
-repeats the line above it. What a reader of the constants cannot see is that the creator leg has
-no constant:
+The header owns the split. Each constant gets its specification line, and the one thing a reader
+of the constants cannot see goes in a `Note:`:
 
 ```solidity
+/// @dev The protocol's share of each harvest, in basis points.
 uint256 internal constant PROTOCOL_BPS = 100;
-/// @dev The creator leg has no constant: it is what the other two legs leave, rounding dust included.
+
+/// @dev The target's share of each harvest, in basis points.
+///
+/// Note: The creator leg has no constant: it is what the other two legs leave, rounding dust
+/// included.
 uint256 internal constant TARGET_BPS = 1_900;
 ```
 
-### 4. An audit pointer standing in for the rule (P)
-
-The trust paragraph of the same contract's header ends:
-
-```solidity
- *      Trust: this vault holds funds. The whole withdraw gate is two live registry reads inside
- *      `execute`: `msg.sender` is a seated ambassador for `targetId`, and `targetId` is still
- *      curated. A benefactor's protection is therefore the quality of the appointment and of the
- *      curation decision, both made before the money is exposed. See
- *      `contracts/audits/2026-09-17-pre-testnet.md` §1.2 (T3) and F5-F7 (§1.4).
-```
-
-The first three sentences are the rule, and a good one. The last sends the reader to a dated
-report's section and finding numbers, which say nothing the rule does not, and which age with the
-report. Audit status lives in `audits/`:
-
-```solidity
- *      Trust: this vault holds funds. The whole withdraw gate is two live registry reads inside
- *      `execute`: `msg.sender` is a seated ambassador for `targetId`, and `targetId` is still
- *      curated. A benefactor's protection is therefore the quality of the appointment and of the
- *      curation decision, both made before the money is exposed.
-```
+The same header's trust paragraph ends "See `contracts/audits/2026-09-17-pre-testnet.md` §1.2 (T3)
+and F5-F7 (§1.4)." The rule before it stands on its own. The pointer goes.
 
 ### 5. An essay on a storage slot (E, X)
 
-The same contract, `roundResidue`, carries a 13-line `@notice`: what the residue is, five places
-it is not counted, its two exits, and then a two-part argument for why it is not merged with
-`accumulatedTargetFees`. The exits are already documented on `flushRoundResidue` and
-`releaseCorpusToCommunity`, and the round close is documented on `_closeRoundIfPriceCollapsed`.
-What belongs on the slot is what it holds, what it is outside of, and the one reason it is
-separate:
+The same contract's `roundResidue` carries a 13-line `@notice`: what the residue is, five places
+it is not counted, its two exits, and a two-part argument for why it is not merged with
+`accumulatedTargetFees`. The exits are documented on `flushRoundResidue` and
+`releaseCorpusToCommunity`, and the round close on `_closeRoundIfPriceCollapsed`. The slot keeps
+what it holds and the one reason it is separate:
 
 ```solidity
-/// @notice Corpus a round close redeemed out of the Aave position, held as ETH until delivered.
-/// @dev Outside `totalPrincipal`, every `principalOf` and `currentPositionValue()`, and not
-///      deployable. Kept apart from `accumulatedTargetFees`, though both go to `_targetSink()`,
-///      because only corpus is gated on curation (`flushRoundResidue` reverts `TargetDecurated`)
-///      and booked in `totalDeployedByTarget`. Merged, a fee flush would move corpus past that
-///      gate, unbooked.
+/// @dev Corpus a round close redeemed out of the Aave position, held as ETH until
+/// {flushRoundResidue} or {releaseCorpusToCommunity} delivers it.
+///
+/// Note: Outside `totalPrincipal`, every {principalOf} and {currentPositionValue}. Kept apart
+/// from `accumulatedTargetFees` because only corpus is gated on curation and booked in
+/// {totalDeployedByTarget}; merged, a fee flush would move corpus past that gate, unbooked.
 uint256 public roundResidue;
 ```
 
 ## Checking a change against this
 
-- Every name in backticks in a comment you touched exists, and means what the comment says.
-- Every reason is written once. If you wrote it at a call site, delete it at the callee or the
-  other way round.
+- Every declaration you added or touched has its `@dev` line in Solady's shape.
+- Every name in a comment you touched exists and means what the comment says, and every pinned
+  literal equals its expression.
+- Every reason is written once.
 - Nothing in the comment describes how the code got this way.
 - A comment change leaves the build output identical but for metadata.
