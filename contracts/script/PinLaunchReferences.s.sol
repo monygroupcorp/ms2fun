@@ -16,13 +16,14 @@ import { IV4PriceCheckpoint } from "../src/interfaces/IV4PriceCheckpoint.sol";
 ///
 ///        - CULT: kind 0, the CULT/WETH 1% Uniswap V3 pool's own oracle over 30 minutes;
 ///        - MS2: kind 2, the hookless CULT/MS2 1% / 200 V4 pool, MS2's canonical market, through the
-///          deploy's `V4PriceCheckpoint` over an hour, times CULT's reference above. MS2 has no WETH pool
+///          deploy's `V4PriceCheckpoint` over 30 minutes, times CULT's reference above. MS2 has no WETH pool
 ///          deep enough to price it.
 ///
-///      MS2's pin only succeeds once the checkpoint has an hour of records of the pool, and a vault's MS2
-///      floor only reads while it keeps getting them: something must call `record` on the pool at least
-///      every five minutes from before the batch executes, for as long as MS2 is priced this way. Anyone
-///      can; `recordMs2Pool()` is one call of it.
+///      Nothing keeps MS2's checkpoint recorded: there is no keeper and no standing cost. Whoever wants a
+///      read marks the pool first and waits out the window, from cold about 30 minutes of a mark every four
+///      minutes (`scripts/mark-v4-reference.sh` does it; anyone can, `record` is permissionless). That holds
+///      for the pin, which refuses until the checkpoint covers the window, and for every MS2 convert after it:
+///      between sweeps the checkpoint goes cold and a convert reverts until its sweeper has marked.
 ///
 ///      Steps, each its own `--sig`:
 ///
@@ -44,9 +45,19 @@ contract PinLaunchReferences is DeployMainnet {
     uint24 internal constant MS2_POOL_FEE = 10_000;
     int24 internal constant MS2_POOL_TICK_SPACING = 200;
     bytes32 internal constant MS2_POOL_ID = 0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33;
-    /// @dev Twelve full-weight records: one sandwiched record is at most a twelfth of the average while the
-    ///      keeper holds its five minutes, and at most a sixth at the checkpoint's coverage floor.
-    uint32 internal constant MS2_REFERENCE_WINDOW = 3600;
+    /// @dev 30 minutes, down from an hour (2026-12-07). What the shorter window gives up: the
+    ///      checkpoint weighs a record at most 300 seconds, so one sandwiched record is at most a sixth of a
+    ///      fully covered half hour (a twelfth of an hour), and a third at the read's coverage floor (a sixth
+    ///      of an hour). Moving the floor a given amount therefore costs about half what it did at an hour:
+    ///      on the mainnet fork of 2026-12-07, moving MS2's floor 5% cost about 0.0040 ETH in pool fees at
+    ///      an hour and about 0.0020 ETH at 30 minutes (`test/fork/MS2V4ReferenceFork.t.sol`). Both are
+    ///      small because the pool is shallow. Those 5% are room to sandwich the convert, so the attack pays
+    ///      on a convert that swaps more than about twenty times its cost: roughly 0.04 ETH at 30 minutes
+    ///      against 0.08 ETH at an hour. A sweeper marks every record itself, so it can make either attack
+    ///      on its own convert; the window prices it, nothing prevents it.
+    ///      What it gains: with no keeper, every sweep waits the window out from cold first, so a sweeper's
+    ///      wait and its marks (about eight from cold, near half a million gas) are halved.
+    uint32 internal constant MS2_REFERENCE_WINDOW = 1800;
 
     struct Call {
         address to;
@@ -58,6 +69,8 @@ contract PinLaunchReferences is DeployMainnet {
         revert("PinLaunchReferences: name a step with --sig: recordMs2Pool(), printPinBatch() or verify()");
     }
 
+    /// @notice One mark. A read needs a window's worth of them, a few minutes apart: see
+    ///         `scripts/mark-v4-reference.sh`, which marks until the window is covered.
     function recordMs2Pool() external {
         IV4PriceCheckpoint checkpoint = IV4PriceCheckpoint(_checkpoint());
         vm.startBroadcast();

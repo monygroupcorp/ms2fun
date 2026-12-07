@@ -45,9 +45,10 @@ contract FloorReader {
  *
  *      The attack is the one the checkpoint cannot prevent: in one transaction, swap the pool's price away,
  *      `record`, and swap back. The attacker keeps the tokens and loses the pool's fee on both legs. What it
- *      buys depends on how long the bad record stands; here an honest keeper records every five minutes, so
- *      it stands five minutes and is a twelfth of the one-hour average. Moving the average 5% then takes
- *      moving the pool about 12 x 5% in log-price for one record, or 5% on every record in the hour.
+ *      buys depends on how long the bad record stands; here a sweeper marks every five minutes before it
+ *      converts, so a bad record stands five minutes and is a sixth of the 30-minute average. Moving the
+ *      average 5% then takes moving the pool about 6 x 5% in log-price for one record, or 5% on every record
+ *      in the window. A sweeper that marks for itself controls every record, so the second is its cost.
  */
 contract MS2V4ReferenceForkTest is Test {
     using PoolIdLibrary for PoolKey;
@@ -61,8 +62,11 @@ contract MS2V4ReferenceForkTest is Test {
     /// @dev Just past log(1.05) / log(1.0001) = 487.9: a tick shift a little over a 5% price move, so rounding in
     ///      the mean tick and the pool's post-trip drift cannot leave the floor a hair short of 5%.
     int24 internal constant FIVE_PERCENT_TICKS = 490;
-    uint256 internal constant KEEPER_INTERVAL = 300;
-    uint32 internal constant WINDOW = 3600;
+    uint256 internal constant MARK_INTERVAL = 300;
+    /// @dev `PinLaunchReferences.MS2_REFERENCE_WINDOW`.
+    uint32 internal constant WINDOW = 1800;
+    /// @dev Full-weight records in the window: a bad record's share is one of these.
+    uint256 internal constant RECORDS = WINDOW / MARK_INTERVAL;
 
     IPoolManager internal manager = IPoolManager(MainnetAddresses.V4_POOL_MANAGER);
     PoolKey internal key;
@@ -113,11 +117,11 @@ contract MS2V4ReferenceForkTest is Test {
         (, tick,,) = manager.getSlot0(PoolId.wrap(MS2_POOL_ID));
     }
 
-    /// @dev The honest keeper: a record now and every five minutes for `n` more.
-    function _keep(uint256 n) internal {
+    /// @dev The sweeper's marks: a record now and every five minutes for `n` more.
+    function _mark(uint256 n) internal {
         checkpoint.record(MS2_POOL_ID);
         for (uint256 i; i < n; i++) {
-            vm.warp(vm.getBlockTimestamp() + KEEPER_INTERVAL);
+            vm.warp(vm.getBlockTimestamp() + MARK_INTERVAL);
             checkpoint.record(MS2_POOL_ID);
         }
     }
@@ -185,7 +189,7 @@ contract MS2V4ReferenceForkTest is Test {
 
     /// @notice The launch batch pins MS2 to the V4 pool through CULT, and the floor reads a price from it.
     function test_LaunchBatchPinsMs2AndTheFloorReads() public {
-        _keep(12);
+        _mark(RECORDS);
         _pin();
         IAlignmentRegistry.ReferencePool memory ref = registry.getReferencePool(ms2Target, MS2);
         assertEq(ref.kind, 2);
@@ -201,18 +205,18 @@ contract MS2V4ReferenceForkTest is Test {
         console.log("CULT per 1e12 MS2 (wei) ", cultPerMs2);
     }
 
-    /// @notice One sandwiched record, the honest keeper on its five minutes: what moving the floor 5% costs.
+    /// @notice One sandwiched record among honest marks five minutes apart: what moving the floor 5% costs.
     function test_CostOfMovingTheFloorFivePercent_OneRecord() public {
-        _keep(12);
+        _mark(RECORDS);
         _pin();
         uint256 before = reader.ethFor(registry, validator, ms2Target, MS2);
 
-        // The bad record is a twelfth of the hour, so it must stand twelve 5% moves away.
-        vm.warp(vm.getBlockTimestamp() + KEEPER_INTERVAL);
+        // The bad record is a sixth of the half hour, so it must stand six 5% moves away.
+        vm.warp(vm.getBlockTimestamp() + MARK_INTERVAL);
         int24 tick0 = _tick();
-        uint256 cultLost = _sandwichRecord(12 * FIVE_PERCENT_TICKS);
-        vm.warp(vm.getBlockTimestamp() + KEEPER_INTERVAL);
-        _keep(0);
+        uint256 cultLost = _sandwichRecord(int24(int256(RECORDS)) * FIVE_PERCENT_TICKS);
+        vm.warp(vm.getBlockTimestamp() + MARK_INTERVAL);
+        _mark(0);
 
         uint256 afterAttack = reader.ethFor(registry, validator, ms2Target, MS2);
         assertGe(afterAttack * 100, before * 105, "the floor moved 5%");
@@ -227,18 +231,18 @@ contract MS2V4ReferenceForkTest is Test {
         assertGt(costEth, 0);
     }
 
-    /// @notice A 5% sandwich on every record in the hour: the per-record round trip, twelve times over.
+    /// @notice A 5% sandwich on every record in the window: the per-record round trip, six times over.
     function test_CostOfMovingTheFloorFivePercent_EveryRecord() public {
-        _keep(12);
+        _mark(RECORDS);
         _pin();
         uint256 before = reader.ethFor(registry, validator, ms2Target, MS2);
 
         uint256 cultLost;
-        for (uint256 i; i < 12; i++) {
-            vm.warp(vm.getBlockTimestamp() + KEEPER_INTERVAL);
+        for (uint256 i; i < RECORDS; i++) {
+            vm.warp(vm.getBlockTimestamp() + MARK_INTERVAL);
             cultLost += _sandwichRecord(FIVE_PERCENT_TICKS);
         }
-        vm.warp(vm.getBlockTimestamp() + KEEPER_INTERVAL);
+        vm.warp(vm.getBlockTimestamp() + MARK_INTERVAL);
 
         uint256 afterAttack = reader.ethFor(registry, validator, ms2Target, MS2);
         assertGe(afterAttack * 100, before * 105, "the floor moved 5%");
