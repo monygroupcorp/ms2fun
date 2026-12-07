@@ -1232,6 +1232,10 @@
     {
       "match": "*.v4Checkpoint",
       "why": "A wired venue address (the checkpoint kind-2 reference prices are read from). See v3Factory."
+      },
+      {
+      "match": "*.zammCheckpointFactory",
+      "why": "A wired venue address (the factory whose ZAMM checkpoints a kind-1 reference pool must come from). See masterRegistry."
     },
     {
       "match": "*.zRouterFee",

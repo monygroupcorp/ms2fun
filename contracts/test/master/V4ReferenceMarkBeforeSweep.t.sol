@@ -45,7 +45,7 @@ contract V4ReferenceMarkBeforeSweepTest is Test {
         MockUniV3RefFactory uniFactory = new MockUniV3RefFactory();
         manager = new MockSlot0Manager();
         checkpoint = new V4PriceCheckpoint(IPoolManager(address(manager)));
-        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(uniFactory), address(checkpoint));
+        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(uniFactory), address(0), address(checkpoint));
         registry = AlignmentRegistryV1(LibClone.deployERC1967(address(impl)));
         registry.initialize(timelock);
         cultTarget = _target(CULT, "CULT");

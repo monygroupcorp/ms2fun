@@ -10,6 +10,7 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../master/interfaces/IAlignmentRegistry.sol";
+import { IReferenceCheckpoint } from "../../interfaces/IReferenceCheckpoint.sol";
 import { IRouteAcquirer } from "../../shared/RouteAcquirer.sol";
 import { SmartTransferLib } from "../../libraries/SmartTransferLib.sol";
 import { ReferenceQuote } from "../../shared/libraries/ReferenceQuote.sol";
@@ -659,15 +660,31 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit MaxPriceDeviationUpdated(bps);
     }
 
+    /// @dev The DAO-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.
+    ///      A kind-1 reference is a ZAMM checkpoint, which only remembers the price when someone calls it, and
+    ///      a read averages from the newest observation at least the window old. Left to a keeper, an idle
+    ///      checkpoint's newest such observation can be days old, and the floor then averages over days.
+    ///      Poking it here records an observation on every floor read, so while the vault is in use a later
+    ///      read averages over its window plus at most the gap between two vault actions or one `PERIOD`,
+    ///      whichever is longer. The observation this records is under a window old, so it never feeds this
+    ///      read; recording mid-block is safe (see the checkpoint), and a poke within `PERIOD` is a no-op.
+    // slither-disable-next-line unused-return
+    function _referencePool() internal returns (IAlignmentRegistry.ReferencePool memory ref) {
+        ref = alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken);
+        if (ref.pool == address(0)) revert NoReferencePool();
+        if (ref.kind == 1) IReferenceCheckpoint(ref.pool).checkpoint();
+    }
+
     /// @dev Floor a caller-supplied token-out minimum (ETH->token swap) to a canonical-reference-derived
     ///      value. Reads the DAO-pinned {ReferencePool} for this (target, token) and prices it via the
     ///      validator's pinned-pool TWAP path. NO fail-open: an unset reference reverts {NoReferencePool}
     ///      and an unusable one reverts inside the oracle {ReferenceQuote.ethFor} reads, so a permissionless caller cannot
     ///      disable the floor. 1e18 is the reference token amount; the pinned quote is linear so the
     ///      per-unit price cancels the decimals.
-    function _floorTokenOut(uint256 ethIn, uint256 callerMin) internal view returns (uint256) {
+    function _floorTokenOut(uint256 ethIn, uint256 callerMin) internal returns (uint256) {
+        IAlignmentRegistry.ReferencePool memory ref = _referencePool();
         uint256 ethPerTokenUnit =
-            ReferenceQuote.ethFor(alignmentRegistry, priceValidator, alignmentTargetId, alignmentToken, 1e18);
+            ReferenceQuote.ethFor(alignmentRegistry, priceValidator, alignmentTargetId, alignmentToken, ref, 1e18);
         uint256 expectedOut = ethIn * 1e18 / ethPerTokenUnit;
         uint256 floor = expectedOut * (10000 - maxPriceDeviationBps) / 10000; // round down: lenient floor
         return callerMin > floor ? callerMin : floor;
@@ -676,9 +693,10 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     /// @dev Floor a caller-supplied ETH-out minimum (token->ETH swap) to a canonical-reference-derived
     ///      value, using the SAME pinned {ReferencePool} as the buy-side floor. NO fail-open (see
     ///      {_floorTokenOut}).
-    function _floorEthOut(uint256 tokenIn, uint256 callerMin) internal view returns (uint256) {
+    function _floorEthOut(uint256 tokenIn, uint256 callerMin) internal returns (uint256) {
+        IAlignmentRegistry.ReferencePool memory ref = _referencePool();
         uint256 expectedEth =
-            ReferenceQuote.ethFor(alignmentRegistry, priceValidator, alignmentTargetId, alignmentToken, tokenIn);
+            ReferenceQuote.ethFor(alignmentRegistry, priceValidator, alignmentTargetId, alignmentToken, ref, tokenIn);
         uint256 floor = expectedEth * (10000 - maxPriceDeviationBps) / 10000; // round down: lenient floor
         return callerMin > floor ? callerMin : floor;
     }

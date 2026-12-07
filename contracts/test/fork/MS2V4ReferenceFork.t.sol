@@ -98,8 +98,9 @@ contract MS2V4ReferenceForkTest is Test {
         swapper = new PoolSwapTest(manager);
         reader = new FloorReader();
 
-        AlignmentRegistryV1 impl =
-            new AlignmentRegistryV1(MainnetAddresses.WETH, MainnetAddresses.V3_FACTORY, address(checkpoint));
+        AlignmentRegistryV1 impl = new AlignmentRegistryV1(
+            MainnetAddresses.WETH, MainnetAddresses.V3_FACTORY, address(0), address(checkpoint)
+        );
         registry = AlignmentRegistryV1(LibClone.deployERC1967(address(impl)));
         registry.initialize(owner);
         cultTarget = _target(CULT, "CULT");

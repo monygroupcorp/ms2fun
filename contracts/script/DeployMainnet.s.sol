@@ -54,11 +54,12 @@ contract DeployMainnet is DeployCore {
     //   CULT     1%   ~1,105 WETH, the pool `VaultAcquireLegFork` buys through
     //   SPX6900  0.3%    ~29 WETH, within 0.15% of the WETH/SPX V2 pair (~2,451 WETH)
     //   MOG      1%     ~1.2 WETH, within 0.8% of the WETH/MOG V2 pair (~1,164 WETH); the deepest V3 tier
-    // MS2 and ZAMM are left unpinned, and their vaults cannot convert until one is: the registry reads
-    // V3 alone (kind 0), and neither trades there. ZAMM's market is a ZAMM pool, whose price
-    // accumulators could serve a ZAMM reference kind; MS2's is the hookless V4 CULT/MS2 1% pool, which
-    // keeps no price history at all. MS2's only V3 pool (1%, 0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402) is empty and
-    // sits at the minimum tick. See the runbook, section 7.
+    // ZAMM trades on no V3 pool; its market is a ZAMM pool, and the deploy pins that pool as a kind-1
+    // reference from its known venue below. MS2 is left unpinned here, and its vaults cannot convert
+    // until it is: its market is the hookless V4 CULT/MS2 1% pool, pinned afterwards as a kind-2
+    // reference through CULT (`PinLaunchReferences`). MS2's only V3 pool (1%,
+    // 0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402) is empty and sits at the minimum tick. See the runbook,
+    // section 7.
     address internal constant CULT_REFERENCE_POOL = 0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2;
     address internal constant SPX6900_REFERENCE_POOL = 0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3;
     address internal constant MOG_REFERENCE_POOL = 0x7832310Cd0de39c4cE0A635F34d9a4B5b47fd434;
@@ -138,6 +139,10 @@ contract DeployMainnet is DeployCore {
         cfg.v3Factory = MainnetAddresses.V3_FACTORY;
         cfg.v2Factory = MainnetAddresses.V2_FACTORY;
         cfg.zamm = MainnetAddresses.ZAMM_V1;
+        // ZAMM's market is the V0 1% pool keyed by its Coins entry (the target's known venue above), so
+        // the deploy pins that pool as its reference price.
+        cfg.zammV0 = MainnetAddresses.ZAMM_V0;
+        cfg.zammCoins = MainnetAddresses.COINS;
         // The Aave endowment family. A zero stataToken gates the family off entirely (`DeployCore`
         // reads it as "this network has no endowment rail"). `cfg.aaveWeth` is unset: this token's
         // `asset()` is canonical WETH, so the field resolves to `cfg.weth` and `deploy()` asserts the match.

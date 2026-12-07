@@ -39,6 +39,14 @@ interface IUniswapV3Pool {
     function token1() external view returns (address);
 }
 
+/// @notice The ZAMM checkpoint surface a kind-1 reference is read through.
+/// @dev Hand-written; the implementation is `peripherals/ZAMMReferenceCheckpoint.sol`.
+interface IZAMMTwapCheckpoint {
+    function token() external view returns (address);
+    function currentCumulative() external view returns (uint256 cumulative, uint32 timestamp);
+    function observationAtLeast(uint32 window) external view returns (uint256 cumulative, uint32 timestamp);
+}
+
 contract UniswapVaultPriceValidator is IVaultPriceValidator {
     using StateLibrary for IPoolManager;
 
@@ -51,7 +59,7 @@ contract UniswapVaultPriceValidator is IVaultPriceValidator {
     /// @notice The pinned canonical pool could not produce a usable TWAP.
     /// @dev Thrown by {quoteEthForTokensVia} instead of returning 0, so a missing reference never fails open.
     error ReferenceTwapUnavailable();
-    /// @notice `kind` passed to {quoteEthForTokensVia} is not a supported pool family (only 0 is).
+    /// @notice `kind` passed to {quoteEthForTokensVia} is not a supported pool family (0 and 1 are).
     error UnsupportedPoolKind(uint8 kind);
     /// @notice `v3Factory` is codeless, or `maxPriceDeviationBps` is outside (0, 10_000].
     /// @dev A codeless factory is a misconfiguration, never a per-token state; {_getTwapSqrtPriceX96}
@@ -107,11 +115,13 @@ contract UniswapVaultPriceValidator is IVaultPriceValidator {
         override
         returns (uint256)
     {
-        if (kind != 0) revert UnsupportedPoolKind(kind);
+        if (kind > 1) revert UnsupportedPoolKind(kind);
         if (amount == 0) return 0;
 
         // window == 0 falls back to the validator's configured TWAP window (constructor-guaranteed non-zero).
         uint32 win = window == 0 ? twapSecondsAgo : window;
+
+        if (kind == 1) return (amount * _zammTwapEthPerToken(pool, win, token)) / 1e18;
 
         int56 tickCumulativeDelta = _pinnedTwapTickDelta(pool, kind, win);
 
@@ -127,7 +137,7 @@ contract UniswapVaultPriceValidator is IVaultPriceValidator {
 
     /// @dev Reads the tick-cumulative delta over `window` from the pinned `pool` via the Uniswap V3
     ///      `observe`. Any failure to obtain the delta (pool has no code, insufficient observation history)
-    ///      reverts `ReferenceTwapUnavailable`, never a silent 0. Callers must have already rejected `kind != 0`.
+    ///      reverts `ReferenceTwapUnavailable`, never a silent 0. Callers route only kind 0 here.
     function _pinnedTwapTickDelta(
         address pool,
         uint8,
@@ -152,6 +162,48 @@ contract UniswapVaultPriceValidator is IVaultPriceValidator {
         } catch {
             revert ReferenceTwapUnavailable();
         }
+    }
+
+    /// @dev ETH per `token` (1e18-scaled) from a ZAMM pool's cumulative price, averaged from the newest
+    ///      checkpointed value at least `window` old up to now. The current end is the accumulator extended
+    ///      with the pool's current reserves only for the time since the pool last updated; a swap in this
+    ///      block updated it, so that extension is zero and the swap's price carries no weight. Never reads
+    ///      reserves alone. Any failure, or a price that rounds to zero, reverts `ReferenceTwapUnavailable`.
+    function _zammTwapEthPerToken(address checkpoint, uint32 window, address token)
+        private
+        view
+        returns (uint256 ethPerToken)
+    {
+        if (checkpoint.code.length == 0) revert ReferenceTwapUnavailable();
+        IZAMMTwapCheckpoint cp = IZAMMTwapCheckpoint(checkpoint);
+        uint256 cumulativeNow;
+        uint32 timeNow;
+        uint256 cumulativeThen;
+        uint32 timeThen;
+        try cp.token() returns (address t) {
+            if (t != token) revert ReferenceTwapUnavailable();
+        } catch {
+            revert ReferenceTwapUnavailable();
+        }
+        try cp.currentCumulative() returns (uint256 c, uint32 t) {
+            (cumulativeNow, timeNow) = (c, t);
+        } catch {
+            revert ReferenceTwapUnavailable();
+        }
+        try cp.observationAtLeast(window) returns (uint256 c, uint32 t) {
+            (cumulativeThen, timeThen) = (c, t);
+        } catch {
+            revert ReferenceTwapUnavailable();
+        }
+        uint256 averageX112;
+        unchecked {
+            // Accumulators and timestamps wrap, as in ZAMM; the differences are exact across a wrap.
+            uint32 elapsed = timeNow - timeThen;
+            if (elapsed == 0) revert ReferenceTwapUnavailable();
+            averageX112 = (cumulativeNow - cumulativeThen) / elapsed;
+        }
+        ethPerToken = FullMath.mulDiv(averageX112, 1e18, 1 << 112);
+        if (ethPerToken == 0) revert ReferenceTwapUnavailable();
     }
 
     /// @dev Converts a tick-cumulative delta over `window` seconds into a WETH-per-`token` price

@@ -47,7 +47,7 @@ contract LaunchReferencePoolsForkTest is Test {
         }
         vm.createSelectFork(rpc);
         cfg = new LaunchReferencePoolsHarness().config();
-        registry = new AlignmentRegistryV1(MainnetAddresses.WETH, MainnetAddresses.V3_FACTORY, address(0));
+        registry = new AlignmentRegistryV1(MainnetAddresses.WETH, MainnetAddresses.V3_FACTORY, address(0), address(0));
     }
 
     /// @dev Registers each target as `DeployCore` does and pins its pool the way `DeployCore` does.

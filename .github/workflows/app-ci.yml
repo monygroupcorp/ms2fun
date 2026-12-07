@@ -48,6 +48,10 @@ jobs:
 
   app:
     runs-on: ubuntu-latest
+    # `tsc -b` over the generated contract bindings peaks just under Node's
+    # default ~4 GB heap, so the typecheck aborted out of memory at random.
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
 
     steps:
       - name: Checkout
