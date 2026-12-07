@@ -179,7 +179,8 @@ rather than widening this entry.
 
 ## 3. A-C5 — unmeasured dust in the liquidity module — STRUCK 2026-12-07
 
-**Struck 2026-12-07, measured against `15d54c31` and read by monyrth.**
+**Struck 2026-12-07, measured against `15d54c31` and read by monyrth; re-run against `9e1efdf5`
+the same day with identical numbers (the module is unchanged between the two).**
 `test/audit/GraduationLpDustMeasure.t.sol` graduates through the real `LiquidityDeployerModule`
 over a pool manager that runs v4-core's own `Pool.sol` in-range arithmetic (`SqrtPriceMath`,
 `TickMath`), and logs the leg the pool did not take, in wei and as a fraction of that leg.
