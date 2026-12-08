@@ -14,16 +14,18 @@ diff and settled by a Foundry test against the real `MasterRegistryV1` and `Alig
 (the factories' own unit tests use `MockMasterRegistry`, so none of them reach the registry's checks).
 A finding counts only if its proof holds on `0876a256`. Trust levels are those of the 2026-09-17
 audit (section 1.2): the factory owner (the Timelock) and the registry owner are trusted.
-**Fixes:** L-1 is fixed in `src/master/MasterRegistryV1.sol` on this branch.
+**Fixes:** L-1 is fixed in `src/master/MasterRegistryV1.sol`. I-1 and I-2 are fixed by ruling
+(2026-12-08: fix I-1 and I-2). Both depend on `0876a256`, so this branch merges it in and carries the
+fixes on top. I-3 is a pre-launch step, not a code change, and stays open.
 
 ## Result
 
 | ID | Severity | Finding | Status | Proof |
 |---|---|---|---|---|
-| L-1 | Low | A target title the alignment registry accepts can make the derived vault name too long, so that target can never have a vault | Fixed | Appendix A `test_L1_*`; `test/vaults/aave/AlignmentEndowmentVaultFactory.t.sol::test_derivedName_longestAdmittedTitleStillDeploys` |
-| I-1 | Info | The Uniswap and ZAMM factories have no per-(target, token) dedup, unlike the Aave factory they mirror | Open (owner-gated) | Appendix A `test_I1_duplicateVaultsSameNameBothRegister` |
-| I-2 | Info | `SeedSepolia` no longer works against the recorded Sepolia deployment | Open (testnet only) | reasoning below |
-| I-3 | Info | The mainnet fork rehearsal recorded as the launch gate ran the `DeployCore` from before this change | Open (process) | reasoning below |
+| L-1 | Low | A target title the alignment registry accepts can make the derived vault name too long, so that target can never have a vault | Fixed | Appendix A `test_L1_*`; `test/audit/VaultFactorySelfRegistration.t.sol::test_longestAdmittedTitleStillDeploys`; `test/vaults/aave/AlignmentEndowmentVaultFactory.t.sol::test_derivedName_longestAdmittedTitleStillDeploys` |
+| I-1 | Info | The Uniswap and ZAMM factories have no per-(target, token) dedup, unlike the Aave factory they mirror | Fixed | Appendix A `test_I1_duplicateVaultsSameNameBothRegister`; `test/audit/VaultFactorySelfRegistration.t.sol::test_secondVaultForSameTargetAndTokenReverts` |
+| I-2 | Info | `SeedSepolia` no longer works against the recorded Sepolia deployment | Fixed | `test/audit/VaultFactorySelfRegistration.t.sol::test_seedRefusesFactoryThatIsNotARegistrar` |
+| I-3 | Info | The mainnet fork rehearsal recorded as the launch gate ran the `DeployCore` from before this change | Open (re-run before launch) | reasoning below |
 
 Nothing an outsider can do changed. Section 3 lists what was tried.
 
@@ -76,8 +78,12 @@ registration but not its `canonicalVault` guard, which allows one vault per
 `(targetId, alignmentToken)`. Two Uniswap vaults for the same target register under the same derived
 name, and the roster cannot tell them apart (`test_I1_duplicateVaultsSameNameBothRegister`). Only
 the owner can deploy, and the manual flow this replaces had no dedup either, so nothing gets worse.
-It is recorded because the commit claims parity. Adding the guard is a one-mapping change if parity
-is wanted. Note that a redeploy of a vault for the same target (for example after a CREATE3 salt
+It is recorded because the commit claims parity.
+
+*Fix.* Both factories now carry the Aave factory's `canonicalVault` mapping and revert
+`VaultAlreadyExists()` on a second vault for the same `(targetId, alignmentToken)`, whatever the
+salt. The same token under another target still deploys. The `contract-surface.json` skip rule for
+`canonicalVault` now matches all three factories. Note that a redeploy of a vault for the same target (for example after a CREATE3 salt
 collision, see `_vaultSaltNonce`) would then need a different token or a new factory.
 
 ### I-2: `SeedSepolia` needs factories deployed from this commit
@@ -89,6 +95,11 @@ them itself. Run against that file, the seed's vaults stay unregistered, and its
 run before it broadcasts, so this fails before anything is sent. Re-running `DeployCore` for Sepolia
 before seeding avoids it. Not reproduced: no Sepolia RPC was available to this review.
 
+*Fix.* `SeedSepolia` now checks that each vault factory it uses is an active registrar in the
+deployment's `MasterRegistry` before it broadcasts that leg, and otherwise stops with "redeploy with
+DeployCore first". A factory from before this change cannot be registered at all, because it has no
+`protocol()`.
+
 The showcase `metadataURI` the seed used to pass is gone too. No app code reads a vault's
 `metadataURI` (`useVaultOverview` reads the target's), so nothing renders differently.
 
@@ -98,6 +109,13 @@ The showcase `metadataURI` the seed used to pass is gone too. No app code reads 
 `DeployCore`'s Phase 4 and Phase 5. `DeployTest` and the fork tests touched by the commit cover the
 new ordering. The rehearsal itself was run on the old script, so it should be run again before
 launch.
+
+### Merge note: `0876a256` does not compile on current `main`
+
+`test/fork/MS2V4SelfPokeFork.t.sol` reached `main` (#615) after `0876a256` was cut, and it builds a
+`UniAlignmentVaultFactory` with the old nine-argument constructor. Merged as it stands, the contracts
+build fails. This branch passes a `MockMasterRegistry` there, as `0876a256` does for the other fork
+tests.
 
 ## 3. Hypotheses that did not hold
 
@@ -138,8 +156,9 @@ At `0876a256`, in a clean checkout:
 | `FOUNDRY_PROFILE=ci forge test` over the touched unit suites (`UniAlignmentVaultFactory`, `ZAMMAlignmentVaultFactory`, `VaultFlavors`, `DeployTest`, `AccessControlCluster`, `SlitherSuppressionCensus`) plus `AlignmentEndowmentVaultFactory` | 87 passed, 0 failed |
 | `forge fmt --check` on the touched paths | clean |
 
-Not run: the four touched fork tests (`BestRouteOffFamilyFork`, `VaultUniGraduationFork`,
-`VaultAcquireLegFork`, `VaultSellLegFork`). They need a mainnet RPC, and none was available.
+The four touched fork tests (`BestRouteOffFamilyFork`, `VaultUniGraduationFork`,
+`VaultAcquireLegFork`, `VaultSellLegFork`) were run against a mainnet RPC on this branch, with the
+fixes below; see the last table.
 
 For the L-1 fix:
 
@@ -150,11 +169,24 @@ For the L-1 fix:
 | `FOUNDRY_PROFILE=ci forge test` over `test/master/*`, `test/audit/*`, `DeployTest`, `AlignmentEndowmentVaultFactory` | | 396 passed, 0 failed |
 | `forge fmt --check src test` | | clean |
 
+With the I-1 and I-2 fixes, on this branch (which merges `0876a256` into `main` at `1c9bdeab`):
+
+| command | result |
+|---|---|
+| `forge fmt --check`, `forge build`, `eip170-diet-gate.sh` | clean, PASS |
+| `FOUNDRY_PROFILE=ci forge test` (whole suite, no fork URL) | 2,848 passed, 1 failed, 33 skipped. The failure is `MS2V4SelfPokeFork::test_ColdCheckpoint_SweepsAloneConvert` (`Slippage()`). It fails the same way, at the same gas, on a clean `main` |
+| `test/audit/VaultFactorySelfRegistration.t.sol` | 7 passed |
+| the four touched fork tests, `--fork-url` mainnet | 14 passed, 2 failed, 1 skipped. The failures are `VaultAcquireLegFork::test_sameSwapThroughDeepV3Pool_wouldClearTheFloor` and `::test_uni_secondConvert_succeeds`, both assertions on live pool depth. Both fail identically on a clean `main`. `BestRouteOffFamilyFork` skips without `ZQUOTER_ADDRESS` |
+| `node tools/contract-surface.mjs` | 0 unclaimed |
+| `node tools/validate-records.mjs` | 0 invalid |
+
+The three failures are fork tests that read live mainnet state at the chain head and reproduce
+without this change. They are not findings of this review.
+
 ## Appendix A: PoC suite
 
-Written against `0876a256`. It does not compile on `main`, where the Uniswap and ZAMM factories
-take no `masterRegistry`, so it is kept here rather than under `test/`. Drop it into
-`contracts/test/audit/` on a tree that contains `0876a256`.
+The suite as it ran against `0876a256`, before any fix. It shows the defects. The regression form
+with fixed expectations is `test/audit/VaultFactorySelfRegistration.t.sol` on this branch.
 
 ```solidity
 // SPDX-License-Identifier: MIT
