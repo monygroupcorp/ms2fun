@@ -187,9 +187,15 @@ contract ZAMMAlignmentVaultFactoryTest is Test {
         factory.setDefaultAcquirer(newAcq);
 
         assertEq(factory.defaultAcquirer(), newAcq);
+        // A second vault needs its own target: the factory keeps one vault per (target, token).
+        registry.setTargetActive(2, true);
+        registry.setTokenInTarget(2, address(alignmentToken), true);
         assertEq(address(ZAMMAlignmentVault(payable(before)).acquirer()), oldAcq, "existing vault keeps its acquirer");
         assertEq(
-            address(ZAMMAlignmentVault(payable(_deploy())).acquirer()),
+            address(
+                ZAMMAlignmentVault(payable(factory.deployVault(_nextSalt(), address(alignmentToken), 2, poolKey)))
+                    .acquirer()
+            ),
             newAcq,
             "vault deployed after gets the new default"
         );

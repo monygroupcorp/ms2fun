@@ -308,9 +308,18 @@ contract UniAlignmentVaultFactoryTest is Test {
         factory.setDefaultAcquirer(newAcq);
 
         assertEq(factory.defaultAcquirer(), newAcq);
+        // A second vault needs its own target: the factory keeps one vault per (target, token).
+        mockRegistry.setTargetActive(2, true);
+        mockRegistry.setTokenInTarget(2, address(alignmentToken), true);
         assertEq(address(UniAlignmentVault(payable(before)).acquirer()), oldAcq, "existing vault keeps its acquirer");
         assertEq(
-            address(UniAlignmentVault(payable(_deploy())).acquirer()),
+            address(
+                UniAlignmentVault(
+                        payable(factory.deployVault(
+                                _nextSalt(), address(alignmentToken), 2, IVaultPriceValidator(address(0))
+                            ))
+                    ).acquirer()
+            ),
             newAcq,
             "vault deployed after gets the new default"
         );
