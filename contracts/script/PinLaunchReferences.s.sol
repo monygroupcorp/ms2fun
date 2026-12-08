@@ -19,11 +19,12 @@ import { IV4PriceCheckpoint } from "../src/interfaces/IV4PriceCheckpoint.sol";
 ///          deploy's `V4PriceCheckpoint` over 30 minutes, times CULT's reference above. MS2 has no WETH pool
 ///          deep enough to price it.
 ///
-///      Nothing keeps MS2's checkpoint recorded: there is no keeper and no standing cost. Whoever wants a
-///      read marks the pool first and waits out the window, from cold about 30 minutes of a mark every four
-///      minutes (`scripts/mark-v4-reference.sh` does it; anyone can, `record` is permissionless). That holds
-///      for the pin, which refuses until the checkpoint covers the window, and for every MS2 convert after it:
-///      between sweeps the checkpoint goes cold and a convert reverts until its sweeper has marked.
+///      Nothing keeps MS2's checkpoint recorded on a timer: there is no keeper and no standing cost. Every MS2
+///      convert records the pool itself, and one that finds it short of recent history keeps that record and
+///      returns 0 (`ReferenceQuote.v4Ready`); from cold the fourth sweep converts, three five minutes apart and
+///      one half an hour after the first. The pin refuses until the checkpoint covers the window, so before the
+///      Timelock executes it someone runs `recordMs2Pool()` the same way: three times five minutes apart, then
+///      the pin half an hour after the first (`scripts/v4-reference-status.sh` says when it is ready).
 ///
 ///      Steps, each its own `--sig`:
 ///
@@ -55,8 +56,8 @@ contract PinLaunchReferences is DeployMainnet {
     ///      on a convert that swaps more than about twenty times its cost: roughly 0.04 ETH at 30 minutes
     ///      against 0.08 ETH at an hour. A sweeper marks every record itself, so it can make either attack
     ///      on its own convert; the window prices it, nothing prevents it.
-    ///      What it gains: with no keeper, every sweep waits the window out from cold first, so a sweeper's
-    ///      wait and its marks (about eight from cold, near half a million gas) are halved.
+    ///      What it gains: with no keeper, a sweep from cold waits the window out, so a sweeper's wait is
+    ///      halved. From cold the read stands at its coverage floor (three records), where one record is a third.
     uint32 internal constant MS2_REFERENCE_WINDOW = 1800;
 
     struct Call {
@@ -69,8 +70,8 @@ contract PinLaunchReferences is DeployMainnet {
         revert("PinLaunchReferences: name a step with --sig: recordMs2Pool(), printPinBatch() or verify()");
     }
 
-    /// @notice One mark. A read needs a window's worth of them, a few minutes apart: see
-    ///         `scripts/mark-v4-reference.sh`, which marks until the window is covered.
+    /// @notice One mark, for the pin. The pin's read needs three, five minutes apart, and a window after the first;
+    ///         `scripts/v4-reference-status.sh` says when it can read.
     function recordMs2Pool() external {
         IV4PriceCheckpoint checkpoint = IV4PriceCheckpoint(_checkpoint());
         vm.startBroadcast();

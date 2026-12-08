@@ -4,6 +4,7 @@ pragma solidity ^0.8.20;
 import { Test } from "forge-std/Test.sol";
 import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
 import { V4PriceCheckpoint } from "../../src/peripherals/V4PriceCheckpoint.sol";
+import { IV4PriceCheckpoint } from "../../src/interfaces/IV4PriceCheckpoint.sol";
 import { MockSlot0Manager } from "../mocks/MockSlot0Manager.sol";
 
 contract V4PriceCheckpointTest is Test {
@@ -76,9 +77,37 @@ contract V4PriceCheckpointTest is Test {
 
     function test_NobodyRecorded_FailsClosed() public {
         _recordEvery(0, CAP, 12);
+        uint32 last = uint32(vm.getBlockTimestamp());
         vm.warp(vm.getBlockTimestamp() + 3 hours);
-        vm.expectRevert(abi.encodeWithSelector(V4PriceCheckpoint.CheckpointCoverageTooThin.selector, CAP, WINDOW / 2));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IV4PriceCheckpoint.CheckpointHistoryStale.selector, last, uint32(vm.getBlockTimestamp()) - WINDOW
+            )
+        );
         checkpoint.consult(POOL, WINDOW);
+    }
+
+    /// @notice Fresh records after a long gap do not carry the last record before the gap into the read. Without
+    ///         the freshness bound, three fresh records and the week-old one would pass the coverage floor of a
+    ///         half-hour read, with a week-old price as a third of it.
+    function test_RecordBeforeAGap_IsStaleNotUsed() public {
+        uint32 window = 1800;
+        _recordEvery(5000, CAP, 6);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
+        _recordEvery(0, CAP, 2); // t0, t0 + 300, t0 + 600
+        vm.warp(vm.getBlockTimestamp() + 1);
+        vm.expectRevert();
+        checkpoint.consult(POOL, window);
+        try checkpoint.consult(POOL, window) { }
+        catch (bytes memory reason) {
+            assertEq(bytes4(reason), IV4PriceCheckpoint.CheckpointHistoryStale.selector);
+        }
+
+        // A window after the first fresh record, the read starts there and is the fresh price alone.
+        vm.warp(vm.getBlockTimestamp() + window - 2 * CAP - 1);
+        (int24 meanTick, uint32 weight) = checkpoint.consult(POOL, window);
+        assertEq(meanTick, 0);
+        assertEq(weight, 3 * CAP, "three records five minutes apart are the least a half-hour read takes");
     }
 
     function test_SparseRecords_FailClosed() public {
@@ -89,11 +118,11 @@ contract V4PriceCheckpointTest is Test {
     }
 
     function test_NoHistory_Reverts() public {
-        vm.expectRevert(V4PriceCheckpoint.CheckpointHistoryTooShort.selector);
+        vm.expectRevert(IV4PriceCheckpoint.CheckpointHistoryTooShort.selector);
         checkpoint.consult(POOL, WINDOW);
 
         _recordEvery(0, CAP, 5); // 25 minutes of records, an hour asked for
-        vm.expectRevert(V4PriceCheckpoint.CheckpointHistoryTooShort.selector);
+        vm.expectRevert(IV4PriceCheckpoint.CheckpointHistoryTooShort.selector);
         checkpoint.consult(POOL, WINDOW);
     }
 
@@ -129,12 +158,17 @@ contract V4PriceCheckpointTest is Test {
         uint256 oldestKept = n > 144 ? n - 144 : 0;
         uint256 target = vm.getBlockTimestamp() - window;
         if (ts[oldestKept] > target) {
-            vm.expectRevert(V4PriceCheckpoint.CheckpointHistoryTooShort.selector);
+            vm.expectRevert(IV4PriceCheckpoint.CheckpointHistoryTooShort.selector);
             checkpoint.consult(POOL, window);
             return;
         }
         uint256 a = oldestKept;
         while (a + 1 < n && ts[a + 1] <= target) a++;
+        if (ts[a] + CAP < target) {
+            vm.expectRevert(abi.encodeWithSelector(IV4PriceCheckpoint.CheckpointHistoryStale.selector, ts[a], target));
+            checkpoint.consult(POOL, window);
+            return;
+        }
 
         int256 sum;
         uint256 weight;

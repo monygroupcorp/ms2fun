@@ -427,29 +427,35 @@ appears.
   through the Timelock. MS2's only V3 pool against WETH (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`)
   holds no liquidity and sits at the minimum tick. **Never pin that one**: it prices MS2 at nothing.
 
-**Sweeping a V4-priced target: mark, wait, sweep.** Nothing keeps a V4 reference's checkpoint recorded;
-there is no keeper and no standing cost. A read reverts (`CheckpointHistoryTooShort`,
-`CheckpointCoverageTooThin`) unless the pool was recorded every few minutes across the window just
-before it, so whoever wants to convert a vault priced this way, MS2's or any later V4-priced target's,
-pays for that history first, from their own wallet:
+**Sweeping a V4-priced target: the sweep marks it.** Nothing keeps a V4 reference's checkpoint recorded on
+a timer; there is no keeper and no standing cost. A read reverts unless the pool was recorded within the
+window just before it (`CheckpointHistoryTooShort`, `CheckpointHistoryStale`, `CheckpointCoverageTooThin`).
+Records older than the window do not count, so a checkpoint marked last week is as cold as one never marked.
 
-1. Run `contracts/scripts/mark-v4-reference.sh` with `RPC_URL`, `REGISTRY` and `TOKEN`, plus `cast send`
-   signing flags. It records the pool every four minutes until the checkpoint covers the window. From
-   cold that is about half an hour and eight marks, at about 60,000 to 75,000 gas each. If someone marked
-   recently it needs fewer, or none.
-2. When it says ready, call `convertAndAddLiquidity`. The read keeps working for about 15 minutes after
-   the last mark without another.
+Every `convertAndAddLiquidity` against a V4 reference records the pool first. If the read would fail, the
+convert keeps that record, emits `ReferenceWarming`, returns 0 and converts nothing; the pending ETH waits.
+A record weighs nothing in its own block, so the sweeper retries in later blocks. From cold:
 
-Marking inside the convert would not help: a record weighs nothing in its own block. The pin works the
-same way. Setting a V4 reference refuses until the checkpoint covers the window, so run the script by
-pool (`CHECKPOINT`, `POOL_ID`, `WINDOW`) in the half hour before the Timelock executes the batch.
+1. Call `convertAndAddLiquidity` three times, five minutes apart. Each returns 0 and records the pool,
+   at about 60,000 to 75,000 gas over a plain revert.
+2. Call it again half an hour after the first. It converts.
+
+A vault swept every few minutes stays warm and converts without waiting. `contracts/scripts/v4-reference-status.sh`
+(`RPC_URL`, `REGISTRY`, `TOKEN`) reports whether a read works now and, if not, why. It sends nothing.
+
+The pin works the same way. Setting a V4 reference refuses until the checkpoint can read the window, so run
+`PinLaunchReferences.s.sol --sig 'recordMs2Pool()'` three times, five minutes apart, and have the Timelock
+execute the batch half an hour after the first. Check it first with `v4-reference-status.sh` by pool
+(`CHECKPOINT`, `POOL_ID`, `WINDOW`).
 
 The 30-minute window is a trade. Every sweep from cold waits the window out, so a shorter window halves
-the wait and the marks. It also halves what it costs to move the floor. On the mainnet fork of
+the wait. It also halves what it costs to move the floor. On the mainnet fork of
 2026-12-07, moving MS2's floor 5% cost about 0.002 ETH in pool fees at 30 minutes and 0.004 ETH at an
 hour. The sweeper marks every record itself, so it can make that move on its own convert. The move pays
 when the convert swaps more than about twenty times its cost: roughly 0.04 ETH at 30 minutes, 0.08 ETH
-at an hour. `PinLaunchReferences.s.sol` records the reasoning beside the constant.
+at an hour. Those figures assume six records in the window. A sweep from cold reads at the coverage floor,
+three records, where one sandwiched record is a third of the price instead of a sixth, so the one-record
+move costs less there. `PinLaunchReferences.s.sol` records the reasoning beside the constant.
 
 Until each is pinned, their Uni and ZAMM vaults:
 

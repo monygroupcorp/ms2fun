@@ -349,7 +349,9 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
      *      Uses priceValidator for manipulation checks and proportion calculation.
      *      Uses swapRouter for the actual DEX swap.
      * @param minOutTarget Minimum alignment tokens to receive (slippage protection)
-     * @return lpPositionValue Total value of LP position added (ethSwapped + tokenReceived)
+     *      Against a V4 reference too short of history to price from, it records the pool, emits
+     *      {ReferenceQuote.ReferenceWarming} and returns 0 having converted nothing; retry it later.
+     * @return lpPositionValue Total value of LP position added (ethSwapped + tokenReceived), or 0 when warming
      */
     // ── Internal result structs for convertAndAddLiquidity helpers ──────────────
     struct SwapLPResult {
@@ -375,6 +377,8 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         if (Currency.unwrap(v4PoolKey.currency0) == address(0) && Currency.unwrap(v4PoolKey.currency1) == address(0)) {
             revert PoolKeyNotSet();
         }
+        // Before anything reads the price, so a cold V4 reference returns here and keeps its new record.
+        if (!_referenceReady()) return 0;
 
         // Crystallize LP fees accrued in the existing position into `accFeesPerShare` before the new
         // shares mint in `_distributeSharesAndCleanup`, so a benefactor arriving in this convert cannot
@@ -588,6 +592,16 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         ref = alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken);
         if (ref.pool == address(0)) revert NoReferencePool();
         if (ref.kind == 1) IReferenceCheckpoint(ref.pool).checkpoint();
+    }
+
+    /// @dev Whether the reference can price a convert now; a V4 one is recorded first ({ReferenceQuote.v4Ready}).
+    function _referenceReady() internal returns (bool) {
+        return ReferenceQuote.v4Ready(
+            alignmentRegistry,
+            alignmentTargetId,
+            alignmentToken,
+            alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken)
+        );
     }
 
     // slither-disable-next-line unused-return
