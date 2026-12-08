@@ -5,8 +5,9 @@ and the invariants that must always hold. A change that needs to break one of th
 this document first, in the same pull request.
 
 Companions: `OPERATIONS.md` (how changes land), `decisions/` (the ADRs, notably
-`0001-web3-stack.md` and `0002-router.md`), `design/` (feature design notes), and
-`../contracts/README.md` for the contract side.
+`0001-web3-stack.md` and `0002-router.md`), `design/` (feature design notes),
+`KNOWLEDGE_GRAPH.md` (the component graph across `app/`/`contracts/`/`services/`, and which
+families have to be changed together), and `../contracts/README.md` for the contract side.
 
 ---
 

@@ -4,6 +4,8 @@ pragma solidity ^0.8.20;
 import { UniAlignmentVault } from "./UniAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../master/interfaces/IAlignmentRegistry.sol";
+import { IFactory } from "../../interfaces/IFactory.sol";
+import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { CreateXSalt, ICreateX, CREATEX } from "../../shared/CreateXConstants.sol";
 import { SafeOwnable } from "../../shared/SafeOwnable.sol";
@@ -12,10 +14,20 @@ import { SafeOwnable } from "../../shared/SafeOwnable.sol";
 /// @notice Deploys UniAlignmentVault clones; zRouter config is shared across all vaults.
 ///         The factory is the owner of every vault it deploys, so pool key configuration
 ///         must go through setVaultPoolKey (onlyOwner) rather than calling the vault directly.
-contract UniAlignmentVaultFactory is SafeOwnable {
+///         Vault creation is owner-gated: only the protocol may deploy a vault for an approved,
+///         active alignment target. The factory self-registers each vault in the MasterRegistry
+///         with an on-chain-derived name and a factory-hardcoded metadataURI — neither is
+///         caller-supplied, closing the roster-phishing vector (mirrors AlignmentEndowmentVaultFactory).
+contract UniAlignmentVaultFactory is SafeOwnable, IFactory {
+    /// @notice Factory-hardcoded metadataURI for every self-registered vault — NOT caller-supplied, so
+    ///         it cannot be weaponised for roster phishing. Mirrors AlignmentEndowmentVaultFactory.
+    string constant METADATA_URI = "https://ms2.fun";
+
     address public immutable vaultImplementation;
     IVaultPriceValidator public immutable defaultPriceValidator;
     IAlignmentRegistry public immutable alignmentRegistry;
+    /// @notice The registry each deployed vault self-registers in.
+    address public immutable masterRegistry;
 
     address public immutable weth;
     address public immutable poolManager;
@@ -47,6 +59,8 @@ contract UniAlignmentVaultFactory is SafeOwnable {
         address _protocolTreasury,
         IVaultPriceValidator _defaultPriceValidator,
         IAlignmentRegistry _alignmentRegistry,
+        // slither-disable-next-line missing-zero-check
+        address _masterRegistry,
         address _defaultAcquirer
     ) {
         if (_defaultAcquirer == address(0)) revert InvalidAddress();
@@ -59,8 +73,29 @@ contract UniAlignmentVaultFactory is SafeOwnable {
         protocolTreasury = _protocolTreasury;
         defaultPriceValidator = _defaultPriceValidator;
         alignmentRegistry = _alignmentRegistry;
+        masterRegistry = _masterRegistry;
         defaultAcquirer = _defaultAcquirer;
         vaultImplementation = address(new UniAlignmentVault());
+    }
+
+    // ── IFactory ───────────────────────────────────────────────────────────────
+    // The MasterRegistry gates factory registration on `protocol() != address(0)`. A vault factory
+    // contributes no wizard component-steps, so its feature sets are empty (mirrors
+    // AlignmentEndowmentVaultFactory / ERC721AuctionFactory).
+
+    /// @inheritdoc IFactory
+    function protocol() external view returns (address) {
+        return owner();
+    }
+
+    /// @inheritdoc IFactory
+    function features() external pure returns (bytes32[] memory) {
+        return new bytes32[](0);
+    }
+
+    /// @inheritdoc IFactory
+    function requiredFeatures() external pure returns (bytes32[] memory) {
+        return new bytes32[](0);
     }
 
     /// @notice Set the V4 pool key on a vault deployed by this factory.
@@ -158,6 +193,13 @@ contract UniAlignmentVaultFactory is SafeOwnable {
 
         // The factory is the vault owner, so it wires the acquirer after initialize.
         UniAlignmentVault(payable(vault)).setAcquirer(defaultAcquirer);
+
+        // Self-register in the MasterRegistry with an on-chain-derived name (never caller-supplied) and
+        // the factory-hardcoded metadataURI, the same pattern as AlignmentEndowmentVaultFactory. Requires
+        // this factory to be an active IFactory in the MasterRegistry (see MasterRegistryV1.registerVault).
+        string memory derivedName =
+            string.concat(alignmentRegistry.getAlignmentTarget(alignmentTargetId).title, " Uniswap LP Vault");
+        IMasterRegistry(masterRegistry).registerVault(vault, msg.sender, derivedName, METADATA_URI, alignmentTargetId);
 
         emit VaultDeployed(vault, alignmentToken);
     }

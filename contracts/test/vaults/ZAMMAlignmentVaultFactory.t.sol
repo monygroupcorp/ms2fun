@@ -6,6 +6,7 @@ import { ZAMMAlignmentVaultFactory } from "../../src/vaults/zamm/ZAMMAlignmentVa
 import { ZAMMAlignmentVault, IZAMM } from "../../src/vaults/zamm/ZAMMAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../src/interfaces/IVaultPriceValidator.sol";
 import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
+import { MockMasterRegistry } from "../mocks/MockMasterRegistry.sol";
 import { MockZAMM } from "../mocks/MockZAMM.sol";
 import { MockZRouter } from "../mocks/MockZRouter.sol";
 import { MockEXECToken } from "../mocks/MockEXECToken.sol";
@@ -44,6 +45,8 @@ contract ZAMMAlignmentVaultFactoryTest is Test {
         mockZRouter = new MockZRouter();
         alignmentToken = new MockEXECToken(1_000_000e18);
         registry = new MockAlignmentRegistry();
+        registry.setTargetActive(TARGET_ID, true);
+        registry.setTokenInTarget(TARGET_ID, address(alignmentToken), true);
 
         poolKey = IZAMM.PoolKey({ id0: 0, id1: 0, token0: address(0), token1: address(alignmentToken), feeOrHook: 30 });
 
@@ -54,6 +57,7 @@ contract ZAMMAlignmentVaultFactoryTest is Test {
             treasury,
             IVaultPriceValidator(address(0)), // floor-mechanics covered elsewhere; deploy test only
             registry,
+            address(new MockMasterRegistry()),
             address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
@@ -94,6 +98,7 @@ contract ZAMMAlignmentVaultFactoryTest is Test {
         address v1 = factory.deployVault(_nextSalt(), address(alignmentToken), TARGET_ID, poolKey);
 
         MockEXECToken t2 = new MockEXECToken(1e18);
+        registry.setTokenInTarget(TARGET_ID, address(t2), true);
         IZAMM.PoolKey memory pk2 = IZAMM.PoolKey(0, 0, address(0), address(t2), 30);
         address v2 = factory.deployVault(_nextSalt(), address(t2), TARGET_ID, pk2);
 
@@ -157,6 +162,7 @@ contract ZAMMAlignmentVaultFactoryTest is Test {
             treasury,
             IVaultPriceValidator(address(0)),
             registry,
+            address(new MockMasterRegistry()),
             address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }

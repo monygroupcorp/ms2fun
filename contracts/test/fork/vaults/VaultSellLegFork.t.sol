@@ -10,6 +10,7 @@ import { UniswapVaultPriceValidator } from "src/peripherals/UniswapVaultPriceVal
 import { IVaultPriceValidator } from "src/interfaces/IVaultPriceValidator.sol";
 import { zRouter } from "src/peripherals/zRouter.sol";
 import { MockAlignmentRegistry } from "../../mocks/MockAlignmentRegistry.sol";
+import { MockMasterRegistry } from "../../mocks/MockMasterRegistry.sol";
 import { IAlignmentRegistry } from "src/master/interfaces/IAlignmentRegistry.sol";
 import { CREATEX } from "src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
@@ -97,6 +98,7 @@ contract VaultSellLegForkTest is ForkTestBase {
         registry.setReferencePool(
             TARGET_ID, CULT, IAlignmentRegistry.ReferencePool({ pool: CULT_REFERENCE, kind: 0, twapWindow: 1800 })
         );
+        MockMasterRegistry masterRegistry = new MockMasterRegistry();
 
         UniAlignmentVaultFactory uniFactory = new UniAlignmentVaultFactory(
             WETH,
@@ -107,6 +109,7 @@ contract VaultSellLegForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
+            address(masterRegistry),
             address(new RouteAcquirer(address(router), quoter, new RouteAcquirer.KnownVenue[](0)))
         );
         uni = UniAlignmentVault(
@@ -132,6 +135,7 @@ contract VaultSellLegForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
+            address(masterRegistry),
             address(new RouteAcquirer(address(router), quoter, new RouteAcquirer.KnownVenue[](0)))
         );
         zv = ZAMMAlignmentVault(

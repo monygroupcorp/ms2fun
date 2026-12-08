@@ -158,6 +158,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
+            address(0x4444),
             address(new RouteAcquirer(address(0x5555), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         address impl = f.vaultImplementation();
@@ -225,6 +226,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
+            address(0x4444),
             address(new RouteAcquirer(address(0x2222), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
@@ -307,6 +309,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
+            address(0x4444),
             address(new RouteAcquirer(address(0x5555), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
@@ -320,6 +323,7 @@ contract AccessControlClusterTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(0)),
             IAlignmentRegistry(address(0)),
+            address(0x4444),
             address(new RouteAcquirer(address(0x2222), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         AlignmentEndowmentVaultFactory aave = new AlignmentEndowmentVaultFactory(

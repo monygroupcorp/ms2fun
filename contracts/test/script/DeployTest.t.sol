@@ -104,8 +104,11 @@ contract DeployCoreTest is Test {
         assertEq(MasterRegistryV1(s.masterRegistry()).emergencyRevoker(), address(s));
     }
 
-    function test_allThreeFactoriesRegistered() public view {
-        assertEq(MasterRegistryV1(s.masterRegistry()).getTotalFactories(), 3);
+    /// @dev The three instance factories (ERC404/ERC1155/ERC721) plus UniAlignmentVaultFactory, which
+    ///      self-registers the vaults it deploys and so must itself be an active IFactory. This
+    ///      fixture's config deploys no ZAMM or Aave vault, so neither of those factories registers.
+    function test_fourFactoriesRegistered() public view {
+        assertEq(MasterRegistryV1(s.masterRegistry()).getTotalFactories(), 4);
     }
 
     function test_factoryTreasuryWiring() public view {
