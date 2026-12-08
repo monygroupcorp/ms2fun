@@ -174,7 +174,7 @@ With the I-1 and I-2 fixes, on this branch (which merges `0876a256` into `main` 
 | command | result |
 |---|---|
 | `forge fmt --check`, `forge build`, `eip170-diet-gate.sh` | clean, PASS |
-| `FOUNDRY_PROFILE=ci forge test` (whole suite, no fork URL) | 2,848 passed, 1 failed, 33 skipped. The failure is `MS2V4SelfPokeFork::test_ColdCheckpoint_SweepsAloneConvert` (`Slippage()`). It fails the same way, at the same gas, on a clean `main` |
+| `FOUNDRY_PROFILE=ci forge test` (whole suite, no fork URL) | 2,847 passed, 1 failed, 33 skipped. The failure is `MS2V4SelfPokeFork::test_ColdCheckpoint_SweepsAloneConvert` (`Slippage()`). It fails the same way, at the same gas, on a clean `main` |
 | `test/audit/VaultFactorySelfRegistration.t.sol` | 7 passed |
 | the four touched fork tests, `--fork-url` mainnet | 14 passed, 2 failed, 1 skipped. The failures are `VaultAcquireLegFork::test_sameSwapThroughDeepV3Pool_wouldClearTheFloor` and `::test_uni_secondConvert_succeeds`, both assertions on live pool depth. Both fail identically on a clean `main`. `BestRouteOffFamilyFork` skips without `ZQUOTER_ADDRESS` |
 | `node tools/contract-surface.mjs` | 0 unclaimed |
