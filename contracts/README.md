@@ -45,6 +45,10 @@ script/                 # Deployment scripts
 docs/                   # Architecture and implementation plans
 ```
 
+See [`../docs/KNOWLEDGE_GRAPH.md`](../docs/KNOWLEDGE_GRAPH.md) for the component graph across
+`app/`/`contracts/`/`services/` and which families (vaults, liquidity-deployer modules, instance
+lifecycles) have to be checked together when one changes.
+
 ## Getting Started
 
 ### Prerequisites
