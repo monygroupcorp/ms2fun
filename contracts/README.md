@@ -47,7 +47,9 @@ docs/                   # Architecture and implementation plans
 
 See [`../docs/KNOWLEDGE_GRAPH.md`](../docs/KNOWLEDGE_GRAPH.md) for the component graph across
 `app/`/`contracts/`/`services/` and which families (vaults, liquidity-deployer modules, instance
-lifecycles) have to be checked together when one changes.
+lifecycles) have to be checked together when one changes, and
+[`docs/spec/CONTRACT_GRAPH.md`](docs/spec/CONTRACT_GRAPH.md) for that same graph one level deeper:
+every file in `src/`, what it inherits, and the real call edges between them.
 
 ## Getting Started
 

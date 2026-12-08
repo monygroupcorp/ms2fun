@@ -6,6 +6,11 @@ those documents one surface. This one is the graph across surfaces: what calls w
 are independent implementations of the same idea that have to be changed together, and which
 invariants are enforced by something other than the compiler.
 
+For the contracts tree specifically, one level deeper than §1-§2 below: every file in
+`contracts/src/`, what it inherits/implements, and the real call edges between them, verified
+against the source rather than summarized from memory — see
+[`contracts/docs/spec/CONTRACT_GRAPH.md`](../contracts/docs/spec/CONTRACT_GRAPH.md).
+
 **Why this exists.** More than once, a correction has landed in one family and not its siblings
 until a separate, later walk found the gap — the LP vaults' fee split lagged the Aave endowment's
 until `spec-lp-vault-fee-split-conform` closed it; the ZAMM acquisition hint was wrong twice before
