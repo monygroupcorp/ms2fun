@@ -45,6 +45,12 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
     error NoAlignmentToken();
     error NotEmergencyRevoker();
 
+    /// @dev Longest vault name `registerVault` accepts. A vault factory names each vault it deploys as
+    ///      its alignment target's title plus a fixed suffix (" Aave Endowment Vault", 21 bytes), and
+    ///      AlignmentRegistryV1 admits titles up to 256 bytes. The cap leaves 64 bytes over the title
+    ///      cap so that every title the alignment registry accepts can also have a vault.
+    uint256 internal constant MAX_VAULT_NAME_BYTES = 320;
+
     // ── Core State ──
     uint256 public nextFactoryId;
     bool private _initialized;
@@ -363,7 +369,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
 
         if (vault == address(0)) revert InvalidAddress();
         if (creator == address(0)) revert InvalidAddress();
-        if (bytes(name).length == 0 || bytes(name).length > 256) revert InvalidName();
+        if (bytes(name).length == 0 || bytes(name).length > MAX_VAULT_NAME_BYTES) revert InvalidName();
         if (registeredVaults[vault]) revert AlreadyRegistered();
         if (!MetadataUtils.isValidURI(metadataURI)) revert InvalidMetadataURI();
         if (vault.code.length == 0) revert VaultMustBeContract();

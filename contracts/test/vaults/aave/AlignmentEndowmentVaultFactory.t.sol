@@ -149,6 +149,20 @@ contract AlignmentEndowmentVaultFactoryTest is Test {
         );
     }
 
+    /// @dev The alignment registry admits a 256-byte title, and the derived name appends 21 bytes to it.
+    ///      The vault-name cap must admit the result, or that target can never have a vault.
+    function test_derivedName_longestAdmittedTitleStillDeploys() public {
+        bytes memory title = new bytes(256);
+        for (uint256 i; i < title.length; ++i) {
+            title[i] = "A";
+        }
+        address token2 = makeAddr("token2");
+        uint256 longTarget = _registerTarget(string(title), token2);
+
+        address vault = factory.deployVault(_salt(), token2, longTarget);
+        assertEq(registry.getVaultInfo(vault).name, string.concat(string(title), " Aave Endowment Vault"));
+    }
+
     // ── Dedup ──────────────────────────────────────────────────────────────────
 
     function test_dedup_secondDeploySameTargetTokenReverts() public {
