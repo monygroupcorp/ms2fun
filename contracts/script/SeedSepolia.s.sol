@@ -81,6 +81,7 @@ contract SeedSepolia is SeedSepoliaShared {
 
         Deployed memory d = _readDeployed();
         require(block.chainid == SEPOLIA_CHAIN_ID, "SeedSepolia: not running against Sepolia (or a fork of it)");
+        _requireSelfRegistering(d, d.uniVaultFactory, "UNI");
 
         // The featured wall is the only ETH this phase spends that is priced by time rather than by
         // depth, so its total is quoted off the deployed queue and printed with the rest, before
@@ -353,6 +354,8 @@ contract SeedSepolia is SeedSepoliaShared {
         IZAMM.PoolKey memory key = _zammVenueKey(h.ms2Token, d.zammFeeOrHook);
         uint256 budget = _zammDepthWei();
 
+        _requireSelfRegistering(d, d.zammVaultFactory, "ZAMM");
+
         vm.startBroadcast();
         h.ms2ZammTargetId = _registerTarget(
             AlignmentRegistryV1(d.alignmentRegistry),
@@ -419,6 +422,20 @@ contract SeedSepolia is SeedSepoliaShared {
             token: token, symbol: symbol, info: description, metadataURI: metadataURI
         });
         targetId = registry.registerAlignmentTarget(title, description, metadataURI, assets);
+    }
+
+    /// @dev Refuse a vault factory that is not an active registrar in this deployment's MasterRegistry.
+    ///      The seed relies on each factory registering the vaults it deploys. A factory deployed before
+    ///      the factories self-registered (or one never registered) would leave the showcase vaults off
+    ///      the roster, and the run would only fail later, at the first `createInstance` on one of them.
+    function _requireSelfRegistering(Deployed memory d, address factory, string memory label) internal view {
+        MasterRegistryV1 registry = MasterRegistryV1(d.masterRegistry);
+        require(
+            registry.isFactoryRegistered(factory) && registry.getFactoryInfoByAddress(factory).active,
+            string.concat(
+                "SeedSepolia: the ", label, " vault factory is not an active registrar; redeploy with DeployCore first"
+            )
+        );
     }
 
     /// @dev Deploy the target's vault (which self-registers), initialize its V4 pool, and point the
