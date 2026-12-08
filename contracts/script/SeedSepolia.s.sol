@@ -366,24 +366,17 @@ contract SeedSepolia is SeedSepoliaShared {
                 string.concat(ART_IMG_TARGETS, "MS2.png")
             )
         );
+        // Self-registers in the MasterRegistry with an on-chain-derived name and the factory-hardcoded
+        // metadataURI (ZAMMAlignmentVaultFactory.deployVault) — a separate registerVault would revert
+        // AlreadyRegistered. That trades the richer showcase metadataURI this call used to pass
+        // (_collectionMeta, below) for the same caller-independent anti-phishing guarantee the Aave
+        // endowment factory already had; the showcase card falls back to the factory's generic URI.
         h.ms2ZammVault = ZAMMAlignmentVaultFactory(d.zammVaultFactory)
             .deployVault(
                 keccak256(abi.encode(block.chainid, h.ms2Token, "MS2", "ZAMM-SHOWCASE", _vaultSaltNonce())),
                 h.ms2Token,
                 h.ms2ZammTargetId,
                 key
-            );
-        MasterRegistryV1(d.masterRegistry)
-            .registerVault(
-                h.ms2ZammVault,
-                deployer,
-                "MS2 ZAMM Vault",
-                _collectionMeta(
-                    "MS2 ZAMM Vault",
-                    "Alignment vault for the showcase, LPing on the ZAMM venue. A collection aligned to this target sends it 19 percent of its graduation raise, by contract.",
-                    ""
-                ),
-                h.ms2ZammTargetId
             );
 
         // The pool, at the same parity the reference pool was stood up at, so the curated price and
@@ -428,10 +421,9 @@ contract SeedSepolia is SeedSepoliaShared {
         targetId = registry.registerAlignmentTarget(title, description, metadataURI, assets);
     }
 
-    /// @dev Deploy the target's vault, initialize its V4 pool, point the vault at that pool, and
-    ///      register it. All four are needed: the pool key lives on the vault (not in the registry),
-    ///      the pool has to exist before it can be named, and an unregistered vault is refused at
-    ///      instance-create.
+    /// @dev Deploy the target's vault (which self-registers), initialize its V4 pool, and point the
+    ///      vault at that pool. The pool key lives on the vault, not the registry, and the pool has to
+    ///      exist before it can be named, so both steps after deploy are still required.
     function _deployAndWireVault(
         Deployed memory d,
         UniAlignmentVaultFactory factory,
@@ -442,6 +434,9 @@ contract SeedSepolia is SeedSepoliaShared {
         // Keyed on the token, not on the target's ordinal: an ordinal renumbers whenever the roster
         // changes and drags every derived address with it. `_vaultSaltNonce` steps the address past a CREATE3 collision.
         bytes32 salt = keccak256(abi.encode(block.chainid, token, symbol, "UNIv4-SHOWCASE", _vaultSaltNonce()));
+        // Self-registers in the MasterRegistry with an on-chain-derived name and the factory-hardcoded
+        // metadataURI (UniAlignmentVaultFactory.deployVault) — a separate registerVault would revert
+        // AlreadyRegistered; the showcase card falls back to the factory's generic URI.
         vault = factory.deployVault(salt, token, targetId, IVaultPriceValidator(address(0)));
 
         // Native ETH is currency0 — address(0) sorts below every token address, so the ordering holds
@@ -455,19 +450,6 @@ contract SeedSepolia is SeedSepoliaShared {
         });
         IPoolManager(d.v4PoolManager).initialize(key, SQRT_PRICE_1_1);
         factory.setVaultPoolKey(vault, key);
-
-        MasterRegistryV1(d.masterRegistry)
-            .registerVault(
-                vault,
-                deployer,
-                string.concat(symbol, " UNIv4 Vault"),
-                _collectionMeta(
-                    string.concat(symbol, " UNIv4 Vault"),
-                    "Alignment vault for the showcase. A collection aligned to this target sends it 19 percent of its graduation raise, by contract.",
-                    ""
-                ),
-                targetId
-            );
     }
 
     // ─────────────────────── Create + arm ───────────────────────

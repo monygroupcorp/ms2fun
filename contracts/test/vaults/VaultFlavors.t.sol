@@ -14,6 +14,8 @@ import { UniAlignmentVault } from "../../src/vaults/uni/UniAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../src/interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegistry.sol";
 import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
+import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
+import { MockMasterRegistry } from "../mocks/MockMasterRegistry.sol";
 
 /// @title VaultFlavorsTest
 /// @notice Coverage for the vault-flavors promotion (Yield + LP families): all four vault families
@@ -123,13 +125,17 @@ contract VaultFlavorsTest is Test {
     /// @dev A ZAMM vault deployed with a ZERO pool key is NOT liquidity-ready (wizard hides it);
     ///      wiring the real ETH/token key via the factory flips it ready. Guards the O2 contract.
     function test_zammPoolKeyWiringGate() public {
+        MockAlignmentRegistry reg = new MockAlignmentRegistry();
+        reg.setTargetActive(1, true);
+        reg.setTokenInTarget(1, STUB_LINK, true);
         ZAMMAlignmentVaultFactory f = new ZAMMAlignmentVaultFactory(
             STUB_ZAMM,
             address(1),
             address(0xE7), // weth fallback rail (nonzero)
             address(2),
             IVaultPriceValidator(address(3)),
-            IAlignmentRegistry(address(0)),
+            IAlignmentRegistry(address(reg)),
+            address(new MockMasterRegistry()),
             address(new RouteAcquirer(address(1), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
 
@@ -149,13 +155,17 @@ contract VaultFlavorsTest is Test {
     /// @dev Only the factory owner (deployer/protocol) may wire the pool key — a front-runner cannot
     ///      point the vault at a manipulated pool before the real key is set.
     function test_zammSetVaultPoolKeyOnlyOwner() public {
+        MockAlignmentRegistry reg = new MockAlignmentRegistry();
+        reg.setTargetActive(1, true);
+        reg.setTokenInTarget(1, STUB_LINK, true);
         ZAMMAlignmentVaultFactory f = new ZAMMAlignmentVaultFactory(
             STUB_ZAMM,
             address(1),
             address(0xE7), // weth fallback rail (nonzero)
             address(2),
             IVaultPriceValidator(address(3)),
-            IAlignmentRegistry(address(0)),
+            IAlignmentRegistry(address(reg)),
+            address(new MockMasterRegistry()),
             address(new RouteAcquirer(address(1), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         IZAMM.PoolKey memory zero;

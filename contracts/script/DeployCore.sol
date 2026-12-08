@@ -412,8 +412,22 @@ contract DeployCore is Script {
             address(treasury),
             IVaultPriceValidator(address(priceValidator)),
             alignmentRegistry,
+            masterRegistry,
             address(routeAcquirer)
         );
+        // Registered and activated as an IFactory before any deployVault call: the factory
+        // self-registers each vault it deploys, so it must be an active registrar first (mirrors the
+        // Aave endowment factory below).
+        MasterRegistryV1(masterRegistry)
+            .registerFactory(
+                address(uniVaultFactory),
+                "UNIV4",
+                "Uniswap-V4-Vault-Factory",
+                "Uniswap V4 LP Vault",
+                "https://ms2.fun",
+                new bytes32[](0),
+                deployer
+            );
 
         if (cfg.zamm != address(0)) {
             zammVaultFactory = new ZAMMAlignmentVaultFactory(
@@ -423,8 +437,19 @@ contract DeployCore is Script {
                 address(treasury),
                 IVaultPriceValidator(address(priceValidator)),
                 alignmentRegistry,
+                masterRegistry,
                 address(routeAcquirer)
             );
+            MasterRegistryV1(masterRegistry)
+                .registerFactory(
+                    address(zammVaultFactory),
+                    "ZAMM",
+                    "ZAMM-Vault-Factory",
+                    "ZAMM LP Vault",
+                    "https://ms2.fun",
+                    new bytes32[](0),
+                    deployer
+                );
         }
 
         // Aave endowment vault factory (ADR-0003), only where Aave's WETH stataToken exists.
@@ -501,6 +526,8 @@ contract DeployCore is Script {
 
             if (t.deployUniVault) {
                 bytes32 salt = _vaultSalt(cfg.chainId, i, "UNIv4", cfg.saltNonce);
+                // Self-registers in the MasterRegistry with an on-chain-derived name and the
+                // factory-hardcoded metadataURI; a second registerVault would revert AlreadyRegistered.
                 address vault = uniVaultFactory.deployVault(salt, t.token, targetId, IVaultPriceValidator(address(0)));
                 // The V4 pool key makes the vault liquidity-ready (isLiquidityReady() true), so the
                 // wizard offers the Uni venue. The factory owns the vault, so the key routes through
@@ -516,10 +543,6 @@ contract DeployCore is Script {
                         hooks: IHooks(address(0))
                     })
                 );
-                MasterRegistryV1(masterRegistry)
-                    .registerVault(
-                        vault, deployer, string.concat(t.symbol, " UNIv4 Vault"), "https://ms2.fun", targetId
-                    );
                 uniVaults.push(vault);
             }
 
@@ -531,9 +554,9 @@ contract DeployCore is Script {
                 IZAMM.PoolKey memory poolKey = IZAMM.PoolKey({
                     id0: 0, id1: 0, token0: address(0), token1: t.token, feeOrHook: cfg.zammFeeOrHook
                 });
+                // Self-registers in the MasterRegistry with an on-chain-derived name and the
+                // factory-hardcoded metadataURI; a second registerVault would revert AlreadyRegistered.
                 address vault = zammVaultFactory.deployVault(salt, t.token, targetId, poolKey);
-                MasterRegistryV1(masterRegistry)
-                    .registerVault(vault, deployer, string.concat(t.symbol, " ZAMM Vault"), "https://ms2.fun", targetId);
                 zammVaults.push(vault);
             }
         }

@@ -26,22 +26,25 @@ communityPayout[targetId]`, so **any contract this registry trusts by address is
 were a vault** — the reason `AlignmentEndowmentVault.execute`'s denylist (`:896`) includes the
 registry itself (see §2's note on that function).
 
-## 2. Vault family — `IAlignmentVault` × 3, and an asymmetry in how they get registered
+## 2. Vault family — `IAlignmentVault` × 3, all three self-registering
 
 | contract | inherits | factory | factory inherits | self-registers? |
 |---|---|---|---|---|
-| `vaults/aave/AlignmentEndowmentVault.sol` | `ReentrancyGuard, Ownable, IAlignmentVault` | `AlignmentEndowmentVaultFactory.sol` | `SafeOwnable, IFactory` | **yes** — `deployVault` calls `registerVault` itself (`:177`) |
-| `vaults/uni/UniAlignmentVault.sol` | `ReentrancyGuard, Ownable, IUnlockCallback, IAlignmentVault` | `UniAlignmentVaultFactory.sol` | `SafeOwnable` (not `IFactory`) | **no** — `deployVault` only deploys; the deploy script calls `registerVault` as a later, separate transaction |
-| `vaults/zamm/ZAMMAlignmentVault.sol` | `IAlignmentVault, Ownable, ReentrancyGuard` | `ZAMMAlignmentVaultFactory.sol` | `SafeOwnable` (not `IFactory`) | **no** — same two-step pattern as Uni |
+| `vaults/aave/AlignmentEndowmentVault.sol` | `ReentrancyGuard, Ownable, IAlignmentVault` | `AlignmentEndowmentVaultFactory.sol` | `SafeOwnable, IFactory` | **yes** — `deployVault` calls `registerVault` itself |
+| `vaults/uni/UniAlignmentVault.sol` | `ReentrancyGuard, Ownable, IUnlockCallback, IAlignmentVault` | `UniAlignmentVaultFactory.sol` | `SafeOwnable, IFactory` | **yes** — `deployVault` calls `registerVault` itself |
+| `vaults/zamm/ZAMMAlignmentVault.sol` | `IAlignmentVault, Ownable, ReentrancyGuard` | `ZAMMAlignmentVaultFactory.sol` | `SafeOwnable, IFactory` | **yes** — `deployVault` calls `registerVault` itself |
 
-The Aave factory is the only one of the three that is itself an `IFactory` in `MasterRegistryV1`'s
-sense, and the only one that registers its own output atomically in the deploying transaction. The
-other two leave registration to whatever runs after `deployVault` — currently `script/DeployCore.sol`
-(`:520`, `:536`) and `script/SeedSepolia.s.sol` (`:377`, `:460`). A vault deployed by hand, or by a
-future script that forgets the second call, compiles, deploys, and sits unregistered with no error
-from the factory that made it — `MasterRegistryV1` has no way to know it exists until `registerVault`
-runs. This is not gated by anything in `src/`; it's a property of the deploy *scripts* being the
-thing that completes the two-step vaults, which is worth knowing before writing a new one.
+**2026-12-08 correction.** Until this date the Uni and ZAMM vault factories were not `IFactory` and
+did not self-register: `deployVault` only deployed, and `script/DeployCore.sol` /
+`script/SeedSepolia.s.sol` called `registerVault` as a later, separate transaction — a vault deployed
+any other way, or by a future script that dropped that second call, would compile, deploy, and sit
+unregistered with nothing in `src/` to flag it. Writing this graph surfaced the asymmetry; the fix
+(both factories now implement `IFactory` and self-register with an on-chain-derived name and
+factory-hardcoded metadataURI, exactly mirroring `AlignmentEndowmentVaultFactory`) landed in the same
+change that added this document. Each factory must still be registered once as an active `IFactory`
+via `MasterRegistryV1.registerFactory` (an owner-only call, done in `script/DeployCore.sol` before
+any vaults are deployed through it) before its self-registration can succeed — this is the same
+precondition the Aave factory has always had.
 
 All three implement the same `IAlignmentVault` fee-split law (see `KNOWLEDGE_GRAPH.md` §2) and the
 same `IVaultPriceValidator`-gated anti-sandwich floor on their fee-token sale (§4). `UniAlignmentVault`
@@ -125,20 +128,19 @@ through `IGatingModule`/`IMetadataResolver` extending it) every gating module an
 in §7.
 
 `registry/ComponentRegistry.sol` is the DAO/Timelock-owned allowlist, and it is actively,
-tag-scoped-ly wired into both instance factories — more thoroughly than the registry's own
-top-of-file comment describes (that comment names gating as "the first component type," which reads
-as the only one; the real call sites cover eight tags, in `master/libraries/FeatureUtils.sol`:
-`GATING`, `LIQUIDITY_DEPLOYER`, `DYNAMIC_PRICING`, `STAKING`, `ALIGNMENT_HOOK`, `RESOLVER`,
-`OVERLAY`, `TIER`). `ERC1155Factory.sol` and `ERC404Factory.sol` both call
-`componentRegistry.isApprovedForTag(address, tag)` — not the untagged `isApprovedComponent` the
-comment names — at every point they accept a user-supplied component address: gating module, dynamic
-pricing module, staking module, liquidity deployer, curve computer, and each metadata
-resolver/overlay/tier slot (`ERC404Factory.sol:309,314,361,427,435,442,476,543-545,560`). The
-tag-scoping matters on its own: it stops a right-approved, wrong-slot module (a liquidity deployer
-address passed where a gating module is expected) from being accepted just because *some* tag
-approved it. `isApprovedComponent` (untagged) exists on the interface and is not called from any
-factory in this tree — harmless today, but don't read its presence as evidence a component is
-slot-checked.
+tag-scoped-ly wired into both instance factories — more thoroughly than its top-of-file comment
+described until this doc's own pass corrected it (the previous text named gating as "the first
+component type," which read as the only one; the real call sites cover eight tags, in
+`master/libraries/FeatureUtils.sol`: `GATING`, `LIQUIDITY_DEPLOYER`, `DYNAMIC_PRICING`, `STAKING`,
+`ALIGNMENT_HOOK`, `RESOLVER`, `OVERLAY`, `TIER`). `ERC1155Factory.sol` and `ERC404Factory.sol` both
+call `componentRegistry.isApprovedForTag(address, tag)` — not the untagged `isApprovedComponent` —
+at every point they accept a user-supplied component address: gating module, dynamic pricing module,
+staking module, liquidity deployer, curve computer, and each metadata resolver/overlay/tier slot
+(`ERC404Factory.sol:309,314,361,427,435,442,476,543-545,560`). The tag-scoping matters on its own: it
+stops a right-approved, wrong-slot module (a liquidity deployer address passed where a gating module
+is expected) from being accepted just because *some* tag approved it. `isApprovedComponent`
+(untagged) exists on the interface and is not called from any factory in this tree — harmless today,
+but don't read its presence as evidence a component is slot-checked.
 
 ## 7. Metadata pipeline
 
