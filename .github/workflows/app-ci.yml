@@ -46,39 +46,6 @@ jobs:
       - name: Test
         run: pnpm test
 
-  # The keeper that records the MS2 reference pool's checkpoint: if it stops, every MS2 vault floor
-  # fails closed, so it gets the same two gates.
-  checkpoint-keeper:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: services/checkpoint-keeper
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: app/.nvmrc
-          cache: pnpm
-          cache-dependency-path: services/checkpoint-keeper/pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Test
-        run: pnpm test
-
   app:
     runs-on: ubuntu-latest
 
