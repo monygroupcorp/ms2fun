@@ -381,6 +381,9 @@
       "UniAlignmentVault",
       "ZAMMAlignmentVault"
     ],
+    "vaultSweepAbi": [
+      "UniAlignmentVault"
+    ],
     "benefactorPositionAbi": [
       "UniAlignmentVault",
       "ZAMMAlignmentVault"
@@ -1232,6 +1235,10 @@
     {
       "match": "*.v4Checkpoint",
       "why": "A wired venue address (the checkpoint kind-2 reference prices are read from). See v3Factory."
+      },
+      {
+      "match": "*.zammCheckpointFactory",
+      "why": "A wired venue address (the factory whose ZAMM checkpoints a kind-1 reference pool must come from). See masterRegistry."
     },
     {
       "match": "*.zRouterFee",
@@ -1293,8 +1300,8 @@
       "$comment": "--- keeper actions: incentivized, and priced by the caller's own slippage bound ---"
     },
     {
-      "match": "*.convertAndAddLiquidity",
-      "why": "Turns the vault's pending ETH into liquidity, and pays the caller a reward for running it. It takes a caller-supplied `minOut`, so a button that picks one on a user's behalf is a button deciding how much of the vault's swap a searcher keeps. It is run by whoever wants the reward, with their own bound."
+      "match": "ZAMMAlignmentVault.convertAndAddLiquidity",
+      "why": "Turns the vault's pending ETH into liquidity. Its swap minimum is floored by the vault's own reference price, but it also takes the liquidity add's `minEth` and `minToken`, which the vault does not floor, so a button would be choosing those bounds on its caller's behalf. The Uni family's convert takes only the floored swap minimum and is a button, on the vault page's sweep panel."
     },
     {
       "match": "*.harvest",

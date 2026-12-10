@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.functions.tsbuildinfo",
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["@cloudflare/workers-types"],
+    "resolveJsonModule": true,
+    "noEmit": true,
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true
+  },
+  // The Cloudflare Pages Function (`functions/[[path]].ts`) and the `src/lib/share/` modules it
+  // reads. Deliberately NOT the rest of `src/` (that is `tsconfig.app.json`'s project, typed
+  // against `"dom"`): `@cloudflare/workers-types` and `"dom"` declare incompatible globals, chief
+  // among them `fetch`/`Request`/`Response`, so this project carries neither `"dom"` nor anything
+  // that needs it to typecheck — see the doc comments on `dropMetadata.ts`, `dropChainConfig.ts`
+  // and `dropRpc.ts` for which `src/lib/share/` files that rules in and which it rules out.
+  "include": [
+    "functions/**/*.ts",
+    "src/lib/share/card.ts",
+    "src/lib/share/crawlerUserAgent.ts",
+    "src/lib/share/dropAbi.ts",
+    "src/lib/share/dropCard.ts",
+    "src/lib/share/dropChainConfig.ts",
+    "src/lib/share/dropMetadata.ts",
+    "src/lib/share/dropRpc.ts",
+    "src/lib/format.ts",
+    "src/lib/metadata/gateways.ts",
+    "src/lib/metadata/schemas.ts",
+    "src/lib/metadata/untrusted.ts"
+  ]
+}

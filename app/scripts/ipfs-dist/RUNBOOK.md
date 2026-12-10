@@ -27,6 +27,37 @@ resolves to the one document that is actually pinned. The same reasoning is why 
 under a path-prefixed gateway URL (`/ipfs/<cid>/…`) a root-anchored asset URL leaves the pin
 entirely. `scripts/ipfs-dist/smoke.ts` asserts both against the emitted bytes on every ipfs build.
 
+## Share cards never render on this pin, by design — and that is fine
+
+A per-drop share card needs a server to answer a scraper's request
+for `/:chainId/:slug` with that drop's own tags. The pin cannot grow one: the whole reason for hash
+routing above is that a fragment never reaches a server, so a path a scraper can card does not
+exist here, whatever gets built to serve one somewhere else. This is not a gap to close later — a
+content-addressed pin answers at a fixed CID, under whichever gateway fronts it that day, and
+neither end of that is a place to put a render step.
+
+Out of scope, not unsolved: a drop shared from THIS build never hands out a link to this build.
+`src/lib/share/shareUrl.ts`'s `canonicalShareUrl` builds every share link from
+`VITE_PUBLIC_ORIGIN` (ms2.fun) joined to the route's own path — never `window.location.href`, which
+on a page loaded from here would be a `noesis.gwei.domains/#/...` url no scraper can read either.
+The card itself is `app/functions/[[path]].ts`, a Cloudflare Pages Function that answers that path
+on ms2.fun once ms2.fun is deployed there (not yet done — ms2.fun currently publishes a static
+redirect stub via `.github/workflows/deploy.yml`, which has no Functions runtime; moving it to
+Cloudflare Pages, git-connected with no secrets in this repository, the same posture
+`services/art/wrangler.toml` already documents for that service, is the remaining step and is the
+operator's call, not a build's).
+
+Verified locally (`pnpm build && pnpm pages:dev`, `wrangler` 4.171.0) against a real seeded
+Sepolia instance: `/11155111/shrimpsters` cards that collection's own title, 19%-vault description
+and IPFS art at `summary_large_image`; an unresolvable slug and every ordinary route still fall
+through unchanged. One thing that verification also found and did NOT fix, because it needs
+confirming against the real Cloudflare edge rather than guessed at here: `wrangler pages dev`
+refuses `public/_redirects`' `/* /index.html 200` rule as a detected "infinite loop" and answers
+every unmatched path 404 instead of falling back to the shell — which, if that is also real
+Cloudflare Pages behaviour and not a local-emulator quirk, breaks plain SPA routing (`/collections`
+etc.) the moment ms2.fun moves there, independently of this Function. Whoever does the cutover
+should check that first, against the actual edge, before relying on `_redirects` for it there.
+
 ## One command per chain
 
 Steps 1 and 2 below are one command, and the check after step 3 is another. The chain is named by
@@ -221,3 +252,7 @@ console. When triaging a report from noesis.gwei.domains, read the stamp before 
   does.
 - **Announcement copy.** The announcement points people at noesis.gwei.domains as the bug-hunting
   surface; that copy is not this tooling's concern.
+- **Moving ms2.fun to a host with a Functions runtime.** See "Share cards never render on this
+  pin, by design" above — `app/functions/[[path]].ts` is built and tested, and ms2.fun still
+  publishes the static redirect stub it has since 2026-09-29. The move is a deploy-target decision
+  for the operator, not something a build does on its own.

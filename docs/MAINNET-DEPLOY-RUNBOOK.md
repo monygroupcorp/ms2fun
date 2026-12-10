@@ -103,6 +103,9 @@ As Sepolia §4, against an anvil fork of mainnet, from the vanity deployer addre
 - every launch target's reference pin read back off the registry against the pools `DeployMainnet`
   names (§7), and every launch Uni vault taking 0.05 ETH and converting once: CULT's, SPX6900's and
   MOG's must buy and add liquidity, MS2's and ZAMM's must revert `NoReferencePool()`;
+- `ValidateMainnet` (§4.6.1) read green over what the run leaves, then red on four forks each altered
+  in one place it checks (a registry proxy, a preset rung, an owner, one vault's acquirer), each
+  reverted before the next;
 - gas totals recorded.
 
 One command runs all of it, starting and stopping its own fork, and writes the record:
@@ -126,18 +129,21 @@ broadcast into a spike.
 Sepolia rehearsal was.
 
 Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11-17/` (f5fcfa65),
-`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51) and
-`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17) and
-`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), all passing. The last is the launch gate: it
-is the first in which the deploy pins the reference pools (§7), and the first to convert every launch
-Uni vault that has one. The run before it was the first with the rotatable acquirer and the first to
-rotate it (§6) through the Safe and the Timelock. None is the freeze run: the rehearsal is re-run on
-the exact commit that will be broadcast.
+`fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51),
+`fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17),
+`fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), `fork-rehearsal-2026-12-06-validator/`
+(60cef6c1), `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6) and
+`fork-rehearsal-2026-12-07/` (15d54c31), all passing. The 12-06 pair ran side by side, one adding the
+deploy's reference pins (§7) and a convert on every launch Uni vault, the other `ValidateMainnet`
+(§4.6.1); adc33bd6 was the first run with both. The last is the launch gate: the same steps on `main`
+after the graduated-pool LP fee routing, the zRouter funding fixes and the on-demand V4 reference
+mark landed, none of which adc33bd6 carried. None is the freeze run: the rehearsal is re-run on the
+exact commit that will be broadcast.
 
-**Reference pools.** That run found that `DeployMainnet` pinned no reference pool, so every Uni and
+**Reference pools.** The acquirer-rotation run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
 CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's as it registers each target, and
-the 2026-12-06 run reads every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
+the 2026-12-06 and 2026-12-07 runs read every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
 launch unpinned; §7 says what their vaults can and cannot do.
 
 ## 4. Launch day
@@ -276,8 +282,27 @@ does not graduate, so it can open before this lands; no ERC-404 should be launch
 forge script script/EnableAlignmentTithe.s.sol --sig "printEnableBatch()" --rpc-url "$MAINNET_RPC_URL"
 # propose that one call through the Safe, wait 24h, execute it, then:
 forge script script/EnableAlignmentTithe.s.sol --sig "verify()" --rpc-url "$MAINNET_RPC_URL"
+```
+
+### 4.6.1 Read the deploy back
+
+`script/ValidateMainnet.s.sol` is the mainnet counterpart of `ValidateSepolia`. It writes nothing
+and reads the live chain against what this repo says the deploy is: the six registry proxies at the
+addresses the salt set derives for the deployer, each with an implementation; the LaunchManager
+carrying the `LaunchPresets` ladder; the Timelock at the 24h delay with the Safe as its only admin,
+proposer and canceller, every contract in the record that answers `owner()` owned by the Timelock (a
+vault by its factory), and the emergency revoker, PROTOCOL_ROLE and the stamped hook owner moved to
+it; and the 15 roster vaults registered and bound to their targets, with every Uni and ZAMM vault on
+its factories' default acquirer, built with the canonical zRouter and zQuoter and the roster's known
+venues. It names the vaults that have no reference pool pinned yet (§3, open) without failing on them.
+
+```sh
+TIMELOCK_ADDRESS=$TIMELOCK forge script script/ValidateMainnet.s.sol --rpc-url "$MAINNET_RPC_URL"
 cd ..
 ```
+
+**Expected result.** Exit 0 and `MAINNET DEPLOY VALIDATED`. Run it again after any governed change
+to these (a preset, an owner, an acquirer rotation, §6), and before the app is published (§4.7).
 
 ### 4.7 Publish the app
 
@@ -345,6 +370,10 @@ TIMELOCK_ADDRESS=$TIMELOCK forge script script/RotateAcquirer.s.sol --sig "print
 
 # 4. Read it back: both factory defaults and every vault in the record hold the new acquirer.
 forge script script/RotateAcquirer.s.sol --sig "verify()" --rpc-url "$MAINNET_RPC_URL"
+
+# 5. And the whole deploy (§4.6.1), which checks the new acquirer is built the way DeployMainnet
+#    builds one.
+TIMELOCK_ADDRESS=$TIMELOCK forge script script/ValidateMainnet.s.sol --rpc-url "$MAINNET_RPC_URL"
 ```
 
 The batch is built from the record's vault list. A vault the Timelock deployed after launch is not
@@ -383,8 +412,7 @@ the pool off the market for most of 30 minutes and paying arbitrage the whole ti
 on the MOG converts that land in that window. Pin a deeper MOG pool (§7, pinning one later) if one
 appears.
 
-**MS2 and ZAMM launch unpinned**, because the registry reads only V3 today and neither token's market
-is a V3 pool. That is a limit of the code, not of the markets:
+**MS2 and ZAMM are not pinned by the deploy**, because neither token's market is a V3 pool:
 
 - **ZAMM** trades on the original ZAMM deployment's 1% pool, keyed through the Coins ledger (~3.2 ETH
   at block 26,572,060). A ZAMM pool keeps V2-style price accumulators (`price0CumulativeLast`,
@@ -393,12 +421,41 @@ is a V3 pool. That is a limit of the code, not of the markets:
   plus a checkpoint contract. Until then ZAMM is unpinned.
 - **MS2**'s canonical market is the V4 CULT/MS2 1% / 200 pool, which has no hook (pool id
   `0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33`); its ETH price is that pool's
-  price times CULT's. V4 core keeps no price history, so a hookless pool can give only its current
-  price, which the transaction the floor is guarding can move. A sound MS2 reference needs that history
-  kept for it, by a checkpoint contract that records the pool over time, and then composed with CULT's
-  V3 TWAP. That too takes a reference kind the registry does not have yet. MS2's only V3 pool against
-  WETH (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`) holds no liquidity and sits at the minimum
-  tick. The probe would accept it, but it prices MS2 at nothing. **Do not pin it as it stands.**
+  price times CULT's. V4 core keeps no price history, so the registry prices it as a V4 reference
+  (kind 2): the pool's time-weighted price from `V4PriceCheckpoint`, which averages what callers have
+  recorded of the pool, times CULT's V3 TWAP. `PinLaunchReferences.s.sol` pins it, over 30 minutes,
+  through the Timelock. MS2's only V3 pool against WETH (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`)
+  holds no liquidity and sits at the minimum tick. **Never pin that one**: it prices MS2 at nothing.
+
+**Sweeping a V4-priced target: the sweep marks it.** Nothing keeps a V4 reference's checkpoint recorded on
+a timer; there is no keeper and no standing cost. A read reverts unless the pool was recorded within the
+window just before it (`CheckpointHistoryTooShort`, `CheckpointHistoryStale`, `CheckpointCoverageTooThin`).
+Records older than the window do not count, so a checkpoint marked last week is as cold as one never marked.
+
+Every `convertAndAddLiquidity` against a V4 reference records the pool first. If the read would fail, the
+convert keeps that record, emits `ReferenceWarming`, returns 0 and converts nothing; the pending ETH waits.
+A record weighs nothing in its own block, so the sweeper retries in later blocks. From cold:
+
+1. Call `convertAndAddLiquidity` three times, five minutes apart. Each returns 0 and records the pool,
+   at about 60,000 to 75,000 gas over a plain revert.
+2. Call it again half an hour after the first. It converts.
+
+A vault swept every few minutes stays warm and converts without waiting. `contracts/scripts/v4-reference-status.sh`
+(`RPC_URL`, `REGISTRY`, `TOKEN`) reports whether a read works now and, if not, why. It sends nothing.
+
+The pin works the same way. Setting a V4 reference refuses until the checkpoint can read the window, so run
+`PinLaunchReferences.s.sol --sig 'recordMs2Pool()'` three times, five minutes apart, and have the Timelock
+execute the batch half an hour after the first. Check it first with `v4-reference-status.sh` by pool
+(`CHECKPOINT`, `POOL_ID`, `WINDOW`).
+
+The 30-minute window is a trade. Every sweep from cold waits the window out, so a shorter window halves
+the wait. It also halves what it costs to move the floor. On the mainnet fork of
+2026-12-07, moving MS2's floor 5% cost about 0.002 ETH in pool fees at 30 minutes and 0.004 ETH at an
+hour. The sweeper marks every record itself, so it can make that move on its own convert. The move pays
+when the convert swaps more than about twenty times its cost: roughly 0.04 ETH at 30 minutes, 0.08 ETH
+at an hour. Those figures assume six records in the window. A sweep from cold reads at the coverage floor,
+three records, where one sandwiched record is a third of the price instead of a sixth, so the one-record
+move costs less there. `PinLaunchReferences.s.sol` records the reasoning beside the constant.
 
 Until each is pinned, their Uni and ZAMM vaults:
 

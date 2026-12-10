@@ -112,6 +112,8 @@ contract DeployAnvil is DeployCore {
         cfg.v3Factory = MainnetAddresses.V3_FACTORY;
         cfg.v2Factory = MainnetAddresses.V2_FACTORY;
         cfg.zamm = MainnetAddresses.ZAMM_V1; // ZAMM LP family — live on the mainnet fork
+        cfg.zammV0 = MainnetAddresses.ZAMM_V0;
+        cfg.zammCoins = MainnetAddresses.COINS;
         cfg.aaveStataToken = MainnetAddresses.WETH_STATA_TOKEN; // waEthWETH (mainnet fork)
         cfg.zrouter = address(0);
         // Best-route acquisition, pinned to the alignment token's deepest native-ETH V4 pool. Scoped to

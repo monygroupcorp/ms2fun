@@ -244,9 +244,10 @@ contract ZRouterMsgValueReuseTest is Test {
 
     // ── addLiquidity ────────────────────────────────────────────────────────────────────────────
 
+    /// @dev No token1 is asked for: these legs test the ETH side, and `token1` is a placeholder with no code.
     function _addLiquidity(uint256 amount0) internal view returns (bytes memory) {
         PoolKey memory key = PoolKey(0, 0, address(0), token1, 30);
-        return abi.encodeCall(zRouter.addLiquidity, (key, amount0, 1, 0, 0, caller, block.timestamp));
+        return abi.encodeCall(zRouter.addLiquidity, (key, amount0, 0, 0, 0, caller, block.timestamp));
     }
 
     function test_Defended_ZeroValueAddLiquidityCannotSpendTheRestingBalance() public {
@@ -256,7 +257,7 @@ contract ZRouterMsgValueReuseTest is Test {
 
         vm.prank(caller);
         vm.expectRevert(zRouter.InvalidMsgVal.selector);
-        router.addLiquidity(PoolKey(0, 0, address(0), token1, 30), 1 ether, 1, 0, 0, caller, block.timestamp);
+        router.addLiquidity(PoolKey(0, 0, address(0), token1, 30), 1 ether, 0, 0, 0, caller, block.timestamp);
     }
 
     function test_Defended_TwoAddLiquidityLegsCannotShareOnePayment() public {
@@ -288,7 +289,7 @@ contract ZRouterMsgValueReuseTest is Test {
     function test_OnePaidAddLiquidityStillFundsThePool() public {
         vm.prank(caller);
         router.addLiquidity{ value: 1 ether }(
-            PoolKey(0, 0, address(0), token1, 30), 1 ether, 1, 0, 0, caller, block.timestamp
+            PoolKey(0, 0, address(0), token1, 30), 1 ether, 0, 0, 0, caller, block.timestamp
         );
         assertEq(address(zamm).balance, 1 ether, "the pool got the payment");
         assertEq(address(router).balance, RESTING, "and none of the resting ETH");

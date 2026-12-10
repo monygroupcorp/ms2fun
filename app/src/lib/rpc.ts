@@ -41,6 +41,7 @@ import {
   type EIP1193RequestFn,
   type HttpTransportConfig,
 } from 'viem'
+import { PUBLIC_RPC_URLS } from './share/dropRpc'
 
 /**
  * How long the connected wallet's own node gets to answer one read before the call falls through
@@ -165,24 +166,8 @@ export function oncePerChain(transport: Transport): Transport {
   }
 }
 
-/** Public, key-less RPC pools per chain id. */
-const PUBLIC_RPCS: Record<number, string[]> = {
-  // Ethereum mainnet (chain 1).
-  1: [
-    'https://ethereum-rpc.publicnode.com',
-    'https://eth.drpc.org',
-    'https://mainnet.gateway.tenderly.co',
-    'https://0xrpc.io/eth',
-  ],
-  // Sepolia (chain 11155111) — the showcase testnet. Same discipline as the mainnet pool: public,
-  // key-less, multi-provider, health-ranked. Testnet endpoints rate-limit harder than mainnet ones,
-  // which is what the ranked fallback is for.
-  11155111: [
-    'https://ethereum-sepolia-rpc.publicnode.com',
-    'https://sepolia.gateway.tenderly.co',
-    'https://0xrpc.io/sep',
-  ],
-}
+/** Public, key-less RPC pools per chain id — the shared list; see `./share/dropRpc.ts`. */
+const PUBLIC_RPCS: Record<number, readonly string[]> = PUBLIC_RPC_URLS
 
 /**
  * Pool entries that refuse an `eth_getLogs` as wide as the app's window on their chain

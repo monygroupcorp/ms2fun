@@ -77,7 +77,7 @@ contract AlignmentRegistryV4ReferenceTest is Test {
     }
 
     function _registry(address cp) internal returns (AlignmentRegistryV1 r) {
-        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(uniFactory), cp);
+        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(uniFactory), address(0), cp);
         r = AlignmentRegistryV1(LibClone.deployERC1967(address(impl)));
         r.initialize(daoOwner);
     }

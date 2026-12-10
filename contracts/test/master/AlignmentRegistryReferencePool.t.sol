@@ -83,7 +83,7 @@ contract AlignmentRegistryReferencePoolTest is Test {
 
     function setUp() public {
         uniFactory = new MockUniV3RefFactory();
-        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(uniFactory), address(0));
+        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(uniFactory), address(0), address(0));
         address proxy = LibClone.deployERC1967(address(impl));
         registry = AlignmentRegistryV1(proxy);
         registry.initialize(daoOwner);
@@ -139,16 +139,15 @@ contract AlignmentRegistryReferencePoolTest is Test {
         assertEq(registry.getReferencePool(targetId, cultToken).pool, address(pool));
     }
 
-    /// @dev Kind 1 was the Algebra reference pool, and it left the tree with the Cypher venue. The
-    ///      FIELD stays so a second oracle family can be added without migrating stored routes, but
-    ///      the registry accepts only kind 0 today — a stale pin naming the retired kind is refused
-    ///      rather than probed against a factory that no longer exists.
-    function test_SetReferencePool_RetiredAlgebraKindIsRefused() public {
+    /// @dev Kind 1 is a ZAMM pool, read through a checkpoint the ZAMM checkpoint factory deployed. This
+    ///      registry was built without that factory, so a kind-1 pin is refused as unavailable rather
+    ///      than probed as if it were a V3 pool. The kind-1 paths are in `AlignmentRegistryZAMMReference.t.sol`.
+    function test_SetReferencePool_ZAMMKindWithoutFactoryIsUnavailable() public {
         uint256 targetId = _registerTarget();
         MockUniV3RefPool pool = _uniPool(cultToken, weth);
 
         vm.prank(daoOwner);
-        vm.expectRevert(AlignmentRegistryV1.InvalidReferenceKind.selector);
+        vm.expectRevert(AlignmentRegistryV1.ReferenceKindUnavailable.selector);
         registry.setReferencePool(targetId, cultToken, _ref(address(pool), 1, 900));
     }
 
@@ -310,7 +309,7 @@ contract AlignmentRegistryReferencePoolTest is Test {
      * where nobody configured it, which is the fail-open shape this whole change exists to remove.
      */
     function test_SetReferencePool_UnavailableKindIsRefusedNotWaved() public {
-        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(0), address(0));
+        AlignmentRegistryV1 impl = new AlignmentRegistryV1(weth, address(0), address(0), address(0));
         AlignmentRegistryV1 bare = AlignmentRegistryV1(LibClone.deployERC1967(address(impl)));
         bare.initialize(daoOwner);
 

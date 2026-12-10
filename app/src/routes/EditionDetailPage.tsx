@@ -17,6 +17,7 @@ import { MintPanel } from '../components/collection/erc1155/MintPanel'
 import { editionThemeStyle, type EditionTheme } from '../components/collection/erc1155/editionTheme'
 import { ART_BOX, fetchJson, isResolvableUri, jsonOrNull } from '../lib/metadata'
 import { formatPrice, formatPriceTitle } from '../lib/format'
+import { canonicalShareUrl } from '../lib/share/shareUrl'
 import { IpfsImage } from '../components/ui/IpfsImage'
 import { StateBlock } from '../components/ui/StateBlock'
 import { MintBar } from '../components/ui/MintBar'
@@ -233,7 +234,9 @@ function EditionDetail({ instance, id }: EditionDetailProps) {
         <div className={styles.label}>
           <header className={styles.header}>
             <h1 className={`ed-title ${styles.title}`}>{title}</h1>
-            <ShareLink />
+            <ShareLink
+              url={canonicalShareUrl(collectionRoutePath(chainId, slug, `/edition/${edition.id}`))}
+            />
           </header>
 
           {meta?.description && <p className={styles.description}>{meta.description}</p>}

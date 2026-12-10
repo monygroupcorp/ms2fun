@@ -1,0 +1,14 @@
+# ms2.fun — Cloudflare Pages deployment template, for the per-drop share card.
+# Not wired to a live deploy: ms2.fun still publishes a static
+# redirect through .github/workflows/deploy.yml (a GitHub Pages target, which has no Functions
+# runtime). See scripts/ipfs-dist/RUNBOOK.md, "Share cards never render on this pin, by design".
+#
+# THIS FILE CARRIES NO ACCOUNT IDENTIFIER, CREDENTIAL OR HOSTNAME — same posture as
+# services/art/wrangler.toml, and for the same reason: an operator connects this repository to a
+# Cloudflare Pages project by hand (account, custom domain, DNS) and fills nothing in here to do
+# it, because none of that is config this file can carry safely. It exists so `pnpm run
+# pages:dev` (below) can serve the real build plus `functions/` locally, the same way
+# services/art is locally runnable before anyone deploys it.
+name = "ms2fun"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"

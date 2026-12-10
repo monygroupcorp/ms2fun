@@ -42,18 +42,22 @@ interface IAlignmentRegistry {
 
     /// @notice DAO-pinned deep reference pool whose TWAP is the price authority for a `(targetId, token)` pair.
     /// @dev The anti-sandwich vault floor reads this pool's own on-chain oracle TWAP, which an attacker
-    ///      cannot move intra-transaction. The other side of the pair is always the injected WETH (the floor
+    ///      cannot move intra-transaction. The other side of the pair is always ETH, the injected WETH or native ETH (the floor
     ///      denominates in ETH), enforced by the setter. `kind` selects the venue's oracle read.
     ///      - kind 0: a Uniswap V3 token/WETH pool; TWAP via `IUniswapV3Pool.observe`.
+    ///      - kind 1: a ZAMM pool (V0 or V1, the token as its own ERC-20 or as a Coins entry), named by its
+    ///        `ZAMMReferenceCheckpoint`; TWAP over ZAMM's cumulative price against a checkpointed value at
+    ///        least the window old. The ETH side is native ETH or WETH.
     ///      - kind 2: a hookless Uniswap V4 pool pairing the token with ANOTHER target's token. `pool` is
     ///        the registry's `V4PriceCheckpoint`, the TWAP is that contract's record of the pool, and the
     ///        price reaches ETH through the pair token's own kind-0 reference. The pool and the pair are in
     ///        the {V4ReferenceLeg} beside it. Pinned only through `setV4Reference`.
-    ///      Kind 1 is unassigned. `kind` is a field so another oracle family can be added without migrating
-    ///      stored routes or the setter's ABI.
+    ///      `kind` is a field so another oracle family can be added without migrating stored routes or the
+    ///      setter's ABI.
     struct ReferencePool {
-        address pool; // kind 0: Uniswap V3 pool; kind 2: the V4PriceCheckpoint
-        uint8 kind; // 0 = Uniswap V3 observe(), 2 = V4 checkpoint composed through a pair target.
+        address pool; // kind 0: Uniswap V3 pool; kind 1: ZAMMReferenceCheckpoint; kind 2: the V4PriceCheckpoint
+        uint8 kind; // 0 = Uniswap V3 observe(); 1 = ZAMM cumulative price via its checkpoint; 2 = V4 checkpoint
+        // composed through a pair target.
         uint32 twapWindow; // seconds. 0 means "use the registry default" on input only: `setReferencePool`
         // resolves it and stores the window it proved the pool over, so a value read back is never 0.
     }

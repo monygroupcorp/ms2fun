@@ -56,6 +56,8 @@ by the deployer, switches the tithe on through the same governed path, and runs
 graduated with the liquidity module's residual measured. Last it rotates the acquirer (runbook §6):
 `RotateAcquirer` deploys a second `RouteAcquirer`, the Safe and the Timelock move every Uni and ZAMM
 vault and both factory defaults onto it, and the CULT Uni vault converts 0.05 ETH twice through it.
+Then `ValidateMainnet`, the read-only check of the live deploy (runbook §4.6.1), must read green, and
+must read red on four forks each altered in one place it checks, each reverted before the next.
 The record is written to `contracts/deployments/fork-rehearsal-<date>/` (`-<suffix>` appended under
 `--name`), and the fork is stopped.
 

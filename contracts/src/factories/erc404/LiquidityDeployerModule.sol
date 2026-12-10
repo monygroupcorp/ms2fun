@@ -38,6 +38,9 @@ import { IProtocolOwnedLiquidity } from "../../interfaces/IProtocolOwnedLiquidit
  *      `deployLiquidity`. Graduation liquidity is therefore hard-locked by design on the module itself,
  *      independent of any instance. Do NOT add a path that removes or withdraws this position. Pinned by
  *      test (`test/factories/LpLockInvariant.t.sol`).
+ *      The position's LP fees are not part of that lock: `collectLpFees` pokes it with a zero liquidity
+ *      delta, which credits the fees owed and leaves the liquidity untouched. The ETH side goes to the
+ *      instance's alignment vault and the coin side to the instance's creator.
  *      The perpetual post-graduation swap tithe to the alignment vault lives on `UniAlignmentV4Hook`
  *      wired to this venue's pool. Uni is the only venue that levies it; a ZAMM graduated pool is
  *      untaxed. See docs/design/vault-families.md.
@@ -64,6 +67,8 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     error NoUnconsumedCoin();
     /// @dev The pool charged more for one side than the LP leg it was offered.
     error LiquidityConsumedExceedsLeg();
+    /// @dev collectLpFees called for an instance this module never graduated.
+    error NoGraduationPosition();
 
     /// @notice Max deviation (bps) tolerated between an already-initialized pool's price and the
     ///         intended graduation price. 100 bps (1%) matches the 99/100 LP-min-slippage convention
@@ -217,6 +222,19 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     ///      none, so asking the wrong module reverts rather than returning zero.
     mapping(address instance => address hook) public graduationHook;
 
+    /// @dev What `collectLpFees` needs to find a graduation position and route its fees. The pool key
+    ///      is rebuilt from `token`, `graduationHook` and this module's immutables, and the position's
+    ///      salt from the instance (`_positionSalt`). `vault` is the vault graduated with; collection
+    ///      routes to the registry's active vault and falls back to this one only where the registry
+    ///      names none.
+    struct GraduationLp {
+        address token;
+        address vault;
+    }
+
+    /// @notice The coin and alignment vault of each instance this module graduated.
+    mapping(address instance => GraduationLp) public graduationLp;
+
     event LiquidityDeployed(address indexed pool, uint256 amountToken, uint256 amountETH);
     /// @notice A graduation minted an alignment hook, and this instance's pool key carries it.
     /// @dev Emitted on the hooked path only; the untaxed default emits nothing, so the presence of
@@ -267,6 +285,23 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     );
     /// @notice Coin swept out of this module to the instance that graduated it.
     event UnconsumedCoinSwept(address indexed instance, uint256 amount);
+    /// @notice LP fees owed to an instance's graduation position were collected out of the pool. The
+    ///         ETH side is reported again by where it went: `LpFeeVaultContribution`,
+    ///         `VaultContributionFailed` (stashed for `flushPendingVaultCut`) or `LpFeeReturnedToCreator`.
+    ///         The coin side is reported again by `LpFeeCoinPaidToCreator`.
+    event LpFeesCollected(address indexed instance, uint256 ethAmount, uint256 coinAmount);
+    /// @notice A graduation position's ETH-side LP fee was contributed to the instance's alignment vault.
+    /// @dev Distinct from `GraduationVaultContribution`, which reports the one-off cut taken at
+    ///      graduation; this one recurs for the life of the pool.
+    event LpFeeVaultContribution(address indexed vault, address indexed instance, uint256 amount);
+    /// @notice The vault's alignment target was de-curated, so a graduation position's ETH-side LP fee
+    ///         went to the instance's creator instead, as a de-curated graduation cut does.
+    event LpFeeReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
+    /// @notice A graduation position's coin-side LP fee was paid to the instance's creator.
+    event LpFeeCoinPaidToCreator(address indexed instance, address indexed creator, uint256 amount);
+    /// @notice A graduation position's coin-side LP fee went to the instance instead: the instance has
+    ///         renounced ownership (`owner() == address(0)`), so there is no creator to pay.
+    event LpFeeCoinReturnedToInstance(address indexed instance, uint256 amount);
 
     /**
      * @notice Deploy V4 liquidity on behalf of an ERC404BondingInstance.
@@ -415,6 +450,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
             graduationHook[p.instance] = hookAddr;
             emit GraduationHookBound(p.instance, hookAddr);
         }
+        graduationLp[p.instance] = GraduationLp({ token: p.token, vault: p.vault });
 
         setup.poolKey =
             PoolKey({ currency0: currency0, currency1: currency1, fee: fee, tickSpacing: tickSpacing, hooks: hooks });
@@ -570,9 +606,11 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
      * @notice V4 unlock callback — only callable by the pool manager stored in context.
      */
     // slither-disable-next-line timestamp,unused-return
-    function unlockCallback(bytes calldata) external returns (bytes memory) {
+    function unlockCallback(bytes calldata data) external returns (bytes memory) {
+        if (msg.sender != address(v4PoolManager)) revert NotPoolManager();
+        if (abi.decode(data, (uint8)) == 1) return _collectCallback(data);
+
         CallbackContext memory ctx = _ctx;
-        if (msg.sender != address(ctx.poolManager)) revert NotPoolManager();
 
         PoolId poolId = ctx.poolKey.toId();
         (uint160 sqrtPriceX96,,,) = ctx.poolManager.getSlot0(poolId);
@@ -587,7 +625,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
             tickLower: ctx.tickLower,
             tickUpper: ctx.tickUpper,
             liquidityDelta: int256(uint256(liq)),
-            salt: keccak256(abi.encodePacked(block.timestamp, block.prevrandao))
+            salt: _positionSalt(ctx.instance)
         });
 
         (BalanceDelta delta,) = ctx.poolManager.modifyLiquidity(ctx.poolKey, modifyParams, "");
@@ -633,9 +671,36 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         return abi.encode(liq, used0, used1);
     }
 
+    /// @dev Pokes the graduation position with a zero liquidity delta and takes the fees it credits.
+    ///      The alignment hook holds no liquidity permissions, so the poke's delta is the fees alone.
+    function _collectCallback(bytes calldata data) private returns (bytes memory) {
+        (, PoolKey memory key, bytes32 salt) = abi.decode(data, (uint8, PoolKey, bytes32));
+        (BalanceDelta delta,) = v4PoolManager.modifyLiquidity(
+            key,
+            IPoolManager.ModifyLiquidityParams({
+                tickLower: TickMath.minUsableTick(tickSpacing),
+                tickUpper: TickMath.maxUsableTick(tickSpacing),
+                liquidityDelta: 0,
+                salt: salt
+            }),
+            ""
+        );
+        uint256 fee0 = uint256(uint128(delta.amount0()));
+        uint256 fee1 = uint256(uint128(delta.amount1()));
+        if (fee0 > 0) key.currency0.take(v4PoolManager, address(this), fee0, false);
+        if (fee1 > 0) key.currency1.take(v4PoolManager, address(this), fee1, false);
+        return abi.encode(fee0, fee1);
+    }
+
     // -------------------------------------------------------------------------
     // Internal helpers
     // -------------------------------------------------------------------------
+
+    /// @dev The graduation position's salt. One position per instance, so the instance names it, and
+    ///      `collectLpFees` can find it without storing it.
+    function _positionSalt(address instance) private pure returns (bytes32) {
+        return bytes32(uint256(uint160(instance)));
+    }
 
     function _computeAmounts(ILiquidityDeployerModule.DeployParams calldata p)
         internal
@@ -760,6 +825,74 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         if (amount == 0) revert NoUnconsumedCoin();
         SafeTransferLib.safeTransfer(instance, instance, amount);
         emit UnconsumedCoinSwept(instance, amount);
+    }
+
+    /// @notice Collect the LP fees an instance's graduation position has earned and route them: the ETH
+    ///         side to the instance's active alignment vault, the coin side to the instance's creator.
+    /// @dev Permissionless, with no destination parameter. Not a removal path: the poke's liquidity
+    ///      delta is zero, so the position's liquidity is unchanged (pinned by `LpLockInvariant.t.sol`).
+    ///
+    ///      The ETH side follows the graduation vault cut's rules: a de-curated (or absent) vault sends
+    ///      it to the instance's creator, never to the protocol, and a vault that reverts (for example
+    ///      on a contribution below its minimum) leaves it stashed in `pendingVaultCut`, where later
+    ///      collections add to it until `flushPendingVaultCut` delivers the sum.
+    ///
+    ///      The coin side is sent to the instance's creator with a plain ERC20 transfer; the coin
+    ///      receives no mint-on-transfer NFTs (DN404 mints without a receiver hook), so no creator
+    ///      address can block it by reverting. A renounced launch has no creator to pay, and this
+    ///      follows the residue convention (`_returnResidue`): with `owner() == address(0)` the coin
+    ///      goes to the instance instead, the only address a renounced launch still names.
+    /// @param instance The graduated instance whose position's fees are collected.
+    /// @return ethAmount The ETH-side fee collected.
+    /// @return coinAmount The coin-side fee collected.
+    // slither-disable-next-line reentrancy-events,reentrancy-benign
+    function collectLpFees(address instance) external returns (uint256 ethAmount, uint256 coinAmount) {
+        GraduationLp memory g = graduationLp[instance];
+        if (g.token == address(0)) revert NoGraduationPosition();
+        address hook = graduationHook[instance];
+        PoolKey memory key = PoolKey({
+            currency0: Currency.wrap(address(0)),
+            currency1: Currency.wrap(g.token),
+            fee: hook == address(0) ? poolFee : LPFeeLibrary.DYNAMIC_FEE_FLAG,
+            tickSpacing: tickSpacing,
+            hooks: IHooks(hook)
+        });
+        (ethAmount, coinAmount) =
+            abi.decode(v4PoolManager.unlock(abi.encode(uint8(1), key, _positionSalt(instance))), (uint256, uint256));
+
+        address creator = IFactoryInstance(instance).owner();
+        if (coinAmount > 0) {
+            if (creator == address(0)) {
+                SafeTransferLib.safeTransfer(g.token, instance, coinAmount);
+                emit LpFeeCoinReturnedToInstance(instance, coinAmount);
+            } else {
+                SafeTransferLib.safeTransfer(g.token, creator, coinAmount);
+                emit LpFeeCoinPaidToCreator(instance, creator, coinAmount);
+            }
+        }
+        if (ethAmount > 0) {
+            // The instance's vault can be migrated after graduation, and this runs for the life of the
+            // pool, so the fee follows the registry's active vault rather than the one graduated with.
+            try masterRegistry.getActiveVault(instance) returns (address active) {
+                if (active != address(0)) g.vault = active;
+            } catch { }
+            if (g.vault == address(0) || !masterRegistry.isVaultRegistered(g.vault)) {
+                SafeTransferLib.forceSafeTransferETH(creator, ethAmount);
+                emit LpFeeReturnedToCreator(g.vault, creator, ethAmount);
+            } else {
+                try IAlignmentVault(payable(g.vault)).receiveContribution{ value: ethAmount }(
+                    Currency.wrap(address(0)), ethAmount, instance
+                ) {
+                    emit LpFeeVaultContribution(g.vault, instance, ethAmount);
+                } catch {
+                    PendingCut storage pc = pendingVaultCut[instance];
+                    pc.vault = g.vault;
+                    pc.amount += ethAmount;
+                    emit VaultContributionFailed(g.vault, instance, ethAmount);
+                }
+            }
+        }
+        emit LpFeesCollected(instance, ethAmount, coinAmount);
     }
 
     /// @notice Accept ETH.

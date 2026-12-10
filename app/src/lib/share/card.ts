@@ -44,6 +44,43 @@ export function extractMetaTags(html: string): Map<string, string> {
   return found
 }
 
+/** Escape a value for safe embedding inside a double-quoted HTML attribute. */
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+/**
+ * Overwrite the `content` of named `<meta>` tags in emitted HTML, leaving every other tag (and
+ * every other attribute of the ones touched) untouched — used by `functions/[[path]].ts` to turn
+ * the site-wide shell into a per-drop card at request time, without re-emitting the whole
+ * `<head>`.
+ *
+ * A key with no matching tag in `html` is a no-op: callers only ever pass tags
+ * `REQUIRED_CARD_TAGS` already lists, and `findCardTagFaults` is what catches one going missing.
+ *
+ * Values are escaped before they land in the attribute — `title`/`description`/`creator` here are
+ * author-chosen on-chain strings, not ours, so an unescaped `"` would close the attribute early and
+ * let the rest of the string (a creator's own collection name) write into the markup.
+ */
+export function substituteCardTags(
+  html: string,
+  overrides: Partial<Record<CardTag, string>>,
+): string {
+  let out = html
+  for (const [tag, value] of Object.entries(overrides)) {
+    if (value === undefined) continue
+    const metaTag = new RegExp(`<meta\\b[^>]*\\b(?:property|name)\\s*=\\s*"${tag}"[^>]*>`, 'i')
+    out = out.replace(metaTag, (match) =>
+      match.replace(/\bcontent\s*=\s*"[^"]*"/i, `content="${escapeHtmlAttr(value)}"`),
+    )
+  }
+  return out
+}
+
 export type CardFinding = { tag: string; reason: 'missing' | 'empty' }
 
 /** A1 — every declared tag present, and none of them present-but-empty. */
@@ -130,4 +167,49 @@ export function findUnservedOrigin(
   if (origin === null) return 'unparseable'
   const served = new Set(servedOrigins.map((value) => originOf(value)))
   return served.has(origin) ? null : origin
+}
+
+/**
+ * A6 — the deep-link fallback, read for the thing that actually decides whether a shared drop link
+ * cards at all: the STATUS CODE the host answers a deep link with.
+ *
+ * Every URL a creator shares is a deep link (`/:chainId/:slug`, `…/edition/:id`, `…/token/:id`);
+ * none of those paths exist as files in `dist/`. Two conventions in the emitted build address
+ * that, and only one of them produces a card:
+ *
+ *   * `_redirects` (`/* /index.html 200`) is a REWRITE. The host answers the deep link with the
+ *     app shell under a 200, the scraper reads the card, and the card renders. It is a
+ *     Netlify/Cloudflare Pages convention.
+ *   * `404.html` is a FALLBACK BODY under a 404 status. A browser recovers from it, because it
+ *     runs the JS. A scraper does not: a 4xx aborts card generation before any tag is read, and
+ *     Twitterbot runs no JS, so the tags in that document are never used.
+ *
+ * GitHub Pages — the host `CNAME` names and `.github/workflows/deploy.yml` publishes to — supports
+ * only the second. Verified live 2026-09-21: `https://ms2.fun/1/somecollection` answers
+ * `HTTP/2 404` with `server: GitHub.com`, serving a body that carries ten card tags that no
+ * scraper will read. So the emitted `_redirects` is a statement of INTENT about the host, and this
+ * function is what keeps that intent legible: the rule has to name a 200, because a rewrite to
+ * anything else is the 404.html story again with extra steps.
+ *
+ * What this cannot see is which host the bytes land on. That is deployment config, not build
+ * output, and it is the substance of the per-drop-card shape decision rather than a guard's call.
+ */
+export type FallbackFinding = { reason: 'missing' | 'empty' | 'no-200-rewrite'; detail: string }
+
+/** Matches a catch-all rewrite to the app shell under a 200 — the only rule that cards. */
+const SHELL_REWRITE_200 = /^\s*\/\*\s+\/index\.html\s+200\s*$/
+
+export function findFallbackFaults(redirects: string | null): FallbackFinding[] {
+  if (redirects === null) return [{ reason: 'missing', detail: '_redirects was not emitted' }]
+  const lines = redirects.split('\n').filter((line) => line.trim() !== '')
+  if (lines.length === 0) return [{ reason: 'empty', detail: '_redirects is empty' }]
+  if (lines.some((line) => SHELL_REWRITE_200.test(line))) return []
+  return [
+    {
+      reason: 'no-200-rewrite',
+      detail:
+        '_redirects declares no `/* /index.html 200` rule, so a host that reads it still answers ' +
+        'a shared drop link with a status no scraper cards',
+    },
+  ]
 }

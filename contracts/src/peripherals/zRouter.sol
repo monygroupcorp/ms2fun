@@ -174,11 +174,11 @@ contract zRouter {
                 if (_useTransientBalance(address(this), tokenIn, 0, amountIn)) {
                     safeTransfer(tokenIn, pool, amountIn);
                 } else if (ethIn) {
+                    _spendArrivedEth(amountIn);
                     wrapETH(WETH, pool, amountIn);
                     if (to != address(this)) {
-                        if (msg.value > amountIn) {
-                            _safeTransferETH(msg.sender, msg.value - amountIn);
-                        }
+                        uint256 change = _uncreditedEth();
+                        if (change != 0) _safeTransferETH(msg.sender, change);
                     }
                 } else {
                     safeTransferFrom(tokenIn, msg.sender, pool, amountIn);
@@ -219,10 +219,10 @@ contract zRouter {
         (address pool, bool zeroForOne) = _v3PoolFor(tokenIn, tokenOut, swapFee);
         uint160 sqrtPriceLimitX96 = zeroForOne ? MIN_SQRT_RATIO_PLUS_ONE : MAX_SQRT_RATIO_MINUS_ONE;
 
-        // The refund at the end of this leg is measured against what was here first; see {_restingEth}.
-        // Drawn before the callback settles, because the callback pays the pool out of the router's ETH
-        // balance and would otherwise be inside its own baseline.
-        uint256 restingEth = _restingEth();
+        // The callback's funding and the refund at the end of this leg are measured against what was
+        // here first; see {_restingEth}. Drawn before the callback settles, because the callback pays
+        // the pool out of the router's ETH balance and would otherwise be inside its own baseline.
+        _restingEth();
 
         unchecked {
             if (!exactOut && swapAmount == 0) {
@@ -251,7 +251,7 @@ contract zRouter {
 
             // ETH input refund: only this leg's own change, never the resting balance.
             if (ethIn) {
-                if ((swapAmount = _changeOver(restingEth, address(0))) != 0 && to != address(this)) {
+                if ((swapAmount = _uncreditedEth()) != 0 && to != address(this)) {
                     _safeTransferETH(msg.sender, swapAmount);
                 }
             }
@@ -296,6 +296,7 @@ contract zRouter {
             if (_useTransientBalance(address(this), tokenIn, 0, amountRequired)) {
                 safeTransfer(tokenIn, pool, amountRequired);
             } else if (ethIn) {
+                _spendArrivedEth(amountRequired);
                 wrapETH(WETH, pool, amountRequired);
             } else {
                 safeTransferFrom(tokenIn, payer, pool, amountRequired);
@@ -323,23 +324,13 @@ contract zRouter {
             swapAmount = tokenIn == address(0) ? msg.value : balanceOf(tokenIn);
             if (swapAmount == 0) revert BadSwap();
         }
-        // The refund is made inside the callback, where `msg.sender` is the PoolManager and `msg.value`
-        // is zero, so the baseline is taken here and carried across.
+        // The input is funded and the refund made inside the callback, where `msg.sender` is the
+        // PoolManager and `msg.value` is zero, so the baseline is drawn here; see {_restingEth}.
+        _restingEth();
         (amountIn, amountOut) = abi.decode(
             IV4PoolManager(V4_POOL_MANAGER)
                 .unlock(
-                    abi.encode(
-                        msg.sender,
-                        to,
-                        exactOut,
-                        swapFee,
-                        tickSpace,
-                        tokenIn,
-                        tokenOut,
-                        swapAmount,
-                        amountLimit,
-                        _restingEth()
-                    )
+                    abi.encode(msg.sender, to, exactOut, swapFee, tickSpace, tokenIn, tokenOut, swapAmount, amountLimit)
                 ),
             (uint256, uint256)
         );
@@ -363,11 +354,8 @@ contract zRouter {
             address tokenIn,
             address tokenOut,
             uint256 swapAmount,
-            uint256 amountLimit,
-            uint256 restingEth
-        ) = abi.decode(
-            callbackData, (address, address, bool, uint24, int24, address, address, uint256, uint256, uint256)
-        );
+            uint256 amountLimit
+        ) = abi.decode(callbackData, (address, address, bool, uint24, int24, address, address, uint256, uint256));
 
         bool zeroForOne = tokenIn < tokenOut;
         bool ethIn = tokenIn == address(0);
@@ -385,15 +373,15 @@ contract zRouter {
             IV4PoolManager(msg.sender).sync(tokenIn);
             uint256 amountIn = !exactOut ? swapAmount : takeAmount;
 
-            if (_useTransientBalance(address(this), tokenIn, 0, amountIn)) {
-                if (tokenIn != address(0)) {
-                    safeTransfer(
-                        tokenIn,
-                        msg.sender, // V4_POOL_MANAGER
-                        amountIn
-                    );
-                }
-            } else if (!ethIn) {
+            if (ethIn) {
+                _spendArrivedEth(amountIn);
+            } else if (_useTransientBalance(address(this), tokenIn, 0, amountIn)) {
+                safeTransfer(
+                    tokenIn,
+                    msg.sender, // V4_POOL_MANAGER
+                    amountIn
+                );
+            } else {
                 safeTransferFrom(
                     tokenIn,
                     payer,
@@ -414,7 +402,7 @@ contract zRouter {
 
             if (ethIn) {
                 // This leg's change, not the router's resting balance; `payer` is whoever called `swapV4`.
-                uint256 ethRefund = _changeOver(restingEth, address(0));
+                uint256 ethRefund = _uncreditedEth();
                 if (ethRefund != 0 && to != address(this)) {
                     _safeTransferETH(payer, ethRefund);
                 }
@@ -468,14 +456,13 @@ contract zRouter {
             }
             if (swapAmount == 0) revert BadSwap();
         }
-        if (!_useTransientBalance(address(this), tokenIn, idIn, !exactOut ? swapAmount : amountLimit)) {
-            if (!ethIn) {
-                if (idIn == 0) {
-                    safeTransferFrom(tokenIn, msg.sender, address(this), !exactOut ? swapAmount : amountLimit);
-                } else {
-                    IERC6909(tokenIn)
-                        .transferFrom(msg.sender, address(this), idIn, !exactOut ? swapAmount : amountLimit);
-                }
+        if (ethIn) {
+            _spendArrivedEth(!exactOut ? swapAmount : amountLimit);
+        } else if (!_useTransientBalance(address(this), tokenIn, idIn, !exactOut ? swapAmount : amountLimit)) {
+            if (idIn == 0) {
+                safeTransferFrom(tokenIn, msg.sender, address(this), !exactOut ? swapAmount : amountLimit);
+            } else {
+                IERC6909(tokenIn).transferFrom(msg.sender, address(this), idIn, !exactOut ? swapAmount : amountLimit);
             }
         }
 
@@ -556,7 +543,7 @@ contract zRouter {
         // Baselines for the leftover-input refund at the bottom: what was here before this leg pulled
         // or wrapped anything. Both sides are needed on the ETH path, because the pre-fund below wraps
         // the input and the route can hand dust back as either.
-        uint256 restingEth = _restingEth();
+        _restingEth();
         uint256 restingIn = ethIn ? balanceOf(WETH) : balanceOf(inputToken);
 
         // ---- compute working amount ----
@@ -681,11 +668,12 @@ contract zRouter {
                     continue;
                 }
 
-                // ---- lazy approve current input token for this pool (ERC20 only) ----
+                // The pool is whatever address the route names, so it is approved for this hop's input
+                // and no more, and the approval is cleared after the hop: a standing allowance would let
+                // that address pull every later balance of the token resting here.
                 address inToken = _isETH(curIn) ? WETH : curIn;
-                if (allowance(inToken, address(this), pool) == 0) {
-                    safeApprove(inToken, pool, type(uint256).max);
-                }
+                if (allowance(inToken, address(this), pool) != 0) safeApprove(inToken, pool, 0);
+                safeApprove(inToken, pool, amount);
 
                 // track output balance before hop
                 uint256 outBalBefore = _isETH(nextToken) ? address(this).balance : balanceOf(nextToken);
@@ -724,6 +712,8 @@ contract zRouter {
                 } else {
                     revert BadSwap();
                 }
+
+                if (allowance(inToken, address(this), pool) != 0) safeApprove(inToken, pool, 0);
 
                 // compute output of hop:
                 uint256 outBalAfter = _isETH(nextToken) ? address(this).balance : balanceOf(nextToken);
@@ -779,7 +769,7 @@ contract zRouter {
             // caller's to be given back.
             if (ethIn) {
                 // refund any ETH dust first:
-                uint256 e = _changeOver(restingEth, address(0));
+                uint256 e = _uncreditedEth();
                 if (e != 0) _safeTransferETH(msg.sender, e);
 
                 // refund any *WETH* dust created by positive slippage:
@@ -818,6 +808,10 @@ contract zRouter {
             _spendArrivedEth(amount0Desired);
             before = address(this).balance;
         }
+        // zAMM pulls each token side from the router under its standing allowance, so a side left
+        // unfunded would be paid out of whatever an earlier transaction left resting here.
+        uint256 held0 = ethIn ? 0 : _fundLiquiditySide(poolKey.token0, poolKey.id0, amount0Desired);
+        uint256 held1 = _fundLiquiditySide(poolKey.token1, poolKey.id1, amount1Desired);
         (amount0, amount1, liquidity) = IZAMM(ZAMM).addLiquidity{ value: ethIn ? amount0Desired : 0 }(
             poolKey, amount0Desired, amount1Desired, amount0Min, amount1Min, to, deadline
         );
@@ -827,6 +821,33 @@ contract zRouter {
                 uint256 refund = address(this).balance + amount0Desired - before;
                 if (refund != 0) depositFor(address(0), 0, refund, address(this));
             }
+        } else {
+            _refundLiquiditySide(poolKey.token0, poolKey.id0, amount0Desired, held0);
+        }
+        _refundLiquiditySide(poolKey.token1, poolKey.id1, amount1Desired, held1);
+    }
+
+    /// @dev Put `amount` of a token side in the router for zAMM to pull: spent from the router's credit
+    ///      of it when this transaction staged one, otherwise pulled from the caller. Returns the
+    ///      router's balance of the side once funded, the line the refund is measured from.
+    function _fundLiquiditySide(address token, uint256 id, uint256 amount) internal returns (uint256) {
+        if (!_useTransientBalance(address(this), token, id, amount)) {
+            if (id == 0) safeTransferFrom(token, msg.sender, address(this), amount);
+            else IERC6909(token).transferFrom(msg.sender, address(this), id, amount);
+        }
+        return id == 0 ? balanceOf(token) : IERC6909(token).balanceOf(address(this), id);
+    }
+
+    /// @dev Hand back the part of a funded side zAMM did not take. The pool takes what its ratio
+    ///      uses, never more than was funded; a pull past that would reach the resting balance.
+    function _refundLiquiditySide(address token, uint256 id, uint256 funded, uint256 held) internal {
+        uint256 left = id == 0 ? balanceOf(token) : IERC6909(token).balanceOf(address(this), id);
+        require(held - left <= funded, Unauthorized());
+        unchecked {
+            uint256 refund = funded - (held - left);
+            if (refund == 0) return;
+            if (id == 0) safeTransfer(token, msg.sender, refund);
+            else IERC6909(token).transfer(msg.sender, id, refund);
         }
     }
 
@@ -1098,11 +1119,16 @@ contract zRouter {
         uint256 arrived = _changeOver(_restingEth(), address(0));
         if (amount == 0) amount = arrived;
         require(amount <= arrived, Unauthorized());
+        _spendArrivedEth(amount);
         _safeTransferETH(WETH, amount);
-        unchecked {
-            _capEthCredit(arrived - amount);
-        }
         return amount;
+    }
+
+    /// @dev ETH above the resting baseline that no credit claims: the part of `msg.value` this
+    ///      transaction has not spent, which is the change an ETH-input leg owes its caller. Credited ETH
+    ///      is not change; paying it out would leave the credit standing on the resting balance.
+    function _uncreditedEth() internal returns (uint256) {
+        return _changeOver(_restingEth() + _transientBalance(address(0), 0), address(0));
     }
 
     /// @dev Account for a leg about to send `amount` of ETH out of the router (to an executor, to
