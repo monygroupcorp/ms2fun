@@ -191,6 +191,15 @@ describe('clockSkewNote', () => {
     expect(days).toContain('1 day ahead of your clock')
   })
 
+  test('7199s and 7170s both read as "2 hours", never "1 hour 60 minutes"', () => {
+    expect(clockSkewNote({ chainNow: WALL + 7199, wallNow: WALL, timeZone: TZ })).toContain(
+      '2 hours ahead of your clock',
+    )
+    expect(clockSkewNote({ chainNow: WALL + 7170, wallNow: WALL, timeZone: TZ })).toContain(
+      '2 hours ahead of your clock',
+    )
+  })
+
   test('and when it runs behind', () => {
     expect(clockSkewNote({ chainNow: WALL - 600, wallNow: WALL, timeZone: TZ })).toContain(
       '10 minutes behind',
