@@ -443,6 +443,11 @@ A record weighs nothing in its own block, so the sweeper retries in later blocks
 A vault swept every few minutes stays warm and converts without waiting. `contracts/scripts/v4-reference-status.sh`
 (`RPC_URL`, `REGISTRY`, `TOKEN`) reports whether a read works now and, if not, why. It sends nothing.
 
+Fee collection marks the pool too. A Uni vault's `claimFees` and `claimFeesAsDelegate`, and a ZAMM vault's
+`harvest`, record the pool before they sell the vault's token-side fees. If the read would fail, they still
+collect and pay the ETH side, and leave the token in the vault. The next collect that can read the price
+sells it with whatever has arrived since. A claim never reverts because the reference is cold.
+
 The pin works the same way. Setting a V4 reference refuses until the checkpoint can read the window, so run
 `PinLaunchReferences.s.sol --sig 'recordMs2Pool()'` three times, five minutes apart, and have the Timelock
 execute the batch half an hour after the first. Check it first with `v4-reference-status.sh` by pool

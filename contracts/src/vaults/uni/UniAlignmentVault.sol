@@ -386,7 +386,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         // the claim paths keep. Gated on a position existing with incumbents to protect; the first
         // convert has neither, and `_claimVaultFees` returns zero when no fee is owed.
         if (totalShares > 0 && totalLPUnits > 0) {
-            _collectAndAccrueNow();
+            _collectAndAccrueNow(true); // the reference was found ready above
         }
 
         int24 tickLower = TickMath.minUsableTick(v4PoolKey.tickSpacing);
@@ -661,7 +661,9 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
             block.timestamp >= lastVaultFeeCollectionTime + vaultFeeCollectionInterval
                 || lastVaultFeeCollectionTime == 0
         ) {
-            _collectAndAccrueNow();
+            // A claim marks a V4 reference the way a sweep does. One too short of history to price the
+            // token side leaves that side here for a later collect instead of reverting the claim.
+            _collectAndAccrueNow(_referenceReady());
         }
     }
 
@@ -670,7 +672,9 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     ///      pre-weight-change crystallization in `convertAndAddLiquidity` calls this directly, because
     ///      deferring the collect past a share mint dilutes incumbents. `_claimVaultFees` returns zero
     ///      when no fees are owed, so a convert with nothing to crystallize accrues nothing.
-    function _collectAndAccrueNow() internal {
+    ///      `sellTokens` false collects and splits the ETH side only: the alignment-token balance needs the
+    ///      reference to price its sale, and stays in the vault until a collect that can price it.
+    function _collectAndAccrueNow(bool sellTokens) internal {
         (uint256 ethCollected,) = _claimVaultFees();
         // Convert the vault's whole alignment-token balance, not just what this collect returned.
         // `_doSwapAndLP` offers the acquired tokens to the position, which consumes only what the binding
@@ -678,7 +682,9 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         // through `ethUnabsorbed`). The vault holds no alignment token in flight at either call site
         // (this runs before `_doSwapAndLP` inside `convertAndAddLiquidity`, and outside it on the claim
         // paths), so the balance is exactly fees plus residue, and both belong to the 80/19/1 split.
-        uint256 ethFromTokens = _convertVaultFeesToEth(SafeTransferLib.balanceOf(alignmentToken, address(this)));
+        // A balance left by an earlier collect that could not price it is swept up here the same way.
+        uint256 ethFromTokens =
+            sellTokens ? _convertVaultFeesToEth(SafeTransferLib.balanceOf(alignmentToken, address(this))) : 0;
 
         uint256 totalCollected = ethCollected + ethFromTokens;
         if (totalCollected > 0) {
