@@ -10,7 +10,7 @@ import { IENSResolver } from "./interfaces/IENSResolver.sol";
  * @notice ENS controller and versioning system for the ms2.fun decentralized frontend.
  * @dev Note:
  *      - Keeps an append-only release log; each managed ENS node points at any one release.
- *      - Every mutation is `onlyOwner`, and the owner is the DAO's Timelock. UUPS upgradeable.
+ *      - Every mutation is `onlyOwner`, and the owner is the protocol Safe's Timelock. UUPS upgradeable.
  *      - The Gnosis Safe is the ENS registrant; this contract is the controller that sets contenthashes.
  */
 contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {

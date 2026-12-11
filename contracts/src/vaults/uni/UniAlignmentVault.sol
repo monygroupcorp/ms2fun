@@ -50,7 +50,7 @@ interface IERC20Metadata {
 /// - An EIP-1167 clone, set up by {initialize}; the owner is the deploying factory.
 /// - LP fees split 80/19/1: benefactors by share, the registry-pinned target sink, the protocol
 ///   treasury. The bps are constants with no setter.
-/// - Every swap is floored against the DAO-pinned reference pool, so a permissionless caller cannot
+/// - Every swap is floored against the owner-pinned reference pool, so a permissionless caller cannot
 ///   loosen slippage on the vault's own swaps.
 /// - Invariant: `sum(pendingETH) == totalPendingETH`.
 contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignmentVault {
@@ -534,7 +534,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         return (ethCollected, tokenCollected);
     }
 
-    /// @dev Returns the DAO-pinned {ReferencePool} for this (target, token), poking a kind-1 (ZAMM
+    /// @dev Returns the owner-pinned {ReferencePool} for this (target, token), poking a kind-1 (ZAMM
     ///      checkpoint) reference first. Reverts {NoReferencePool} if unset.
     ///
     ///      Note: The poke keeps an in-use checkpoint's averaging window close to its nominal length;

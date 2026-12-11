@@ -89,8 +89,8 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
     }
 
     /**
-     * @notice Initialize the contract with a single owner (DAO address)
-     * @param _owner Address of the DAO or owner
+     * @notice Initialize the contract with a single owner
+     * @param _owner Address of the owner (the protocol Safe/Timelock)
      */
     function initialize(address _owner) public {
         if (_initialized) revert AlreadyInitialized();
@@ -128,7 +128,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
 
     // ==== Agent Management ====
 
-    /// @notice Authorize or deauthorize a protocol agent (DAO only, via Timelock)
+    /// @notice Authorize or deauthorize a protocol agent (owner only, via Timelock)
     function setAgent(address agent, bool authorized) external onlyOwner {
         isAgent[agent] = authorized;
         emit AgentUpdated(agent, authorized);

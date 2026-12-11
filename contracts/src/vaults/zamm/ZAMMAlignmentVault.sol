@@ -150,7 +150,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     uint256 public maxPriceDeviationBps; // default 500 (5%)
 
     // ==== Alignment target binding (set once at init) ====
-    /// @notice Registry holding the DAO-pinned canonical {ReferencePool} the anti-sandwich floor reads.
+    /// @notice Registry holding the owner-pinned canonical {ReferencePool} the anti-sandwich floor reads.
     IAlignmentRegistry public alignmentRegistry;
     /// @notice ID of the alignment target this vault serves; keys the reference-pool lookup.
     uint256 public alignmentTargetId;
@@ -238,7 +238,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         // UniswapVaultPriceValidator so swaps are TWAP-floored.
         priceValidator = IVaultPriceValidator(_priceValidator);
 
-        // Alignment target binding: the anti-sandwich floor resolves the DAO-pinned
+        // Alignment target binding: the anti-sandwich floor resolves the owner-pinned
         // canonical ReferencePool from this registry keyed by (alignmentTargetId, alignmentToken).
         alignmentRegistry = _alignmentRegistry;
         alignmentTargetId = _alignmentTargetId;
@@ -640,7 +640,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit MaxPriceDeviationUpdated(bps);
     }
 
-    /// @dev Returns the DAO-pinned {ReferencePool} for this (target, token), poking it first when it is a
+    /// @dev Returns the owner-pinned {ReferencePool} for this (target, token), poking it first when it is a
     /// kind-1 ZAMM checkpoint. Reverts {NoReferencePool} when unset.
     ///
     /// Note: A checkpoint records only when called, so the poke keeps the floor's averaging window
