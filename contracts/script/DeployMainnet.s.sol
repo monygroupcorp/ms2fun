@@ -86,7 +86,7 @@ contract DeployMainnet is DeployCore {
             token: MS2_TOKEN,
             symbol: "MS2",
             name: "MS2",
-            description: "This platform's own token. A share of every aligned sale buys MS2 and holds it as liquidity.",
+            description: "MS2 (Miladystation2), StationThisBot's original token, migrated from Solana to Ethereum, and now the shared ecosystem token across the noesis and noema launchpads and their generative AI art studio. A share of every aligned sale buys MS2 and holds it as liquidity.",
             deployUniVault: true,
             deployZAMMVault: true,
             communityPayout: address(0),
