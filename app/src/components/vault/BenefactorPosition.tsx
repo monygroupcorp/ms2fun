@@ -54,6 +54,13 @@
  * implements all three of these writes by reverting `NotSupported`, having no tradable shares and
  * no delegation. Its payout path is `claimYieldPurse`, which `VaultPanel` offers on the collection
  * page. See `benefactorPositionAbi` for the alias that records the same boundary.
+ *
+ * `claimFees`/`claimFeesAsDelegate` on `UniAlignmentVault` collect fresh fees before paying — the
+ * SAME read `VaultSweepPanel`'s convert marks a cold V4 reference against. Against one still too
+ * short of history, the claim keeps that record, pays the ETH side of what it collects, and leaves
+ * the token side in the vault for a later claim that can price it; it never reverts for this. ZAMM's
+ * equivalent read is on `harvest`, not `claimFees` (`VaultHarvestPanel`), so the notice below is
+ * Uni-only — on ZAMM, a stuck token balance is the harvest's story to tell, not this claim's.
  */
 import { useCallback, useState } from 'react'
 import { formatEther, isAddress } from 'viem'
@@ -63,6 +70,8 @@ import { forkChainId } from '../../lib/addresses'
 import { truncateAddress } from '../../lib/format'
 import { TxButton } from '../ui/TxButton'
 import { useTxAction } from '../ui/useTxAction'
+import { ReferenceWarmupNotice } from './ReferenceWarmupNotice'
+import type { SweepReference } from './useV4Reference'
 import styles from './BenefactorPosition.module.css'
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as const
@@ -87,9 +96,19 @@ export interface BenefactorPositionProps {
   vault: `0x${string}`
   /** The endowment family reverts every write this panel offers; it renders nothing for one. */
   isEndowment: boolean
+  /** Only a Uni vault's claim marks a V4 reference the way its sweep does; see the notice below. */
+  isUniV4?: boolean
+  reference?: SweepReference
+  now?: number
 }
 
-export function BenefactorPosition({ vault, isEndowment }: BenefactorPositionProps) {
+export function BenefactorPosition({
+  vault,
+  isEndowment,
+  isUniV4 = false,
+  reference,
+  now,
+}: BenefactorPositionProps) {
   const { address: connected } = useAccount()
   const [delegateInput, setDelegateInput] = useState('')
   const [claimForInput, setClaimForInput] = useState('')
@@ -228,6 +247,13 @@ export function BenefactorPosition({ vault, isEndowment }: BenefactorPositionPro
             ? ' While a delegate is set, this pays the delegate below — not this wallet.'
             : ' It pays this wallet.'}
         </p>
+        {isUniV4 && (
+          <ReferenceWarmupNotice
+            reference={reference}
+            now={now}
+            note="A claim right now would pay the ETH side of its fees only; the token side stays in the vault until a later claim can price it."
+          />
+        )}
       </div>
 
       <div className={styles.action} data-testid="vault-position-delegate-action">

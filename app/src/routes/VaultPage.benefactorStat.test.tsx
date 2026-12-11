@@ -31,6 +31,11 @@ vi.mock('../components/vault/CommunityPayoutPanel', () => ({ CommunityPayoutPane
 vi.mock('../components/vault/VaultDeliveries', () => ({ VaultDeliveries: () => null }))
 vi.mock('../components/vault/BenefactorPosition', () => ({ BenefactorPosition: () => null }))
 vi.mock('../components/vault/VaultSweepPanel', () => ({ VaultSweepPanel: () => null }))
+vi.mock('../components/vault/VaultHarvestPanel', () => ({ VaultHarvestPanel: () => null }))
+vi.mock('../components/vault/useV4Reference', () => ({
+  useV4Reference: () => ({ reference: { kind: 'loading' }, refetch: () => {} }),
+}))
+vi.mock('../lib/time/useChainNow', () => ({ useChainNow: () => 0n }))
 vi.mock('../components/MessageFeed', () => ({ MessageFeed: () => null }))
 vi.mock('../components/MessageComposer', () => ({ MessageComposer: () => null }))
 
