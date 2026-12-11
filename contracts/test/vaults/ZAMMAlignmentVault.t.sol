@@ -14,6 +14,9 @@ import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegist
 import { Currency } from "v4-core/types/Currency.sol";
 import { FixedPointMathLib } from "solady/utils/FixedPointMathLib.sol";
 import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
+import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
+import { V4PriceCheckpoint } from "../../src/peripherals/V4PriceCheckpoint.sol";
+import { MockSlot0Manager } from "../mocks/MockSlot0Manager.sol";
 
 contract ZAMMAlignmentVaultTest is Test {
     // Mirror events for expectEmit matching
@@ -1109,6 +1112,55 @@ contract ZAMMAlignmentVaultTest is Test {
         assertEq(vault.harvest(0), 0, "nothing collected");
         assertEq(vault.accumulatedProtocolFees(), 0, "and nothing accrued");
         assertEq(vault.accumulatedTargetFees(), 0, "nor to the target sink");
+    }
+
+    // ── A V4 reference too short of recent history ───────────────────────────
+
+    event ReferenceWarming(address indexed checkpoint, bytes32 indexed poolId, uint32 window);
+
+    bytes32 internal constant V4_POOL_ID = keccak256("v4 reference pool");
+
+    /// @dev Re-pins the token to a kind-2 reference over a checkpoint nobody has recorded.
+    function _pinColdV4Reference() internal returns (V4PriceCheckpoint checkpoint) {
+        checkpoint = new V4PriceCheckpoint(IPoolManager(address(new MockSlot0Manager())));
+        registry.setReferencePool(
+            TARGET_ID,
+            address(alignmentToken),
+            IAlignmentRegistry.ReferencePool({ pool: address(checkpoint), kind: 2, twapWindow: 1800 })
+        );
+        registry.setV4ReferenceLeg(
+            TARGET_ID,
+            address(alignmentToken),
+            IAlignmentRegistry.V4ReferenceLeg({ poolId: V4_POOL_ID, pairToken: address(0), pairTargetId: 0 })
+        );
+    }
+
+    /// @dev Nobody keeps a V4 reference recorded, so a harvest marks it the way a sweep does. One too short of
+    ///      history cannot price the token side's sale: the harvest keeps its mark and leaves the token here
+    ///      instead of reverting, and a later harvest that can price it sells it whole.
+    function test_harvest_againstAColdV4Reference_marksItAndLeavesTheTokenSide() public {
+        uint256 residue = _convertLeavingTokenResidue();
+        assertGt(residue, 0, "no token residual produced - setup wrong");
+        mockZamm.setEthPerToken(1e18);
+        mockZamm.setPool(vault.poolId(), 1, 1, 1e30); // no fee LP: the residue is all there is to collect
+        V4PriceCheckpoint checkpoint = _pinColdV4Reference();
+
+        vm.roll(vm.getBlockNumber() + 1);
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit ReferenceWarming(address(checkpoint), V4_POOL_ID, 1800);
+        assertEq(vault.harvest(0), 0, "nothing priced, nothing sold");
+        assertEq(alignmentToken.balanceOf(address(vault)), residue, "the token side waits in the vault");
+        (, uint16 count) = checkpoint.latest(V4_POOL_ID);
+        assertEq(count, 1, "and the harvest's mark is kept");
+
+        registry.setReferencePool(
+            TARGET_ID,
+            address(alignmentToken),
+            IAlignmentRegistry.ReferencePool({ pool: REF_POOL, kind: 0, twapWindow: 1800 })
+        );
+        vm.roll(vm.getBlockNumber() + 1);
+        assertEq(vault.harvest(0), residue, "a harvest that can price it sells what was left");
+        assertEq(alignmentToken.balanceOf(address(vault)), 0);
     }
 }
 

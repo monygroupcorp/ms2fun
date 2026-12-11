@@ -341,19 +341,14 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         uint256 totalEth = pendingETH;
         if (totalEth == 0) revert NoPendingETH();
         // Before anything reads the price, so a cold V4 reference returns here and keeps its new record.
-        if (!ReferenceQuote.v4Ready(
-                alignmentRegistry,
-                alignmentTargetId,
-                alignmentToken,
-                alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken)
-            )) return 0;
+        if (!_referenceReady()) return 0;
 
         // Crystallize any accrued LP fees into the accumulator at the CURRENT totalContributions BEFORE
         // this convert enlarges it below, so a benefactor arriving in this batch cannot claim a share of
         // fees earned before they joined (mirrors AlignmentEndowmentVault's crystallize-first ordering).
         // Does nothing until incumbents exist; `_harvestAccruedFees` self-returns when no fees have accrued.
         if (totalContributions > 0) {
-            _harvestAccruedFees(0);
+            _harvestAccruedFees(0, true); // the reference was found ready above
         }
 
         address[] memory benefactors = _pendingBenefactors;
@@ -475,7 +470,19 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         if (block.number == _lastHarvestBlock) revert HarvestSameBlock();
         _lastHarvestBlock = block.number;
         if (totalContributions == 0) revert ZeroContributions();
-        return _harvestAccruedFees(minEthOut);
+        // A harvest marks a V4 reference the way a sweep does. One too short of history to price the token
+        // side leaves that side here for a later harvest instead of reverting this one.
+        return _harvestAccruedFees(minEthOut, _referenceReady());
+    }
+
+    /// @dev Whether the reference can price a sale now; a V4 one is recorded first ({ReferenceQuote.v4Ready}).
+    function _referenceReady() internal returns (bool) {
+        return ReferenceQuote.v4Ready(
+            alignmentRegistry,
+            alignmentTargetId,
+            alignmentToken,
+            alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken)
+        );
     }
 
     /// @dev Crystallize accrued LP fees into `accRewardPerContribution` at the CURRENT
@@ -484,8 +491,9 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     ///      cannot dilute incumbents' already-earned fees. The external `harvest` carries the
     ///      same-block and zero-contribution guards; this body carries none, so the call from convert
     ///      is never suppressed. The token→ETH leg is floored to the canonical reference inside
-    ///      `_removeFeeLP`, so a zero `minEthOut` from convert cannot widen slippage.
-    function _harvestAccruedFees(uint256 minEthOut) internal returns (uint256 feesCollected) {
+    ///      `_removeFeeLP`, so a zero `minEthOut` from convert cannot widen slippage. `sellToken` false
+    ///      books the ETH side only and leaves the token side here until a harvest that can price it.
+    function _harvestAccruedFees(uint256 minEthOut, bool sellToken) internal returns (uint256 feesCollected) {
         uint256 lpHeld = IZAMM(zamm).balanceOf(address(this), poolId);
         if (lpHeld == 0) return 0;
 
@@ -508,7 +516,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         // Not an early return on `feeLP == 0`: `_removeFeeLP` also sells the token-side residual the
         // LP add leaves behind, and that residue has no other reader. With no fee LP to burn the call
         // sells whatever token is sitting here, and returns zero when there is none.
-        feesCollected = _removeFeeLP(feeLP, minEthOut);
+        feesCollected = _removeFeeLP(feeLP, minEthOut, sellToken);
         if (feesCollected == 0) return 0;
 
         uint256 afterReward = feesCollected;
@@ -539,7 +547,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit FeesAccumulated(benefactorFees);
     }
 
-    function _removeFeeLP(uint256 feeLP, uint256 minEthOut) private returns (uint256 feesCollected) {
+    function _removeFeeLP(uint256 feeLP, uint256 minEthOut, bool sellToken) private returns (uint256 feesCollected) {
         uint256 ethRemoved;
         if (feeLP != 0) {
             (ethRemoved,) =
@@ -552,7 +560,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         // call site — this runs before `_swapAndAddLiquidity` inside `convertAndAddLiquidity` and
         // outside it on `harvest` — so the balance here is exactly fee token plus residue, and both
         // belong to the same 80/19/1 split.
-        uint256 tokRemoved = IERC20(alignmentToken).balanceOf(address(this));
+        uint256 tokRemoved = sellToken ? IERC20(alignmentToken).balanceOf(address(this)) : 0;
         uint256 swappedEth;
         if (tokRemoved > 0) {
             // Floor the caller's slippage bound to an oracle-derived minimum.
