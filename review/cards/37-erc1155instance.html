@@ -1,0 +1,1095 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>src/factories/erc1155/ERC1155Instance.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 37 of 53 — ERC1155 — the editions factory</div>
+  <header class="top">
+    <h1>src/factories/erc1155/ERC1155Instance.sol</h1>
+    <p class="desc">The clone every ERC1155 edition collection is.</p>
+  </header>
+  
+  <section class="item" data-item="src/factories/erc1155/ERC1155Instance.sol">
+    <div class="item-meta">1020 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.24;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import { Ownable } from "solady/auth/Ownable.sol";</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">import { ReentrancyGuard } from "solady/utils/ReentrancyGuard.sol";</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">import { SmartTransferLib } from "../../libraries/SmartTransferLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">import { IDynamicPricingModule } from "./interfaces/IDynamicPricingModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">import { IGlobalMessageRegistry } from "../../registry/interfaces/IGlobalMessageRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">import { IGatingModule, GatingScope } from "../../gating/IGatingModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">// ── Free mint errors ─────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">error FreeMintDisabled();</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">error FreeMintAlreadyClaimed();</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">error FreeMintExhausted();</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">error FreeMintExceedsSupply();</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code">// ── ERC1155Instance errors ───────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code">error InvalidName();</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">error InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">error Unauthorized();</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">error AmountMustBePositive();</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">error EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">error EditionNotOpen();</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">error EditionClosed();</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">error EditionSoldOut();</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code">error ExceedsWalletLimit();</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code">error InvalidCloseTime();</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code">error EditionAlreadyMinted();</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code">error ExceedsSupply();</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code">error ExceedsMaxCost();</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code">error InsufficientPayment();</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code">error InsufficientBalance();</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code">error InvalidTitle();</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code">error InvalidPrice();</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">error UnlimitedMustHaveZeroSupply();</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code">error LimitedMustHavePositiveSupply();</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code">error DynamicPricingRequiresIncreaseRate();</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code">error EditionLimitReached();</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code">error NoFeesToClaim();</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code">error NoPendingVaultCut();</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code">error LengthMismatch();</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code">error GatingCheckFailed();</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code">error ERC1155RejectedTokens();</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code">error NoDynamicPricingModule();</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code">error OnlyFactory();</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code">error AlreadyInitialized();</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code">/// @dev The clone guard, distinct from `AlreadyInitialized` (the free-mint setup one-shot).</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code">error InstanceAlreadyInitialized();</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">import { Currency } from "v4-core/types/Currency.sol";</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">import { RevenueSplitLib } from "../../shared/libraries/RevenueSplitLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">import { IInstanceLifecycle, TYPE_ERC1155, STATE_MINTING } from "../../interfaces/IInstanceLifecycle.sol";</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">/**</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code"> * @title ERC1155Instance</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code"> * @notice ERC1155 token instance for open edition artists</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code"> * @dev Supports unlimited/limited editions with fixed or dynamic pricing, message system, and withdraw tax</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code"> */</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">// slither-disable-next-line missing-inheritance</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">    // │         Types           │</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">    enum PricingModel {</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">        UNLIMITED, // Unlimited supply, fixed price</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">        LIMITED_FIXED, // Limited supply, fixed price</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">        LIMITED_DYNAMIC // Limited supply, exponential price increase</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">    /// @notice All addresses wired at construction. Passed as one struct to keep the</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">    ///         constructor under the stack-depth limit without via-ir.</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">    struct InstanceInit {</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">        address globalMessageRegistry;</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">        address protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">        address masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">        address gatingModule;</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">        address dynamicPricingModule;</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">        address weth;</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">    struct Edition {</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">        uint256 id;</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">        string pieceTitle;</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">        uint256 basePrice; // Base price for dynamic pricing</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">        uint256 supply; // 0 = unlimited</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">        uint256 minted;</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">        string metadataURI;</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">        PricingModel pricingModel;</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">        uint256 priceIncreaseRate; // For dynamic pricing (basis points, e.g., 100 = 1%)</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">        uint256 openTime; // Unix timestamp; 0 = open immediately</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">    // │      State Variables     │</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">    string public name;</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">    /// @notice Optional collection symbol (ERC1155 has no standard symbol; empty allowed).</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">    string public symbol;</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">    /// @notice ERC-7572 collection-level metadata URI. Single source of truth for this instance's</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">    ///         collection metadata (name/image/etc.) as read by marketplaces and indexers.</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">    string public contractURI;</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">    // slither-disable-next-line immutable-states</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">    address public creator;</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">    // slither-disable-next-line immutable-states</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">    address public factory;</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">    IAlignmentVault public vault;</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">    /// @notice The genesis vault, bound at initialization: what buyers pay in against. Pinned so the</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">    ///         revenue-split family used at settlement cannot diverge from it if `vault` is migrated.</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code">    /// @dev Set once. Immutables live in the runtime code every EIP-1167 clone shares, so per-collection</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code">    ///      values are storage written only by `initialize`, which `_initialized` lets run once.</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code">    ///      Slither's `immutable-states` suggestion does not apply to them.</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">    address public genesisVault;</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">    // slither-disable-next-line immutable-states</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">    IMasterRegistry public masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">    IGlobalMessageRegistry public globalMessageRegistry;</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">    address public protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">    address public weth;</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">    // Customization</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">    string public styleUri;</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">    mapping(uint256 =&gt; Edition) public editions;</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">    mapping(address =&gt; mapping(uint256 =&gt; uint256)) public balanceOf;</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">    mapping(address =&gt; mapping(address =&gt; bool)) public isApprovedForAll;</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">    // slither-disable-next-line immutable-states</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">    IGatingModule public gatingModule;</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">    // slither-disable-next-line immutable-states</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">    IDynamicPricingModule public dynamicPricingModule;</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">    // Free mint, per edition: each edition carries its own allocation, claim counter and per-user</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">    // claimed flag. A wallet may claim one free token per edition, and editions' allocations are</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">    // independent. `gatingScope` is collection-level.</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">    mapping(uint256 =&gt; uint256) public freeMintAllocation;</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">    mapping(uint256 =&gt; uint256) public freeMintsClaimed;</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">    mapping(uint256 =&gt; mapping(address =&gt; bool)) public freeMintClaimed;</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">    GatingScope public gatingScope;</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">    bool private _freeMintInitialized;</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">    bool public agentDelegationEnabled;</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">    // Edition schedule: a close time and a per-wallet ceiling beside `openTime`. They live in side</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">    // mappings, not in `Edition`, because `QueryAggregator.IERC1155EditionReader` declares its own</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">    // copy of that struct and decodes `getEdition` against it, so a new struct field would break</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">    // those reads.</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">    /// @notice Unix timestamp at which an edition stops minting. 0 = never closes.</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">    /// @dev Exclusive: minting reverts AT this timestamp, mirroring `openTime`, which opens at its own.</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">    mapping(uint256 =&gt; uint256) public editionCloseTime;</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">    /// @notice Most tokens of an edition one wallet may take, across the paid and free paths</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">    ///         together. 0 = no ceiling.</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">    mapping(uint256 =&gt; uint256) public editionMaxPerWallet;</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">    /// @notice Tokens of an edition a wallet has MINTED, paid and free together.</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">    /// @dev Not `balanceOf`: a balance falls on transfer, so a ceiling read off it would let one wallet</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">    ///      take the whole edition by emptying itself between mints.</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">    mapping(uint256 =&gt; mapping(address =&gt; uint256)) public editionMintedBy;</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">    uint256 public nextEditionId;</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">    uint256 public totalProceeds; // Total ETH collected from mints</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">    uint256 public totalWithdrawn; // Total ETH passed to withdraw() (prevents double-withdrawal and force-feed attacks)</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">    /// @dev INVARIANT: pendingVaultCut &lt;= address(this).balance at all times.</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">    ///      Failed vault contributions stay in the contract, tracked here so they</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">    ///      cannot be re-withdrawn as artist proceeds.</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">    uint256 public pendingVaultCut;</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">    // Events</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">    event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value);</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">    event TransferBatch(</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">        address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">    );</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code">    event ApprovalForAll(address indexed account, address indexed operator, bool approved);</span></span>
+<span class="row"><a class="ln" data-n="176" href="#" title="Add a note referencing line 176">176</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="177" href="#" title="Add a note referencing line 177">177</a><span class="code">    event EditionAdded(</span></span>
+<span class="row"><a class="ln" data-n="178" href="#" title="Add a note referencing line 178">178</a><span class="code">        uint256 indexed editionId, string pieceTitle, uint256 basePrice, uint256 supply, PricingModel pricingModel</span></span>
+<span class="row"><a class="ln" data-n="179" href="#" title="Add a note referencing line 179">179</a><span class="code">    );</span></span>
+<span class="row"><a class="ln" data-n="180" href="#" title="Add a note referencing line 180">180</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="181" href="#" title="Add a note referencing line 181">181</a><span class="code">    event Minted(address indexed to, uint256 indexed editionId, uint256 amount, uint256 totalCost);</span></span>
+<span class="row"><a class="ln" data-n="182" href="#" title="Add a note referencing line 182">182</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="183" href="#" title="Add a note referencing line 183">183</a><span class="code">    event Withdrawn(address indexed creator, uint256 artistAmount, uint256 vaultCut, uint256 protocolCut);</span></span>
+<span class="row"><a class="ln" data-n="184" href="#" title="Add a note referencing line 184">184</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="185" href="#" title="Add a note referencing line 185">185</a><span class="code">    event VaultContributionFailed(address indexed vault, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="186" href="#" title="Add a note referencing line 186">186</a><span class="code">    event VaultContributionRetried(address indexed vault, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="187" href="#" title="Add a note referencing line 187">187</a><span class="code">    /// @notice The vault's alignment target has been de-curated (`isVaultRegistered` false), so the</span></span>
+<span class="row"><a class="ln" data-n="188" href="#" title="Add a note referencing line 188">188</a><span class="code">    ///         community cut it would have funded was returned to the creator. Withdraw still succeeds.</span></span>
+<span class="row"><a class="ln" data-n="189" href="#" title="Add a note referencing line 189">189</a><span class="code">    /// @dev INVARIANT: de-curation may destroy value; it may not transfer value to the protocol. No</span></span>
+<span class="row"><a class="ln" data-n="190" href="#" title="Add a note referencing line 190">190</a><span class="code">    ///      `isVaultRegistered`-false branch in this contract routes to `protocolTreasury`.</span></span>
+<span class="row"><a class="ln" data-n="191" href="#" title="Add a note referencing line 191">191</a><span class="code">    event VaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="192" href="#" title="Add a note referencing line 192">192</a><span class="code">    /// @notice A vault cut stashed by a failed push was returned to the creator on retry, because the</span></span>
+<span class="row"><a class="ln" data-n="193" href="#" title="Add a note referencing line 193">193</a><span class="code">    ///         vault's alignment target was de-curated while it sat.</span></span>
+<span class="row"><a class="ln" data-n="194" href="#" title="Add a note referencing line 194">194</a><span class="code">    /// @dev Distinct from `VaultCutReturnedToCreator`, which the primary withdraw path emits when a</span></span>
+<span class="row"><a class="ln" data-n="195" href="#" title="Add a note referencing line 195">195</a><span class="code">    ///      cut is returned as it is earned. Only that one is new revenue; a single shared event would</span></span>
+<span class="row"><a class="ln" data-n="196" href="#" title="Add a note referencing line 196">196</a><span class="code">    ///      double-count a cut that was stashed once and returned later.</span></span>
+<span class="row"><a class="ln" data-n="197" href="#" title="Add a note referencing line 197">197</a><span class="code">    event PendingVaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="198" href="#" title="Add a note referencing line 198">198</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="199" href="#" title="Add a note referencing line 199">199</a><span class="code">    event EditionMetadataUpdated(uint256 indexed editionId, string metadataURI);</span></span>
+<span class="row"><a class="ln" data-n="200" href="#" title="Add a note referencing line 200">200</a><span class="code">    /// @dev ERC-1155 required event. Emitted wherever an edition's metadata URI is set: at creation</span></span>
+<span class="row"><a class="ln" data-n="201" href="#" title="Add a note referencing line 201">201</a><span class="code">    ///      (`addEdition`, where it is fixed) and on change (`updateEditionMetadata`). The</span></span>
+<span class="row"><a class="ln" data-n="202" href="#" title="Add a note referencing line 202">202</a><span class="code">    ///      collection-level ERC-7572 `contractURI` is not a per-id URI and is not a site for this.</span></span>
+<span class="row"><a class="ln" data-n="203" href="#" title="Add a note referencing line 203">203</a><span class="code">    event URI(string value, uint256 indexed id);</span></span>
+<span class="row"><a class="ln" data-n="204" href="#" title="Add a note referencing line 204">204</a><span class="code">    event FreeMintClaimed(address indexed user, uint256 indexed editionId);</span></span>
+<span class="row"><a class="ln" data-n="205" href="#" title="Add a note referencing line 205">205</a><span class="code">    /// @dev Emitted when an edition's free-mint allocation is set, at creation or on adjustment.</span></span>
+<span class="row"><a class="ln" data-n="206" href="#" title="Add a note referencing line 206">206</a><span class="code">    event FreeMintAllocationSet(uint256 indexed editionId, uint256 allocation);</span></span>
+<span class="row"><a class="ln" data-n="207" href="#" title="Add a note referencing line 207">207</a><span class="code">    /// @dev Emitted when an edition's close time or per-wallet ceiling is set, at creation or on</span></span>
+<span class="row"><a class="ln" data-n="208" href="#" title="Add a note referencing line 208">208</a><span class="code">    ///      reschedule. Always carries both, so one event is the whole schedule.</span></span>
+<span class="row"><a class="ln" data-n="209" href="#" title="Add a note referencing line 209">209</a><span class="code">    event EditionScheduleSet(uint256 indexed editionId, uint256 closeTime, uint256 maxPerWallet);</span></span>
+<span class="row"><a class="ln" data-n="210" href="#" title="Add a note referencing line 210">210</a><span class="code">    event ContractURIUpdated();</span></span>
+<span class="row"><a class="ln" data-n="211" href="#" title="Add a note referencing line 211">211</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="212" href="#" title="Add a note referencing line 212">212</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="213" href="#" title="Add a note referencing line 213">213</a><span class="code">    // │      Constructor        │</span></span>
+<span class="row"><a class="ln" data-n="214" href="#" title="Add a note referencing line 214">214</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="215" href="#" title="Add a note referencing line 215">215</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="216" href="#" title="Add a note referencing line 216">216</a><span class="code">    // ── Clone guard ───────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="217" href="#" title="Add a note referencing line 217">217</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="218" href="#" title="Add a note referencing line 218">218</a><span class="code">    /// @dev True for the implementation from the moment it is deployed, and for a clone from the</span></span>
+<span class="row"><a class="ln" data-n="219" href="#" title="Add a note referencing line 219">219</a><span class="code">    ///      moment the factory initializes it.</span></span>
+<span class="row"><a class="ln" data-n="220" href="#" title="Add a note referencing line 220">220</a><span class="code">    bool private _initialized;</span></span>
+<span class="row"><a class="ln" data-n="221" href="#" title="Add a note referencing line 221">221</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="222" href="#" title="Add a note referencing line 222">222</a><span class="code">    /// @notice Locks the implementation this file deploys directly.</span></span>
+<span class="row"><a class="ln" data-n="223" href="#" title="Add a note referencing line 223">223</a><span class="code">    /// @dev Collections are EIP-1167 clones of one implementation, and an uninitialized</span></span>
+<span class="row"><a class="ln" data-n="224" href="#" title="Add a note referencing line 224">224</a><span class="code">    ///      implementation could be initialized and owned by anyone. Setting the flag in the</span></span>
+<span class="row"><a class="ln" data-n="225" href="#" title="Add a note referencing line 225">225</a><span class="code">    ///      constructor leaves clones, whose storage starts empty, as the only contracts `initialize`</span></span>
+<span class="row"><a class="ln" data-n="226" href="#" title="Add a note referencing line 226">226</a><span class="code">    ///      can run on.</span></span>
+<span class="row"><a class="ln" data-n="227" href="#" title="Add a note referencing line 227">227</a><span class="code">    constructor() {</span></span>
+<span class="row"><a class="ln" data-n="228" href="#" title="Add a note referencing line 228">228</a><span class="code">        _initialized = true;</span></span>
+<span class="row"><a class="ln" data-n="229" href="#" title="Add a note referencing line 229">229</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="230" href="#" title="Add a note referencing line 230">230</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="231" href="#" title="Add a note referencing line 231">231</a><span class="code">    /// @notice Bind a freshly cloned instance to its collection. Called by the factory in the same</span></span>
+<span class="row"><a class="ln" data-n="232" href="#" title="Add a note referencing line 232">232</a><span class="code">    ///         transaction that deploys the clone, so there is no window in which an uninitialized</span></span>
+<span class="row"><a class="ln" data-n="233" href="#" title="Add a note referencing line 233">233</a><span class="code">    ///         clone exists at a known address for anyone else to claim.</span></span>
+<span class="row"><a class="ln" data-n="234" href="#" title="Add a note referencing line 234">234</a><span class="code">    function initialize(</span></span>
+<span class="row"><a class="ln" data-n="235" href="#" title="Add a note referencing line 235">235</a><span class="code">        string calldata _name,</span></span>
+<span class="row"><a class="ln" data-n="236" href="#" title="Add a note referencing line 236">236</a><span class="code">        address _creator,</span></span>
+<span class="row"><a class="ln" data-n="237" href="#" title="Add a note referencing line 237">237</a><span class="code">        address _factory,</span></span>
+<span class="row"><a class="ln" data-n="238" href="#" title="Add a note referencing line 238">238</a><span class="code">        address _vault,</span></span>
+<span class="row"><a class="ln" data-n="239" href="#" title="Add a note referencing line 239">239</a><span class="code">        string calldata _styleUri,</span></span>
+<span class="row"><a class="ln" data-n="240" href="#" title="Add a note referencing line 240">240</a><span class="code">        InstanceInit calldata _init,</span></span>
+<span class="row"><a class="ln" data-n="241" href="#" title="Add a note referencing line 241">241</a><span class="code">        bool _agentCreated,</span></span>
+<span class="row"><a class="ln" data-n="242" href="#" title="Add a note referencing line 242">242</a><span class="code">        string calldata _metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="243" href="#" title="Add a note referencing line 243">243</a><span class="code">        string calldata _symbol</span></span>
+<span class="row"><a class="ln" data-n="244" href="#" title="Add a note referencing line 244">244</a><span class="code">    ) external {</span></span>
+<span class="row"><a class="ln" data-n="245" href="#" title="Add a note referencing line 245">245</a><span class="code">        if (_initialized) revert InstanceAlreadyInitialized();</span></span>
+<span class="row"><a class="ln" data-n="246" href="#" title="Add a note referencing line 246">246</a><span class="code">        _initialized = true;</span></span>
+<span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">        if (bytes(_name).length == 0) revert InvalidName();</span></span>
+<span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">        if (_creator == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">        if (_factory == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">        if (_vault == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">        if (_init.globalMessageRegistry == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">        _initializeOwner(_creator);</span></span>
+<span class="row"><a class="ln" data-n="255" href="#" title="Add a note referencing line 255">255</a><span class="code">        name = _name;</span></span>
+<span class="row"><a class="ln" data-n="256" href="#" title="Add a note referencing line 256">256</a><span class="code">        // symbol is OPTIONAL for ERC1155 (no empty-check, unlike ERC721's InvalidSymbol).</span></span>
+<span class="row"><a class="ln" data-n="257" href="#" title="Add a note referencing line 257">257</a><span class="code">        symbol = _symbol;</span></span>
+<span class="row"><a class="ln" data-n="258" href="#" title="Add a note referencing line 258">258</a><span class="code">        contractURI = _metadataURI;</span></span>
+<span class="row"><a class="ln" data-n="259" href="#" title="Add a note referencing line 259">259</a><span class="code">        creator = _creator;</span></span>
+<span class="row"><a class="ln" data-n="260" href="#" title="Add a note referencing line 260">260</a><span class="code">        factory = _factory;</span></span>
+<span class="row"><a class="ln" data-n="261" href="#" title="Add a note referencing line 261">261</a><span class="code">        vault = IAlignmentVault(payable(_vault));</span></span>
+<span class="row"><a class="ln" data-n="262" href="#" title="Add a note referencing line 262">262</a><span class="code">        genesisVault = _vault;</span></span>
+<span class="row"><a class="ln" data-n="263" href="#" title="Add a note referencing line 263">263</a><span class="code">        masterRegistry = IMasterRegistry(_init.masterRegistry);</span></span>
+<span class="row"><a class="ln" data-n="264" href="#" title="Add a note referencing line 264">264</a><span class="code">        globalMessageRegistry = IGlobalMessageRegistry(_init.globalMessageRegistry);</span></span>
+<span class="row"><a class="ln" data-n="265" href="#" title="Add a note referencing line 265">265</a><span class="code">        protocolTreasury = _init.protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="266" href="#" title="Add a note referencing line 266">266</a><span class="code">        weth = _init.weth;</span></span>
+<span class="row"><a class="ln" data-n="267" href="#" title="Add a note referencing line 267">267</a><span class="code">        styleUri = _styleUri;</span></span>
+<span class="row"><a class="ln" data-n="268" href="#" title="Add a note referencing line 268">268</a><span class="code">        nextEditionId = 1;</span></span>
+<span class="row"><a class="ln" data-n="269" href="#" title="Add a note referencing line 269">269</a><span class="code">        if (_init.gatingModule != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="270" href="#" title="Add a note referencing line 270">270</a><span class="code">            gatingModule = IGatingModule(_init.gatingModule);</span></span>
+<span class="row"><a class="ln" data-n="271" href="#" title="Add a note referencing line 271">271</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="272" href="#" title="Add a note referencing line 272">272</a><span class="code">        if (_init.dynamicPricingModule != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="273" href="#" title="Add a note referencing line 273">273</a><span class="code">            dynamicPricingModule = IDynamicPricingModule(_init.dynamicPricingModule);</span></span>
+<span class="row"><a class="ln" data-n="274" href="#" title="Add a note referencing line 274">274</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="275" href="#" title="Add a note referencing line 275">275</a><span class="code">        emit StateChanged(STATE_MINTING);</span></span>
+<span class="row"><a class="ln" data-n="276" href="#" title="Add a note referencing line 276">276</a><span class="code">        agentDelegationEnabled = _agentCreated;</span></span>
+<span class="row"><a class="ln" data-n="277" href="#" title="Add a note referencing line 277">277</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="278" href="#" title="Add a note referencing line 278">278</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="279" href="#" title="Add a note referencing line 279">279</a><span class="code">    /// @notice Update the ERC-7572 collection metadata URI. Owner-only.</span></span>
+<span class="row"><a class="ln" data-n="280" href="#" title="Add a note referencing line 280">280</a><span class="code">    function setContractURI(string calldata newContractURI) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="281" href="#" title="Add a note referencing line 281">281</a><span class="code">        contractURI = newContractURI;</span></span>
+<span class="row"><a class="ln" data-n="282" href="#" title="Add a note referencing line 282">282</a><span class="code">        emit ContractURIUpdated();</span></span>
+<span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">    /// @notice Accept ETH pushed by alignment vaults when fees are claimed.</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">    /// @dev Alignment vaults pay the benefactor (this instance) via a raw ETH push</span></span>
+<span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">    ///      (payable(recipient).call{value}("")). Without a receive() that push fails and</span></span>
+<span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">    ///      claimFees()/claimAllFees() revert TransferFailed, stranding the fees as unclaimable.</span></span>
+<span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">    ///      Force-fed ETH is contained: withdraw() is capped at totalProceeds - totalWithdrawn</span></span>
+<span class="row"><a class="ln" data-n="290" href="#" title="Add a note referencing line 290">290</a><span class="code">    ///      (mint proceeds only), so a direct transfer here cannot inflate creator withdrawals.</span></span>
+<span class="row"><a class="ln" data-n="291" href="#" title="Add a note referencing line 291">291</a><span class="code">    receive() external payable { }</span></span>
+<span class="row"><a class="ln" data-n="292" href="#" title="Add a note referencing line 292">292</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="293" href="#" title="Add a note referencing line 293">293</a><span class="code">    // ── IInstanceLifecycle ─────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="294" href="#" title="Add a note referencing line 294">294</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="295" href="#" title="Add a note referencing line 295">295</a><span class="code">    function instanceType() external pure override returns (bytes32) {</span></span>
+<span class="row"><a class="ln" data-n="296" href="#" title="Add a note referencing line 296">296</a><span class="code">        return TYPE_ERC1155;</span></span>
+<span class="row"><a class="ln" data-n="297" href="#" title="Add a note referencing line 297">297</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="298" href="#" title="Add a note referencing line 298">298</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="299" href="#" title="Add a note referencing line 299">299</a><span class="code">    // ── Free mint ─────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="300" href="#" title="Add a note referencing line 300">300</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="301" href="#" title="Add a note referencing line 301">301</a><span class="code">    /// @notice Set the collection-level gating scope. Called by the factory once after construction.</span></span>
+<span class="row"><a class="ln" data-n="302" href="#" title="Add a note referencing line 302">302</a><span class="code">    /// @dev Free-mint allocation is per edition, set by `addEdition`'s `freeMintAlloc` or</span></span>
+<span class="row"><a class="ln" data-n="303" href="#" title="Add a note referencing line 303">303</a><span class="code">    ///      `setEditionFreeMintAllocation`. Editions do not exist at create time, so only the</span></span>
+<span class="row"><a class="ln" data-n="304" href="#" title="Add a note referencing line 304">304</a><span class="code">    ///      collection-level gating `scope` is stored here; `ERC1155Factory` rejects a non-zero</span></span>
+<span class="row"><a class="ln" data-n="305" href="#" title="Add a note referencing line 305">305</a><span class="code">    ///      `FreeMintParams.allocation`.</span></span>
+<span class="row"><a class="ln" data-n="306" href="#" title="Add a note referencing line 306">306</a><span class="code">    function initializeFreeMint(GatingScope scope) external {</span></span>
+<span class="row"><a class="ln" data-n="307" href="#" title="Add a note referencing line 307">307</a><span class="code">        if (msg.sender != factory) revert OnlyFactory();</span></span>
+<span class="row"><a class="ln" data-n="308" href="#" title="Add a note referencing line 308">308</a><span class="code">        if (_freeMintInitialized) revert AlreadyInitialized();</span></span>
+<span class="row"><a class="ln" data-n="309" href="#" title="Add a note referencing line 309">309</a><span class="code">        _freeMintInitialized = true;</span></span>
+<span class="row"><a class="ln" data-n="310" href="#" title="Add a note referencing line 310">310</a><span class="code">        gatingScope = scope;</span></span>
+<span class="row"><a class="ln" data-n="311" href="#" title="Add a note referencing line 311">311</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="312" href="#" title="Add a note referencing line 312">312</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="313" href="#" title="Add a note referencing line 313">313</a><span class="code">    /// @notice Toggle agent delegation for this instance</span></span>
+<span class="row"><a class="ln" data-n="314" href="#" title="Add a note referencing line 314">314</a><span class="code">    function setAgentDelegation(bool enabled) external {</span></span>
+<span class="row"><a class="ln" data-n="315" href="#" title="Add a note referencing line 315">315</a><span class="code">        if (msg.sender != owner()) revert Unauthorized();</span></span>
+<span class="row"><a class="ln" data-n="316" href="#" title="Add a note referencing line 316">316</a><span class="code">        agentDelegationEnabled = enabled;</span></span>
+<span class="row"><a class="ln" data-n="317" href="#" title="Add a note referencing line 317">317</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="318" href="#" title="Add a note referencing line 318">318</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="319" href="#" title="Add a note referencing line 319">319</a><span class="code">    /// @notice Claim one free token of a specified edition at zero ETH cost.</span></span>
+<span class="row"><a class="ln" data-n="320" href="#" title="Add a note referencing line 320">320</a><span class="code">    /// @param editionId  The edition to claim from. Must exist.</span></span>
+<span class="row"><a class="ln" data-n="321" href="#" title="Add a note referencing line 321">321</a><span class="code">    /// @param gatingData Passed to gatingModule.canMint if scope requires it.</span></span>
+<span class="row"><a class="ln" data-n="322" href="#" title="Add a note referencing line 322">322</a><span class="code">    // slither-disable-next-line reentrancy-benign,reentrancy-no-eth,unused-return</span></span>
+<span class="row"><a class="ln" data-n="323" href="#" title="Add a note referencing line 323">323</a><span class="code">    function claimFreeMint(uint256 editionId, bytes calldata gatingData) external nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="324" href="#" title="Add a note referencing line 324">324</a><span class="code">        uint256 alloc = freeMintAllocation[editionId];</span></span>
+<span class="row"><a class="ln" data-n="325" href="#" title="Add a note referencing line 325">325</a><span class="code">        if (alloc == 0) revert FreeMintDisabled();</span></span>
+<span class="row"><a class="ln" data-n="326" href="#" title="Add a note referencing line 326">326</a><span class="code">        if (freeMintClaimed[editionId][msg.sender]) revert FreeMintAlreadyClaimed();</span></span>
+<span class="row"><a class="ln" data-n="327" href="#" title="Add a note referencing line 327">327</a><span class="code">        if (freeMintsClaimed[editionId] &gt;= alloc) revert FreeMintExhausted();</span></span>
+<span class="row"><a class="ln" data-n="328" href="#" title="Add a note referencing line 328">328</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="329" href="#" title="Add a note referencing line 329">329</a><span class="code">        Edition storage edition = editions[editionId];</span></span>
+<span class="row"><a class="ln" data-n="330" href="#" title="Add a note referencing line 330">330</a><span class="code">        if (bytes(edition.pieceTitle).length == 0) revert EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="331" href="#" title="Add a note referencing line 331">331</a><span class="code">        // The open time gates the free path as it does `mint`. The gating block below is skipped</span></span>
+<span class="row"><a class="ln" data-n="332" href="#" title="Add a note referencing line 332">332</a><span class="code">        // with no gating module or under PAID_ONLY scope, so `openTime` is then the only guard</span></span>
+<span class="row"><a class="ln" data-n="333" href="#" title="Add a note referencing line 333">333</a><span class="code">        // against draining the allocation before the public open.</span></span>
+<span class="row"><a class="ln" data-n="334" href="#" title="Add a note referencing line 334">334</a><span class="code">        if (edition.openTime != 0 &amp;&amp; block.timestamp &lt; edition.openTime) revert EditionNotOpen();</span></span>
+<span class="row"><a class="ln" data-n="335" href="#" title="Add a note referencing line 335">335</a><span class="code">        // The free allocation is part of the drop, so it ends when the edition closes.</span></span>
+<span class="row"><a class="ln" data-n="336" href="#" title="Add a note referencing line 336">336</a><span class="code">        uint256 closeTime = editionCloseTime[editionId];</span></span>
+<span class="row"><a class="ln" data-n="337" href="#" title="Add a note referencing line 337">337</a><span class="code">        if (closeTime != 0 &amp;&amp; block.timestamp &gt;= closeTime) revert EditionClosed();</span></span>
+<span class="row"><a class="ln" data-n="338" href="#" title="Add a note referencing line 338">338</a><span class="code">        // The per-wallet ceiling spans both paths, so a free claim spends one against it.</span></span>
+<span class="row"><a class="ln" data-n="339" href="#" title="Add a note referencing line 339">339</a><span class="code">        uint256 maxPerWallet = editionMaxPerWallet[editionId];</span></span>
+<span class="row"><a class="ln" data-n="340" href="#" title="Add a note referencing line 340">340</a><span class="code">        if (maxPerWallet != 0 &amp;&amp; editionMintedBy[editionId][msg.sender] + 1 &gt; maxPerWallet) {</span></span>
+<span class="row"><a class="ln" data-n="341" href="#" title="Add a note referencing line 341">341</a><span class="code">            revert ExceedsWalletLimit();</span></span>
+<span class="row"><a class="ln" data-n="342" href="#" title="Add a note referencing line 342">342</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">        if (edition.supply &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">            if (edition.minted &gt;= edition.supply) revert EditionSoldOut();</span></span>
+<span class="row"><a class="ln" data-n="345" href="#" title="Add a note referencing line 345">345</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="346" href="#" title="Add a note referencing line 346">346</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="347" href="#" title="Add a note referencing line 347">347</a><span class="code">        if (address(gatingModule) != address(0) &amp;&amp; gatingScope != GatingScope.PAID_ONLY) {</span></span>
+<span class="row"><a class="ln" data-n="348" href="#" title="Add a note referencing line 348">348</a><span class="code">            (bool allowed,) = gatingModule.canMint(msg.sender, editionId, 1, edition.openTime, gatingData);</span></span>
+<span class="row"><a class="ln" data-n="349" href="#" title="Add a note referencing line 349">349</a><span class="code">            if (!allowed) revert GatingCheckFailed();</span></span>
+<span class="row"><a class="ln" data-n="350" href="#" title="Add a note referencing line 350">350</a><span class="code">            gatingModule.onMint(msg.sender, editionId, 1);</span></span>
+<span class="row"><a class="ln" data-n="351" href="#" title="Add a note referencing line 351">351</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="352" href="#" title="Add a note referencing line 352">352</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="353" href="#" title="Add a note referencing line 353">353</a><span class="code">        freeMintClaimed[editionId][msg.sender] = true;</span></span>
+<span class="row"><a class="ln" data-n="354" href="#" title="Add a note referencing line 354">354</a><span class="code">        freeMintsClaimed[editionId]++;</span></span>
+<span class="row"><a class="ln" data-n="355" href="#" title="Add a note referencing line 355">355</a><span class="code">        edition.minted++;</span></span>
+<span class="row"><a class="ln" data-n="356" href="#" title="Add a note referencing line 356">356</a><span class="code">        editionMintedBy[editionId][msg.sender]++;</span></span>
+<span class="row"><a class="ln" data-n="357" href="#" title="Add a note referencing line 357">357</a><span class="code">        balanceOf[msg.sender][editionId]++;</span></span>
+<span class="row"><a class="ln" data-n="358" href="#" title="Add a note referencing line 358">358</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="359" href="#" title="Add a note referencing line 359">359</a><span class="code">        emit FreeMintClaimed(msg.sender, editionId);</span></span>
+<span class="row"><a class="ln" data-n="360" href="#" title="Add a note referencing line 360">360</a><span class="code">        emit TransferSingle(msg.sender, address(0), msg.sender, editionId, 1);</span></span>
+<span class="row"><a class="ln" data-n="361" href="#" title="Add a note referencing line 361">361</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="362" href="#" title="Add a note referencing line 362">362</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="363" href="#" title="Add a note referencing line 363">363</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="364" href="#" title="Add a note referencing line 364">364</a><span class="code">    // │   Edition Management    │</span></span>
+<span class="row"><a class="ln" data-n="365" href="#" title="Add a note referencing line 365">365</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="366" href="#" title="Add a note referencing line 366">366</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="367" href="#" title="Add a note referencing line 367">367</a><span class="code">    /// @dev The owner-or-delegated-agent check every edition-management entry point shares.</span></span>
+<span class="row"><a class="ln" data-n="368" href="#" title="Add a note referencing line 368">368</a><span class="code">    function _requireOwnerOrAgent() private view {</span></span>
+<span class="row"><a class="ln" data-n="369" href="#" title="Add a note referencing line 369">369</a><span class="code">        if (msg.sender == owner()) return; // Owner always allowed</span></span>
+<span class="row"><a class="ln" data-n="370" href="#" title="Add a note referencing line 370">370</a><span class="code">        // Direct agent call when delegation is on (non-custodial config)</span></span>
+<span class="row"><a class="ln" data-n="371" href="#" title="Add a note referencing line 371">371</a><span class="code">        if (agentDelegationEnabled &amp;&amp; masterRegistry.isAgent(msg.sender)) return;</span></span>
+<span class="row"><a class="ln" data-n="372" href="#" title="Add a note referencing line 372">372</a><span class="code">        revert Unauthorized();</span></span>
+<span class="row"><a class="ln" data-n="373" href="#" title="Add a note referencing line 373">373</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="374" href="#" title="Add a note referencing line 374">374</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="375" href="#" title="Add a note referencing line 375">375</a><span class="code">    /// @dev A close time must fall after the edition opens, so an edition is never created or</span></span>
+<span class="row"><a class="ln" data-n="376" href="#" title="Add a note referencing line 376">376</a><span class="code">    ///      rescheduled into a window already over. `openTime == 0` means open now, so the comparison</span></span>
+<span class="row"><a class="ln" data-n="377" href="#" title="Add a note referencing line 377">377</a><span class="code">    ///      is against the current block there. `closeTime == 0` never closes and is always allowed.</span></span>
+<span class="row"><a class="ln" data-n="378" href="#" title="Add a note referencing line 378">378</a><span class="code">    function _validateSchedule(uint256 openTime, uint256 closeTime) private view {</span></span>
+<span class="row"><a class="ln" data-n="379" href="#" title="Add a note referencing line 379">379</a><span class="code">        if (closeTime == 0) return;</span></span>
+<span class="row"><a class="ln" data-n="380" href="#" title="Add a note referencing line 380">380</a><span class="code">        uint256 opensAt = openTime == 0 ? block.timestamp : openTime;</span></span>
+<span class="row"><a class="ln" data-n="381" href="#" title="Add a note referencing line 381">381</a><span class="code">        if (closeTime &lt;= opensAt) revert InvalidCloseTime();</span></span>
+<span class="row"><a class="ln" data-n="382" href="#" title="Add a note referencing line 382">382</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="383" href="#" title="Add a note referencing line 383">383</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="384" href="#" title="Add a note referencing line 384">384</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="385" href="#" title="Add a note referencing line 385">385</a><span class="code">     * @notice Add a new edition, with the schedule it runs to.</span></span>
+<span class="row"><a class="ln" data-n="386" href="#" title="Add a note referencing line 386">386</a><span class="code">     * @param pieceTitle Title of the piece</span></span>
+<span class="row"><a class="ln" data-n="387" href="#" title="Add a note referencing line 387">387</a><span class="code">     * @param basePrice Base price (for fixed) or starting price (for dynamic)</span></span>
+<span class="row"><a class="ln" data-n="388" href="#" title="Add a note referencing line 388">388</a><span class="code">     * @param supply Supply limit (0 = unlimited)</span></span>
+<span class="row"><a class="ln" data-n="389" href="#" title="Add a note referencing line 389">389</a><span class="code">     * @param metadataURI Metadata URI for the edition</span></span>
+<span class="row"><a class="ln" data-n="390" href="#" title="Add a note referencing line 390">390</a><span class="code">     * @param pricingModel Pricing model (UNLIMITED, LIMITED_FIXED, LIMITED_DYNAMIC)</span></span>
+<span class="row"><a class="ln" data-n="391" href="#" title="Add a note referencing line 391">391</a><span class="code">     * @param priceIncreaseRate Price increase rate in basis points (for dynamic pricing)</span></span>
+<span class="row"><a class="ln" data-n="392" href="#" title="Add a note referencing line 392">392</a><span class="code">     * @param openTime Unix timestamp; 0 = open immediately</span></span>
+<span class="row"><a class="ln" data-n="393" href="#" title="Add a note referencing line 393">393</a><span class="code">     * @param freeMintAlloc Per-edition free-mint allocation (0 = no free mints). Reserved from supply:</span></span>
+<span class="row"><a class="ln" data-n="394" href="#" title="Add a note referencing line 394">394</a><span class="code">     *        for a limited edition (supply &gt; 0) it must be &lt;= supply, so free claims come out of the</span></span>
+<span class="row"><a class="ln" data-n="395" href="#" title="Add a note referencing line 395">395</a><span class="code">     *        edition's supply; an unlimited edition (supply == 0) accepts any allocation.</span></span>
+<span class="row"><a class="ln" data-n="396" href="#" title="Add a note referencing line 396">396</a><span class="code">     * @param closeTime Unix timestamp at which minting stops; 0 = never closes. Must fall after the</span></span>
+<span class="row"><a class="ln" data-n="397" href="#" title="Add a note referencing line 397">397</a><span class="code">     *        edition opens.</span></span>
+<span class="row"><a class="ln" data-n="398" href="#" title="Add a note referencing line 398">398</a><span class="code">     * @param maxPerWallet Most tokens one wallet may mint of this edition, paid and free together;</span></span>
+<span class="row"><a class="ln" data-n="399" href="#" title="Add a note referencing line 399">399</a><span class="code">     *        0 = no ceiling.</span></span>
+<span class="row"><a class="ln" data-n="400" href="#" title="Add a note referencing line 400">400</a><span class="code">     * @dev The schedule is set in the creating transaction, so the edition is never live and</span></span>
+<span class="row"><a class="ln" data-n="401" href="#" title="Add a note referencing line 401">401</a><span class="code">     *      unbounded. It stays correctable until the first mint via `setEditionSchedule`.</span></span>
+<span class="row"><a class="ln" data-n="402" href="#" title="Add a note referencing line 402">402</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="403" href="#" title="Add a note referencing line 403">403</a><span class="code">    function addEdition(</span></span>
+<span class="row"><a class="ln" data-n="404" href="#" title="Add a note referencing line 404">404</a><span class="code">        string memory pieceTitle,</span></span>
+<span class="row"><a class="ln" data-n="405" href="#" title="Add a note referencing line 405">405</a><span class="code">        uint256 basePrice,</span></span>
+<span class="row"><a class="ln" data-n="406" href="#" title="Add a note referencing line 406">406</a><span class="code">        uint256 supply,</span></span>
+<span class="row"><a class="ln" data-n="407" href="#" title="Add a note referencing line 407">407</a><span class="code">        string memory metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="408" href="#" title="Add a note referencing line 408">408</a><span class="code">        PricingModel pricingModel,</span></span>
+<span class="row"><a class="ln" data-n="409" href="#" title="Add a note referencing line 409">409</a><span class="code">        uint256 priceIncreaseRate,</span></span>
+<span class="row"><a class="ln" data-n="410" href="#" title="Add a note referencing line 410">410</a><span class="code">        uint256 openTime,</span></span>
+<span class="row"><a class="ln" data-n="411" href="#" title="Add a note referencing line 411">411</a><span class="code">        uint256 freeMintAlloc,</span></span>
+<span class="row"><a class="ln" data-n="412" href="#" title="Add a note referencing line 412">412</a><span class="code">        uint256 closeTime,</span></span>
+<span class="row"><a class="ln" data-n="413" href="#" title="Add a note referencing line 413">413</a><span class="code">        uint256 maxPerWallet</span></span>
+<span class="row"><a class="ln" data-n="414" href="#" title="Add a note referencing line 414">414</a><span class="code">    ) external {</span></span>
+<span class="row"><a class="ln" data-n="415" href="#" title="Add a note referencing line 415">415</a><span class="code">        _requireOwnerOrAgent();</span></span>
+<span class="row"><a class="ln" data-n="416" href="#" title="Add a note referencing line 416">416</a><span class="code">        if (bytes(pieceTitle).length == 0) revert InvalidTitle();</span></span>
+<span class="row"><a class="ln" data-n="417" href="#" title="Add a note referencing line 417">417</a><span class="code">        if (basePrice == 0) revert InvalidPrice();</span></span>
+<span class="row"><a class="ln" data-n="418" href="#" title="Add a note referencing line 418">418</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="419" href="#" title="Add a note referencing line 419">419</a><span class="code">        if (pricingModel == PricingModel.UNLIMITED) {</span></span>
+<span class="row"><a class="ln" data-n="420" href="#" title="Add a note referencing line 420">420</a><span class="code">            if (supply != 0) revert UnlimitedMustHaveZeroSupply();</span></span>
+<span class="row"><a class="ln" data-n="421" href="#" title="Add a note referencing line 421">421</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="422" href="#" title="Add a note referencing line 422">422</a><span class="code">            if (supply == 0) revert LimitedMustHavePositiveSupply();</span></span>
+<span class="row"><a class="ln" data-n="423" href="#" title="Add a note referencing line 423">423</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="424" href="#" title="Add a note referencing line 424">424</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="425" href="#" title="Add a note referencing line 425">425</a><span class="code">        if (pricingModel == PricingModel.LIMITED_DYNAMIC) {</span></span>
+<span class="row"><a class="ln" data-n="426" href="#" title="Add a note referencing line 426">426</a><span class="code">            if (address(dynamicPricingModule) == address(0)) revert NoDynamicPricingModule();</span></span>
+<span class="row"><a class="ln" data-n="427" href="#" title="Add a note referencing line 427">427</a><span class="code">            if (priceIncreaseRate == 0) revert DynamicPricingRequiresIncreaseRate();</span></span>
+<span class="row"><a class="ln" data-n="428" href="#" title="Add a note referencing line 428">428</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="429" href="#" title="Add a note referencing line 429">429</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="430" href="#" title="Add a note referencing line 430">430</a><span class="code">        // Reserve-from-supply cap: free allocation is drawn from a limited edition's supply.</span></span>
+<span class="row"><a class="ln" data-n="431" href="#" title="Add a note referencing line 431">431</a><span class="code">        if (supply &gt; 0 &amp;&amp; freeMintAlloc &gt; supply) revert FreeMintExceedsSupply();</span></span>
+<span class="row"><a class="ln" data-n="432" href="#" title="Add a note referencing line 432">432</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="433" href="#" title="Add a note referencing line 433">433</a><span class="code">        _validateSchedule(openTime, closeTime);</span></span>
+<span class="row"><a class="ln" data-n="434" href="#" title="Add a note referencing line 434">434</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="435" href="#" title="Add a note referencing line 435">435</a><span class="code">        if (nextEditionId &gt; type(uint32).max) revert EditionLimitReached();</span></span>
+<span class="row"><a class="ln" data-n="436" href="#" title="Add a note referencing line 436">436</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="437" href="#" title="Add a note referencing line 437">437</a><span class="code">        uint256 editionId = nextEditionId++;</span></span>
+<span class="row"><a class="ln" data-n="438" href="#" title="Add a note referencing line 438">438</a><span class="code">        editions[editionId] = Edition({</span></span>
+<span class="row"><a class="ln" data-n="439" href="#" title="Add a note referencing line 439">439</a><span class="code">            id: editionId,</span></span>
+<span class="row"><a class="ln" data-n="440" href="#" title="Add a note referencing line 440">440</a><span class="code">            pieceTitle: pieceTitle,</span></span>
+<span class="row"><a class="ln" data-n="441" href="#" title="Add a note referencing line 441">441</a><span class="code">            basePrice: basePrice,</span></span>
+<span class="row"><a class="ln" data-n="442" href="#" title="Add a note referencing line 442">442</a><span class="code">            supply: supply,</span></span>
+<span class="row"><a class="ln" data-n="443" href="#" title="Add a note referencing line 443">443</a><span class="code">            minted: 0,</span></span>
+<span class="row"><a class="ln" data-n="444" href="#" title="Add a note referencing line 444">444</a><span class="code">            metadataURI: metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="445" href="#" title="Add a note referencing line 445">445</a><span class="code">            pricingModel: pricingModel,</span></span>
+<span class="row"><a class="ln" data-n="446" href="#" title="Add a note referencing line 446">446</a><span class="code">            priceIncreaseRate: priceIncreaseRate,</span></span>
+<span class="row"><a class="ln" data-n="447" href="#" title="Add a note referencing line 447">447</a><span class="code">            openTime: openTime</span></span>
+<span class="row"><a class="ln" data-n="448" href="#" title="Add a note referencing line 448">448</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="449" href="#" title="Add a note referencing line 449">449</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="450" href="#" title="Add a note referencing line 450">450</a><span class="code">        if (freeMintAlloc &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="451" href="#" title="Add a note referencing line 451">451</a><span class="code">            freeMintAllocation[editionId] = freeMintAlloc;</span></span>
+<span class="row"><a class="ln" data-n="452" href="#" title="Add a note referencing line 452">452</a><span class="code">            emit FreeMintAllocationSet(editionId, freeMintAlloc);</span></span>
+<span class="row"><a class="ln" data-n="453" href="#" title="Add a note referencing line 453">453</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="454" href="#" title="Add a note referencing line 454">454</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="455" href="#" title="Add a note referencing line 455">455</a><span class="code">        // Written only when there is a schedule, so an open-ended edition adds no storage or event.</span></span>
+<span class="row"><a class="ln" data-n="456" href="#" title="Add a note referencing line 456">456</a><span class="code">        if (closeTime &gt; 0 || maxPerWallet &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="457" href="#" title="Add a note referencing line 457">457</a><span class="code">            editionCloseTime[editionId] = closeTime;</span></span>
+<span class="row"><a class="ln" data-n="458" href="#" title="Add a note referencing line 458">458</a><span class="code">            editionMaxPerWallet[editionId] = maxPerWallet;</span></span>
+<span class="row"><a class="ln" data-n="459" href="#" title="Add a note referencing line 459">459</a><span class="code">            emit EditionScheduleSet(editionId, closeTime, maxPerWallet);</span></span>
+<span class="row"><a class="ln" data-n="460" href="#" title="Add a note referencing line 460">460</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="461" href="#" title="Add a note referencing line 461">461</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="462" href="#" title="Add a note referencing line 462">462</a><span class="code">        emit URI(metadataURI, editionId);</span></span>
+<span class="row"><a class="ln" data-n="463" href="#" title="Add a note referencing line 463">463</a><span class="code">        emit EditionAdded(editionId, pieceTitle, basePrice, supply, pricingModel);</span></span>
+<span class="row"><a class="ln" data-n="464" href="#" title="Add a note referencing line 464">464</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="465" href="#" title="Add a note referencing line 465">465</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="466" href="#" title="Add a note referencing line 466">466</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="467" href="#" title="Add a note referencing line 467">467</a><span class="code">     * @notice Set or clear an edition's close time and per-wallet ceiling, before it has sold.</span></span>
+<span class="row"><a class="ln" data-n="468" href="#" title="Add a note referencing line 468">468</a><span class="code">     * @dev Editable until the first mint and not after: a collector who has paid chose a drop with a</span></span>
+<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">     *      stated end and ceiling, and moving either would change the deal. The free-mint allocation</span></span>
+<span class="row"><a class="ln" data-n="470" href="#" title="Add a note referencing line 470">470</a><span class="code">     *      carries no such bound (`setEditionFreeMintAllocation`); a giveaway the creator can widen</span></span>
+<span class="row"><a class="ln" data-n="471" href="#" title="Add a note referencing line 471">471</a><span class="code">     *      is not a promise about what a buyer paid for.</span></span>
+<span class="row"><a class="ln" data-n="472" href="#" title="Add a note referencing line 472">472</a><span class="code">     * @param editionId The edition to reschedule. Must exist and have no mints.</span></span>
+<span class="row"><a class="ln" data-n="473" href="#" title="Add a note referencing line 473">473</a><span class="code">     * @param closeTime Unix timestamp at which minting stops; 0 = never closes.</span></span>
+<span class="row"><a class="ln" data-n="474" href="#" title="Add a note referencing line 474">474</a><span class="code">     * @param maxPerWallet Most tokens one wallet may mint of this edition; 0 = no ceiling.</span></span>
+<span class="row"><a class="ln" data-n="475" href="#" title="Add a note referencing line 475">475</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="476" href="#" title="Add a note referencing line 476">476</a><span class="code">    function setEditionSchedule(uint256 editionId, uint256 closeTime, uint256 maxPerWallet) external {</span></span>
+<span class="row"><a class="ln" data-n="477" href="#" title="Add a note referencing line 477">477</a><span class="code">        _requireOwnerOrAgent();</span></span>
+<span class="row"><a class="ln" data-n="478" href="#" title="Add a note referencing line 478">478</a><span class="code">        Edition storage edition = editions[editionId];</span></span>
+<span class="row"><a class="ln" data-n="479" href="#" title="Add a note referencing line 479">479</a><span class="code">        if (edition.id == 0) revert EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="480" href="#" title="Add a note referencing line 480">480</a><span class="code">        if (edition.minted &gt; 0) revert EditionAlreadyMinted();</span></span>
+<span class="row"><a class="ln" data-n="481" href="#" title="Add a note referencing line 481">481</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="482" href="#" title="Add a note referencing line 482">482</a><span class="code">        _validateSchedule(edition.openTime, closeTime);</span></span>
+<span class="row"><a class="ln" data-n="483" href="#" title="Add a note referencing line 483">483</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="484" href="#" title="Add a note referencing line 484">484</a><span class="code">        editionCloseTime[editionId] = closeTime;</span></span>
+<span class="row"><a class="ln" data-n="485" href="#" title="Add a note referencing line 485">485</a><span class="code">        editionMaxPerWallet[editionId] = maxPerWallet;</span></span>
+<span class="row"><a class="ln" data-n="486" href="#" title="Add a note referencing line 486">486</a><span class="code">        emit EditionScheduleSet(editionId, closeTime, maxPerWallet);</span></span>
+<span class="row"><a class="ln" data-n="487" href="#" title="Add a note referencing line 487">487</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="488" href="#" title="Add a note referencing line 488">488</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="489" href="#" title="Add a note referencing line 489">489</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="490" href="#" title="Add a note referencing line 490">490</a><span class="code">     * @notice Adjust an edition's free-mint allocation at any time (owner or delegated agent).</span></span>
+<span class="row"><a class="ln" data-n="491" href="#" title="Add a note referencing line 491">491</a><span class="code">     * @dev Same auth as `addEdition`. The allocation can change at any time, including after</span></span>
+<span class="row"><a class="ln" data-n="492" href="#" title="Add a note referencing line 492">492</a><span class="code">     *      mints. The reserve cap holds: for a limited edition the allocation must be &lt;= supply; an</span></span>
+<span class="row"><a class="ln" data-n="493" href="#" title="Add a note referencing line 493">493</a><span class="code">     *      unlimited edition (supply == 0) accepts any value. Lowering below</span></span>
+<span class="row"><a class="ln" data-n="494" href="#" title="Add a note referencing line 494">494</a><span class="code">     *      `freeMintsClaimed[editionId]` is permitted: claimed mints stand and `claimFreeMint` stays</span></span>
+<span class="row"><a class="ln" data-n="495" href="#" title="Add a note referencing line 495">495</a><span class="code">     *      exhausted until the allocation is raised.</span></span>
+<span class="row"><a class="ln" data-n="496" href="#" title="Add a note referencing line 496">496</a><span class="code">     * @param editionId The edition to adjust. Must exist.</span></span>
+<span class="row"><a class="ln" data-n="497" href="#" title="Add a note referencing line 497">497</a><span class="code">     * @param allocation The new free-mint allocation.</span></span>
+<span class="row"><a class="ln" data-n="498" href="#" title="Add a note referencing line 498">498</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="499" href="#" title="Add a note referencing line 499">499</a><span class="code">    function setEditionFreeMintAllocation(uint256 editionId, uint256 allocation) external {</span></span>
+<span class="row"><a class="ln" data-n="500" href="#" title="Add a note referencing line 500">500</a><span class="code">        _requireOwnerOrAgent();</span></span>
+<span class="row"><a class="ln" data-n="501" href="#" title="Add a note referencing line 501">501</a><span class="code">        Edition storage edition = editions[editionId];</span></span>
+<span class="row"><a class="ln" data-n="502" href="#" title="Add a note referencing line 502">502</a><span class="code">        if (edition.id == 0) revert EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="503" href="#" title="Add a note referencing line 503">503</a><span class="code">        if (edition.supply &gt; 0 &amp;&amp; allocation &gt; edition.supply) revert FreeMintExceedsSupply();</span></span>
+<span class="row"><a class="ln" data-n="504" href="#" title="Add a note referencing line 504">504</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="505" href="#" title="Add a note referencing line 505">505</a><span class="code">        freeMintAllocation[editionId] = allocation;</span></span>
+<span class="row"><a class="ln" data-n="506" href="#" title="Add a note referencing line 506">506</a><span class="code">        emit FreeMintAllocationSet(editionId, allocation);</span></span>
+<span class="row"><a class="ln" data-n="507" href="#" title="Add a note referencing line 507">507</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="508" href="#" title="Add a note referencing line 508">508</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="509" href="#" title="Add a note referencing line 509">509</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="510" href="#" title="Add a note referencing line 510">510</a><span class="code">     * @notice Update edition metadata</span></span>
+<span class="row"><a class="ln" data-n="511" href="#" title="Add a note referencing line 511">511</a><span class="code">     * @param editionId Edition ID</span></span>
+<span class="row"><a class="ln" data-n="512" href="#" title="Add a note referencing line 512">512</a><span class="code">     * @param metadataURI New metadata URI</span></span>
+<span class="row"><a class="ln" data-n="513" href="#" title="Add a note referencing line 513">513</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="514" href="#" title="Add a note referencing line 514">514</a><span class="code">    function updateEditionMetadata(uint256 editionId, string memory metadataURI) external {</span></span>
+<span class="row"><a class="ln" data-n="515" href="#" title="Add a note referencing line 515">515</a><span class="code">        _requireOwnerOrAgent();</span></span>
+<span class="row"><a class="ln" data-n="516" href="#" title="Add a note referencing line 516">516</a><span class="code">        if (editions[editionId].id == 0) revert EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="517" href="#" title="Add a note referencing line 517">517</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="518" href="#" title="Add a note referencing line 518">518</a><span class="code">        editions[editionId].metadataURI = metadataURI;</span></span>
+<span class="row"><a class="ln" data-n="519" href="#" title="Add a note referencing line 519">519</a><span class="code">        emit URI(metadataURI, editionId);</span></span>
+<span class="row"><a class="ln" data-n="520" href="#" title="Add a note referencing line 520">520</a><span class="code">        emit EditionMetadataUpdated(editionId, metadataURI);</span></span>
+<span class="row"><a class="ln" data-n="521" href="#" title="Add a note referencing line 521">521</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="522" href="#" title="Add a note referencing line 522">522</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="523" href="#" title="Add a note referencing line 523">523</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="524" href="#" title="Add a note referencing line 524">524</a><span class="code">     * @notice Get global message registry address (public getter for frontend)</span></span>
+<span class="row"><a class="ln" data-n="525" href="#" title="Add a note referencing line 525">525</a><span class="code">     * @return Address of the GlobalMessageRegistry contract</span></span>
+<span class="row"><a class="ln" data-n="526" href="#" title="Add a note referencing line 526">526</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="527" href="#" title="Add a note referencing line 527">527</a><span class="code">    function getGlobalMessageRegistry() external view returns (address) {</span></span>
+<span class="row"><a class="ln" data-n="528" href="#" title="Add a note referencing line 528">528</a><span class="code">        return address(globalMessageRegistry);</span></span>
+<span class="row"><a class="ln" data-n="529" href="#" title="Add a note referencing line 529">529</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="530" href="#" title="Add a note referencing line 530">530</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="531" href="#" title="Add a note referencing line 531">531</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="532" href="#" title="Add a note referencing line 532">532</a><span class="code">    // │   Pricing Functions    │</span></span>
+<span class="row"><a class="ln" data-n="533" href="#" title="Add a note referencing line 533">533</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="534" href="#" title="Add a note referencing line 534">534</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="535" href="#" title="Add a note referencing line 535">535</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="536" href="#" title="Add a note referencing line 536">536</a><span class="code">     * @notice Get current price for an edition</span></span>
+<span class="row"><a class="ln" data-n="537" href="#" title="Add a note referencing line 537">537</a><span class="code">     * @param editionId Edition ID</span></span>
+<span class="row"><a class="ln" data-n="538" href="#" title="Add a note referencing line 538">538</a><span class="code">     * @return price Current price for the next mint</span></span>
+<span class="row"><a class="ln" data-n="539" href="#" title="Add a note referencing line 539">539</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="540" href="#" title="Add a note referencing line 540">540</a><span class="code">    function getCurrentPrice(uint256 editionId) public view returns (uint256 price) {</span></span>
+<span class="row"><a class="ln" data-n="541" href="#" title="Add a note referencing line 541">541</a><span class="code">        Edition storage edition = editions[editionId];</span></span>
+<span class="row"><a class="ln" data-n="542" href="#" title="Add a note referencing line 542">542</a><span class="code">        if (edition.id == 0) revert EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="543" href="#" title="Add a note referencing line 543">543</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="544" href="#" title="Add a note referencing line 544">544</a><span class="code">        if (edition.pricingModel == PricingModel.UNLIMITED || edition.pricingModel == PricingModel.LIMITED_FIXED) {</span></span>
+<span class="row"><a class="ln" data-n="545" href="#" title="Add a note referencing line 545">545</a><span class="code">            return edition.basePrice;</span></span>
+<span class="row"><a class="ln" data-n="546" href="#" title="Add a note referencing line 546">546</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="547" href="#" title="Add a note referencing line 547">547</a><span class="code">            // LIMITED_DYNAMIC</span></span>
+<span class="row"><a class="ln" data-n="548" href="#" title="Add a note referencing line 548">548</a><span class="code">            return dynamicPricingModule.calculatePrice(edition.basePrice, edition.priceIncreaseRate, edition.minted);</span></span>
+<span class="row"><a class="ln" data-n="549" href="#" title="Add a note referencing line 549">549</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="550" href="#" title="Add a note referencing line 550">550</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="551" href="#" title="Add a note referencing line 551">551</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="552" href="#" title="Add a note referencing line 552">552</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="553" href="#" title="Add a note referencing line 553">553</a><span class="code">     * @notice Calculate total cost for minting multiple tokens</span></span>
+<span class="row"><a class="ln" data-n="554" href="#" title="Add a note referencing line 554">554</a><span class="code">     * @param editionId Edition ID</span></span>
+<span class="row"><a class="ln" data-n="555" href="#" title="Add a note referencing line 555">555</a><span class="code">     * @param amount Number of tokens to mint</span></span>
+<span class="row"><a class="ln" data-n="556" href="#" title="Add a note referencing line 556">556</a><span class="code">     * @return totalCost Total cost for minting the amount</span></span>
+<span class="row"><a class="ln" data-n="557" href="#" title="Add a note referencing line 557">557</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="558" href="#" title="Add a note referencing line 558">558</a><span class="code">    function calculateMintCost(uint256 editionId, uint256 amount) public view returns (uint256 totalCost) {</span></span>
+<span class="row"><a class="ln" data-n="559" href="#" title="Add a note referencing line 559">559</a><span class="code">        Edition storage edition = editions[editionId];</span></span>
+<span class="row"><a class="ln" data-n="560" href="#" title="Add a note referencing line 560">560</a><span class="code">        if (edition.id == 0) revert EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="561" href="#" title="Add a note referencing line 561">561</a><span class="code">        if (amount == 0) revert AmountMustBePositive();</span></span>
+<span class="row"><a class="ln" data-n="562" href="#" title="Add a note referencing line 562">562</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="563" href="#" title="Add a note referencing line 563">563</a><span class="code">        if (edition.pricingModel == PricingModel.UNLIMITED || edition.pricingModel == PricingModel.LIMITED_FIXED) {</span></span>
+<span class="row"><a class="ln" data-n="564" href="#" title="Add a note referencing line 564">564</a><span class="code">            return edition.basePrice * amount;</span></span>
+<span class="row"><a class="ln" data-n="565" href="#" title="Add a note referencing line 565">565</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="566" href="#" title="Add a note referencing line 566">566</a><span class="code">            // LIMITED_DYNAMIC</span></span>
+<span class="row"><a class="ln" data-n="567" href="#" title="Add a note referencing line 567">567</a><span class="code">            return dynamicPricingModule.calculateBatchCost(</span></span>
+<span class="row"><a class="ln" data-n="568" href="#" title="Add a note referencing line 568">568</a><span class="code">                edition.basePrice, edition.priceIncreaseRate, edition.minted, amount</span></span>
+<span class="row"><a class="ln" data-n="569" href="#" title="Add a note referencing line 569">569</a><span class="code">            );</span></span>
+<span class="row"><a class="ln" data-n="570" href="#" title="Add a note referencing line 570">570</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="571" href="#" title="Add a note referencing line 571">571</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="572" href="#" title="Add a note referencing line 572">572</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="573" href="#" title="Add a note referencing line 573">573</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="574" href="#" title="Add a note referencing line 574">574</a><span class="code">    // │    Minting Functions    │</span></span>
+<span class="row"><a class="ln" data-n="575" href="#" title="Add a note referencing line 575">575</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="576" href="#" title="Add a note referencing line 576">576</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="577" href="#" title="Add a note referencing line 577">577</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="578" href="#" title="Add a note referencing line 578">578</a><span class="code">     * @notice Mint tokens with optional message</span></span>
+<span class="row"><a class="ln" data-n="579" href="#" title="Add a note referencing line 579">579</a><span class="code">     * @param editionId Edition ID</span></span>
+<span class="row"><a class="ln" data-n="580" href="#" title="Add a note referencing line 580">580</a><span class="code">     * @param amount Number of tokens to mint</span></span>
+<span class="row"><a class="ln" data-n="581" href="#" title="Add a note referencing line 581">581</a><span class="code">     * @param messageData Optional encoded message data (empty bytes skips registry call, saves gas)</span></span>
+<span class="row"><a class="ln" data-n="582" href="#" title="Add a note referencing line 582">582</a><span class="code">     * @param maxCost Maximum acceptable total cost (0 = no limit, uses msg.value as implicit cap)</span></span>
+<span class="row"><a class="ln" data-n="583" href="#" title="Add a note referencing line 583">583</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="584" href="#" title="Add a note referencing line 584">584</a><span class="code">    // slither-disable-next-line reentrancy-benign,reentrancy-no-eth,timestamp,unused-return</span></span>
+<span class="row"><a class="ln" data-n="585" href="#" title="Add a note referencing line 585">585</a><span class="code">    function mint(</span></span>
+<span class="row"><a class="ln" data-n="586" href="#" title="Add a note referencing line 586">586</a><span class="code">        uint256 editionId,</span></span>
+<span class="row"><a class="ln" data-n="587" href="#" title="Add a note referencing line 587">587</a><span class="code">        uint256 amount,</span></span>
+<span class="row"><a class="ln" data-n="588" href="#" title="Add a note referencing line 588">588</a><span class="code">        bytes calldata gatingData, // module payload: password hash, or merkle (tierId, maxQty, proof)</span></span>
+<span class="row"><a class="ln" data-n="589" href="#" title="Add a note referencing line 589">589</a><span class="code">        bytes calldata messageData,</span></span>
+<span class="row"><a class="ln" data-n="590" href="#" title="Add a note referencing line 590">590</a><span class="code">        uint256 maxCost</span></span>
+<span class="row"><a class="ln" data-n="591" href="#" title="Add a note referencing line 591">591</a><span class="code">    ) external payable nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="592" href="#" title="Add a note referencing line 592">592</a><span class="code">        Edition storage edition = editions[editionId];</span></span>
+<span class="row"><a class="ln" data-n="593" href="#" title="Add a note referencing line 593">593</a><span class="code">        if (edition.id == 0) revert EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="594" href="#" title="Add a note referencing line 594">594</a><span class="code">        if (amount == 0) revert AmountMustBePositive();</span></span>
+<span class="row"><a class="ln" data-n="595" href="#" title="Add a note referencing line 595">595</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="596" href="#" title="Add a note referencing line 596">596</a><span class="code">        // Time gate check</span></span>
+<span class="row"><a class="ln" data-n="597" href="#" title="Add a note referencing line 597">597</a><span class="code">        if (edition.openTime != 0) {</span></span>
+<span class="row"><a class="ln" data-n="598" href="#" title="Add a note referencing line 598">598</a><span class="code">            if (block.timestamp &lt; edition.openTime) revert EditionNotOpen();</span></span>
+<span class="row"><a class="ln" data-n="599" href="#" title="Add a note referencing line 599">599</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="600" href="#" title="Add a note referencing line 600">600</a><span class="code">        // The close time is checked before the gating module so no module sees a mint that cannot</span></span>
+<span class="row"><a class="ln" data-n="601" href="#" title="Add a note referencing line 601">601</a><span class="code">        // happen (`onMint` is a state-changing call).</span></span>
+<span class="row"><a class="ln" data-n="602" href="#" title="Add a note referencing line 602">602</a><span class="code">        uint256 closeTime = editionCloseTime[editionId];</span></span>
+<span class="row"><a class="ln" data-n="603" href="#" title="Add a note referencing line 603">603</a><span class="code">        if (closeTime != 0 &amp;&amp; block.timestamp &gt;= closeTime) revert EditionClosed();</span></span>
+<span class="row"><a class="ln" data-n="604" href="#" title="Add a note referencing line 604">604</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="605" href="#" title="Add a note referencing line 605">605</a><span class="code">        // Per-wallet ceiling, counted off tokens minted (paid and free), see `editionMintedBy`.</span></span>
+<span class="row"><a class="ln" data-n="606" href="#" title="Add a note referencing line 606">606</a><span class="code">        uint256 maxPerWallet = editionMaxPerWallet[editionId];</span></span>
+<span class="row"><a class="ln" data-n="607" href="#" title="Add a note referencing line 607">607</a><span class="code">        if (maxPerWallet != 0 &amp;&amp; editionMintedBy[editionId][msg.sender] + amount &gt; maxPerWallet) {</span></span>
+<span class="row"><a class="ln" data-n="608" href="#" title="Add a note referencing line 608">608</a><span class="code">            revert ExceedsWalletLimit();</span></span>
+<span class="row"><a class="ln" data-n="609" href="#" title="Add a note referencing line 609">609</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="610" href="#" title="Add a note referencing line 610">610</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="611" href="#" title="Add a note referencing line 611">611</a><span class="code">        // Gating check: forwards the authoritative editionId and openTime; gatingData is the raw</span></span>
+<span class="row"><a class="ln" data-n="612" href="#" title="Add a note referencing line 612">612</a><span class="code">        // module payload. FREE_MINT_ONLY leaves paid buys open (it gates free-mint claims only),</span></span>
+<span class="row"><a class="ln" data-n="613" href="#" title="Add a note referencing line 613">613</a><span class="code">        // as in the ERC404 buyBonding guard and IGatingModule's GatingScope doc; any other scope</span></span>
+<span class="row"><a class="ln" data-n="614" href="#" title="Add a note referencing line 614">614</a><span class="code">        // gates the paid buy.</span></span>
+<span class="row"><a class="ln" data-n="615" href="#" title="Add a note referencing line 615">615</a><span class="code">        if (address(gatingModule) != address(0) &amp;&amp; gatingScope != GatingScope.FREE_MINT_ONLY) {</span></span>
+<span class="row"><a class="ln" data-n="616" href="#" title="Add a note referencing line 616">616</a><span class="code">            (bool allowed,) = gatingModule.canMint(msg.sender, editionId, amount, edition.openTime, gatingData);</span></span>
+<span class="row"><a class="ln" data-n="617" href="#" title="Add a note referencing line 617">617</a><span class="code">            if (!allowed) revert GatingCheckFailed();</span></span>
+<span class="row"><a class="ln" data-n="618" href="#" title="Add a note referencing line 618">618</a><span class="code">            gatingModule.onMint(msg.sender, editionId, amount);</span></span>
+<span class="row"><a class="ln" data-n="619" href="#" title="Add a note referencing line 619">619</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="620" href="#" title="Add a note referencing line 620">620</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="621" href="#" title="Add a note referencing line 621">621</a><span class="code">        // Supply limit. The unclaimed free-mint reserve is withheld from paid supply so every</span></span>
+<span class="row"><a class="ln" data-n="622" href="#" title="Add a note referencing line 622">622</a><span class="code">        // unclaimed free claim has supply behind it. `freeMintAllocation` can be lowered below</span></span>
+<span class="row"><a class="ln" data-n="623" href="#" title="Add a note referencing line 623">623</a><span class="code">        // `freeMintsClaimed`, so the reserve is clamped at zero. The allocation is capped at supply</span></span>
+<span class="row"><a class="ln" data-n="624" href="#" title="Add a note referencing line 624">624</a><span class="code">        // for a limited edition, so `minted + amount + reserve` gates paid mints to the non-reserved</span></span>
+<span class="row"><a class="ln" data-n="625" href="#" title="Add a note referencing line 625">625</a><span class="code">        // remaining supply without an underflowing subtraction.</span></span>
+<span class="row"><a class="ln" data-n="626" href="#" title="Add a note referencing line 626">626</a><span class="code">        if (edition.pricingModel != PricingModel.UNLIMITED) {</span></span>
+<span class="row"><a class="ln" data-n="627" href="#" title="Add a note referencing line 627">627</a><span class="code">            uint256 claimed = freeMintsClaimed[editionId];</span></span>
+<span class="row"><a class="ln" data-n="628" href="#" title="Add a note referencing line 628">628</a><span class="code">            uint256 alloc = freeMintAllocation[editionId];</span></span>
+<span class="row"><a class="ln" data-n="629" href="#" title="Add a note referencing line 629">629</a><span class="code">            uint256 reserve = alloc &gt; claimed ? alloc - claimed : 0;</span></span>
+<span class="row"><a class="ln" data-n="630" href="#" title="Add a note referencing line 630">630</a><span class="code">            if (edition.minted + amount + reserve &gt; edition.supply) revert ExceedsSupply();</span></span>
+<span class="row"><a class="ln" data-n="631" href="#" title="Add a note referencing line 631">631</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="632" href="#" title="Add a note referencing line 632">632</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="633" href="#" title="Add a note referencing line 633">633</a><span class="code">        // Calculate cost</span></span>
+<span class="row"><a class="ln" data-n="634" href="#" title="Add a note referencing line 634">634</a><span class="code">        uint256 totalCost = calculateMintCost(editionId, amount);</span></span>
+<span class="row"><a class="ln" data-n="635" href="#" title="Add a note referencing line 635">635</a><span class="code">        if (maxCost != 0 &amp;&amp; totalCost &gt; maxCost) revert ExceedsMaxCost();</span></span>
+<span class="row"><a class="ln" data-n="636" href="#" title="Add a note referencing line 636">636</a><span class="code">        if (msg.value &lt; totalCost) revert InsufficientPayment();</span></span>
+<span class="row"><a class="ln" data-n="637" href="#" title="Add a note referencing line 637">637</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="638" href="#" title="Add a note referencing line 638">638</a><span class="code">        // Update edition state</span></span>
+<span class="row"><a class="ln" data-n="639" href="#" title="Add a note referencing line 639">639</a><span class="code">        edition.minted += amount;</span></span>
+<span class="row"><a class="ln" data-n="640" href="#" title="Add a note referencing line 640">640</a><span class="code">        editionMintedBy[editionId][msg.sender] += amount;</span></span>
+<span class="row"><a class="ln" data-n="641" href="#" title="Add a note referencing line 641">641</a><span class="code">        balanceOf[msg.sender][editionId] += amount;</span></span>
+<span class="row"><a class="ln" data-n="642" href="#" title="Add a note referencing line 642">642</a><span class="code">        totalProceeds += totalCost;</span></span>
+<span class="row"><a class="ln" data-n="643" href="#" title="Add a note referencing line 643">643</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="644" href="#" title="Add a note referencing line 644">644</a><span class="code">        // Forward message to global registry. `postForAction` refuses a caller the registry no longer</span></span>
+<span class="row"><a class="ln" data-n="645" href="#" title="Add a note referencing line 645">645</a><span class="code">        // approves (`revokeInstance` flips that), so revocation must not brick the mint: only that one</span></span>
+<span class="row"><a class="ln" data-n="646" href="#" title="Add a note referencing line 646">646</a><span class="code">        // condition is skipped, and every other `postForAction` revert still reverts the mint.</span></span>
+<span class="row"><a class="ln" data-n="647" href="#" title="Add a note referencing line 647">647</a><span class="code">        if (messageData.length &gt; 0 &amp;&amp; masterRegistry.isInstanceFromApprovedFactory(address(this))) {</span></span>
+<span class="row"><a class="ln" data-n="648" href="#" title="Add a note referencing line 648">648</a><span class="code">            globalMessageRegistry.postForAction(msg.sender, address(this), messageData);</span></span>
+<span class="row"><a class="ln" data-n="649" href="#" title="Add a note referencing line 649">649</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="650" href="#" title="Add a note referencing line 650">650</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="651" href="#" title="Add a note referencing line 651">651</a><span class="code">        // Refund excess</span></span>
+<span class="row"><a class="ln" data-n="652" href="#" title="Add a note referencing line 652">652</a><span class="code">        if (msg.value &gt; totalCost) {</span></span>
+<span class="row"><a class="ln" data-n="653" href="#" title="Add a note referencing line 653">653</a><span class="code">            SmartTransferLib.smartTransferETH(msg.sender, msg.value - totalCost, weth);</span></span>
+<span class="row"><a class="ln" data-n="654" href="#" title="Add a note referencing line 654">654</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="655" href="#" title="Add a note referencing line 655">655</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="656" href="#" title="Add a note referencing line 656">656</a><span class="code">        emit TransferSingle(msg.sender, address(0), msg.sender, editionId, amount);</span></span>
+<span class="row"><a class="ln" data-n="657" href="#" title="Add a note referencing line 657">657</a><span class="code">        emit Minted(msg.sender, editionId, amount, totalCost);</span></span>
+<span class="row"><a class="ln" data-n="658" href="#" title="Add a note referencing line 658">658</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="659" href="#" title="Add a note referencing line 659">659</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="660" href="#" title="Add a note referencing line 660">660</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="661" href="#" title="Add a note referencing line 661">661</a><span class="code">    // │   Withdraw Functions    │</span></span>
+<span class="row"><a class="ln" data-n="662" href="#" title="Add a note referencing line 662">662</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="663" href="#" title="Add a note referencing line 663">663</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="664" href="#" title="Add a note referencing line 664">664</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="665" href="#" title="Add a note referencing line 665">665</a><span class="code">     * @notice Withdraw proceeds (1% protocol, 19% vault, 80% artist)</span></span>
+<span class="row"><a class="ln" data-n="666" href="#" title="Add a note referencing line 666">666</a><span class="code">     * @dev Applies 1/19/80 split: protocol treasury, alignment vault, artist</span></span>
+<span class="row"><a class="ln" data-n="667" href="#" title="Add a note referencing line 667">667</a><span class="code">     * @param amount Amount to withdraw</span></span>
+<span class="row"><a class="ln" data-n="668" href="#" title="Add a note referencing line 668">668</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="669" href="#" title="Add a note referencing line 669">669</a><span class="code">    function withdraw(uint256 amount) external nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="670" href="#" title="Add a note referencing line 670">670</a><span class="code">        if (msg.sender != owner()) revert Unauthorized();</span></span>
+<span class="row"><a class="ln" data-n="671" href="#" title="Add a note referencing line 671">671</a><span class="code">        if (amount == 0) revert AmountMustBePositive();</span></span>
+<span class="row"><a class="ln" data-n="672" href="#" title="Add a note referencing line 672">672</a><span class="code">        // Use proceeds accounting to prevent force-fed ETH from bypassing the 1/19/80 split</span></span>
+<span class="row"><a class="ln" data-n="673" href="#" title="Add a note referencing line 673">673</a><span class="code">        if (amount &gt; totalProceeds - totalWithdrawn) revert InsufficientBalance();</span></span>
+<span class="row"><a class="ln" data-n="674" href="#" title="Add a note referencing line 674">674</a><span class="code">        totalWithdrawn += amount;</span></span>
+<span class="row"><a class="ln" data-n="675" href="#" title="Add a note referencing line 675">675</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="676" href="#" title="Add a note referencing line 676">676</a><span class="code">        // The split is family-blind: 1% protocol / 19% vault / 80% creator. The family read is a</span></span>
+<span class="row"><a class="ln" data-n="677" href="#" title="Add a note referencing line 677">677</a><span class="code">        // guard only: an unrecognized `vaultType()` on the pinned genesis vault (never the live</span></span>
+<span class="row"><a class="ln" data-n="678" href="#" title="Add a note referencing line 678">678</a><span class="code">        // `vault`) reverts `UnknownVaultFamily` rather than settling against an unclassified vault.</span></span>
+<span class="row"><a class="ln" data-n="679" href="#" title="Add a note referencing line 679">679</a><span class="code">        RevenueSplitLib.isLiquidityFamily(IAlignmentVault(payable(genesisVault)).vaultType());</span></span>
+<span class="row"><a class="ln" data-n="680" href="#" title="Add a note referencing line 680">680</a><span class="code">        RevenueSplitLib.Split memory s = RevenueSplitLib.split(amount);</span></span>
+<span class="row"><a class="ln" data-n="681" href="#" title="Add a note referencing line 681">681</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="682" href="#" title="Add a note referencing line 682">682</a><span class="code">        // Protocol cut to treasury via smartTransferETH (WETH fallback), so a reverting treasury</span></span>
+<span class="row"><a class="ln" data-n="683" href="#" title="Add a note referencing line 683">683</a><span class="code">        // cannot brick withdraw. The treasury is trusted, so there is no pending-retry lane.</span></span>
+<span class="row"><a class="ln" data-n="684" href="#" title="Add a note referencing line 684">684</a><span class="code">        if (s.protocolCut &gt; 0 &amp;&amp; protocolTreasury != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="685" href="#" title="Add a note referencing line 685">685</a><span class="code">            SmartTransferLib.smartTransferETH(protocolTreasury, s.protocolCut, weth);</span></span>
+<span class="row"><a class="ln" data-n="686" href="#" title="Add a note referencing line 686">686</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="687" href="#" title="Add a note referencing line 687">687</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="688" href="#" title="Add a note referencing line 688">688</a><span class="code">        // Vault cut — tracks this instance as benefactor.</span></span>
+<span class="row"><a class="ln" data-n="689" href="#" title="Add a note referencing line 689">689</a><span class="code">        // De-curation gate: if the vault's alignment target was revoked after this instance bound,</span></span>
+<span class="row"><a class="ln" data-n="690" href="#" title="Add a note referencing line 690">690</a><span class="code">        // `isVaultRegistered` reads false and the community cut folds into the creator's remainder</span></span>
+<span class="row"><a class="ln" data-n="691" href="#" title="Add a note referencing line 691">691</a><span class="code">        // instead of feeding the de-curated vault.</span></span>
+<span class="row"><a class="ln" data-n="692" href="#" title="Add a note referencing line 692">692</a><span class="code">        // INVARIANT: de-curation may destroy value; it may not transfer value to the protocol.</span></span>
+<span class="row"><a class="ln" data-n="693" href="#" title="Add a note referencing line 693">693</a><span class="code">        // Gaining a de-curated community's revenue is a conflict of interest, so this branch never</span></span>
+<span class="row"><a class="ln" data-n="694" href="#" title="Add a note referencing line 694">694</a><span class="code">        // routes to `protocolTreasury`. Withdraw succeeds either way, and the fold moves `s.vaultCut`</span></span>
+<span class="row"><a class="ln" data-n="695" href="#" title="Add a note referencing line 695">695</a><span class="code">        // as computed, not a fixed 19%. For an active target a vault revert is a transient issue,</span></span>
+<span class="row"><a class="ln" data-n="696" href="#" title="Add a note referencing line 696">696</a><span class="code">        // not curation, and takes the try/catch + `pendingVaultCut` retry path.</span></span>
+<span class="row"><a class="ln" data-n="697" href="#" title="Add a note referencing line 697">697</a><span class="code">        uint256 vaultCutSent;</span></span>
+<span class="row"><a class="ln" data-n="698" href="#" title="Add a note referencing line 698">698</a><span class="code">        if (s.vaultCut &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="699" href="#" title="Add a note referencing line 699">699</a><span class="code">            if (!masterRegistry.isVaultRegistered(address(vault))) {</span></span>
+<span class="row"><a class="ln" data-n="700" href="#" title="Add a note referencing line 700">700</a><span class="code">                // Folded into the remainder, paid below via smartTransferETH.</span></span>
+<span class="row"><a class="ln" data-n="701" href="#" title="Add a note referencing line 701">701</a><span class="code">                s.remainder += s.vaultCut;</span></span>
+<span class="row"><a class="ln" data-n="702" href="#" title="Add a note referencing line 702">702</a><span class="code">                emit VaultCutReturnedToCreator(address(vault), owner(), s.vaultCut);</span></span>
+<span class="row"><a class="ln" data-n="703" href="#" title="Add a note referencing line 703">703</a><span class="code">            } else {</span></span>
+<span class="row"><a class="ln" data-n="704" href="#" title="Add a note referencing line 704">704</a><span class="code">                // A reverting vault accumulates for retry instead of blocking creator proceeds.</span></span>
+<span class="row"><a class="ln" data-n="705" href="#" title="Add a note referencing line 705">705</a><span class="code">                try vault.receiveContribution{ value: s.vaultCut }(</span></span>
+<span class="row"><a class="ln" data-n="706" href="#" title="Add a note referencing line 706">706</a><span class="code">                    Currency.wrap(address(0)), s.vaultCut, address(this)</span></span>
+<span class="row"><a class="ln" data-n="707" href="#" title="Add a note referencing line 707">707</a><span class="code">                ) {</span></span>
+<span class="row"><a class="ln" data-n="708" href="#" title="Add a note referencing line 708">708</a><span class="code">                    vaultCutSent = s.vaultCut;</span></span>
+<span class="row"><a class="ln" data-n="709" href="#" title="Add a note referencing line 709">709</a><span class="code">                } catch {</span></span>
+<span class="row"><a class="ln" data-n="710" href="#" title="Add a note referencing line 710">710</a><span class="code">                    pendingVaultCut += s.vaultCut;</span></span>
+<span class="row"><a class="ln" data-n="711" href="#" title="Add a note referencing line 711">711</a><span class="code">                    emit VaultContributionFailed(address(vault), s.vaultCut);</span></span>
+<span class="row"><a class="ln" data-n="712" href="#" title="Add a note referencing line 712">712</a><span class="code">                }</span></span>
+<span class="row"><a class="ln" data-n="713" href="#" title="Add a note referencing line 713">713</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="714" href="#" title="Add a note referencing line 714">714</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="715" href="#" title="Add a note referencing line 715">715</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="716" href="#" title="Add a note referencing line 716">716</a><span class="code">        // Transfer remainder to artist</span></span>
+<span class="row"><a class="ln" data-n="717" href="#" title="Add a note referencing line 717">717</a><span class="code">        SmartTransferLib.smartTransferETH(owner(), s.remainder, weth);</span></span>
+<span class="row"><a class="ln" data-n="718" href="#" title="Add a note referencing line 718">718</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="719" href="#" title="Add a note referencing line 719">719</a><span class="code">        emit Withdrawn(owner(), s.remainder, vaultCutSent, s.protocolCut);</span></span>
+<span class="row"><a class="ln" data-n="720" href="#" title="Add a note referencing line 720">720</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="721" href="#" title="Add a note referencing line 721">721</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="722" href="#" title="Add a note referencing line 722">722</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="723" href="#" title="Add a note referencing line 723">723</a><span class="code">     * @notice Retry sending any accumulated failed vault contributions.</span></span>
+<span class="row"><a class="ln" data-n="724" href="#" title="Add a note referencing line 724">724</a><span class="code">     * @dev Permissionless — anyone can call once the vault is restored.</span></span>
+<span class="row"><a class="ln" data-n="725" href="#" title="Add a note referencing line 725">725</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="726" href="#" title="Add a note referencing line 726">726</a><span class="code">    function retryVaultContribution() external nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="727" href="#" title="Add a note referencing line 727">727</a><span class="code">        uint256 pending = pendingVaultCut;</span></span>
+<span class="row"><a class="ln" data-n="728" href="#" title="Add a note referencing line 728">728</a><span class="code">        if (pending == 0) revert NoPendingVaultCut();</span></span>
+<span class="row"><a class="ln" data-n="729" href="#" title="Add a note referencing line 729">729</a><span class="code">        pendingVaultCut = 0;</span></span>
+<span class="row"><a class="ln" data-n="730" href="#" title="Add a note referencing line 730">730</a><span class="code">        // De-curation gate: if the alignment target was revoked while the cut was stashed, the cut</span></span>
+<span class="row"><a class="ln" data-n="731" href="#" title="Add a note referencing line 731">731</a><span class="code">        // returns to the creator as in `withdraw`, never to the treasury. Otherwise it is re-sent</span></span>
+<span class="row"><a class="ln" data-n="732" href="#" title="Add a note referencing line 732">732</a><span class="code">        // to the vault.</span></span>
+<span class="row"><a class="ln" data-n="733" href="#" title="Add a note referencing line 733">733</a><span class="code">        if (!masterRegistry.isVaultRegistered(address(vault))) {</span></span>
+<span class="row"><a class="ln" data-n="734" href="#" title="Add a note referencing line 734">734</a><span class="code">            SmartTransferLib.smartTransferETH(owner(), pending, weth);</span></span>
+<span class="row"><a class="ln" data-n="735" href="#" title="Add a note referencing line 735">735</a><span class="code">            emit PendingVaultCutReturnedToCreator(address(vault), owner(), pending);</span></span>
+<span class="row"><a class="ln" data-n="736" href="#" title="Add a note referencing line 736">736</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="737" href="#" title="Add a note referencing line 737">737</a><span class="code">            vault.receiveContribution{ value: pending }(Currency.wrap(address(0)), pending, address(this));</span></span>
+<span class="row"><a class="ln" data-n="738" href="#" title="Add a note referencing line 738">738</a><span class="code">            emit VaultContributionRetried(address(vault), pending);</span></span>
+<span class="row"><a class="ln" data-n="739" href="#" title="Add a note referencing line 739">739</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="740" href="#" title="Add a note referencing line 740">740</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="741" href="#" title="Add a note referencing line 741">741</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="742" href="#" title="Add a note referencing line 742">742</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="743" href="#" title="Add a note referencing line 743">743</a><span class="code">     * @notice Claim accumulated vault fees on behalf of this project and distribute to creator</span></span>
+<span class="row"><a class="ln" data-n="744" href="#" title="Add a note referencing line 744">744</a><span class="code">     * @dev Only callable by the project creator</span></span>
+<span class="row"><a class="ln" data-n="745" href="#" title="Add a note referencing line 745">745</a><span class="code">     *      This instance was registered as the benefactor when tithes were sent to the vault</span></span>
+<span class="row"><a class="ln" data-n="746" href="#" title="Add a note referencing line 746">746</a><span class="code">     *      The creator calls this to claim fees and keep the rewards</span></span>
+<span class="row"><a class="ln" data-n="747" href="#" title="Add a note referencing line 747">747</a><span class="code">     * @dev Vault contributions (via the withdraw tithe) go to pendingETH and convert to</span></span>
+<span class="row"><a class="ln" data-n="748" href="#" title="Add a note referencing line 748">748</a><span class="code">     *      benefactorShares only when convertAndAddLiquidity() is called, so fees are claimable only</span></span>
+<span class="row"><a class="ln" data-n="749" href="#" title="Add a note referencing line 749">749</a><span class="code">     *      after a conversion.</span></span>
+<span class="row"><a class="ln" data-n="750" href="#" title="Add a note referencing line 750">750</a><span class="code">     * @return totalClaimed Amount of ETH claimed from vault</span></span>
+<span class="row"><a class="ln" data-n="751" href="#" title="Add a note referencing line 751">751</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="752" href="#" title="Add a note referencing line 752">752</a><span class="code">    function claimVaultFees() external onlyOwner nonReentrant returns (uint256 totalClaimed) {</span></span>
+<span class="row"><a class="ln" data-n="753" href="#" title="Add a note referencing line 753">753</a><span class="code">        // Vaults push ETH to the benefactor, landing via receive(). The amount is the balance delta,</span></span>
+<span class="row"><a class="ln" data-n="754" href="#" title="Add a note referencing line 754">754</a><span class="code">        // not the vault's return value; the ETH is held here first, then forwarded to the owner.</span></span>
+<span class="row"><a class="ln" data-n="755" href="#" title="Add a note referencing line 755">755</a><span class="code">        uint256 before = address(this).balance;</span></span>
+<span class="row"><a class="ln" data-n="756" href="#" title="Add a note referencing line 756">756</a><span class="code">        vault.claimFees();</span></span>
+<span class="row"><a class="ln" data-n="757" href="#" title="Add a note referencing line 757">757</a><span class="code">        totalClaimed = address(this).balance - before;</span></span>
+<span class="row"><a class="ln" data-n="758" href="#" title="Add a note referencing line 758">758</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="759" href="#" title="Add a note referencing line 759">759</a><span class="code">        if (totalClaimed == 0) revert NoFeesToClaim();</span></span>
+<span class="row"><a class="ln" data-n="760" href="#" title="Add a note referencing line 760">760</a><span class="code">        SmartTransferLib.smartTransferETH(owner(), totalClaimed, weth);</span></span>
+<span class="row"><a class="ln" data-n="761" href="#" title="Add a note referencing line 761">761</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="762" href="#" title="Add a note referencing line 762">762</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="763" href="#" title="Add a note referencing line 763">763</a><span class="code">    /// @notice Migrate to a new vault. New vault must share this instance's alignment target.</span></span>
+<span class="row"><a class="ln" data-n="764" href="#" title="Add a note referencing line 764">764</a><span class="code">    /// @dev Updates local active vault and appends to registry vault array.</span></span>
+<span class="row"><a class="ln" data-n="765" href="#" title="Add a note referencing line 765">765</a><span class="code">    function migrateVault(address newVault) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="766" href="#" title="Add a note referencing line 766">766</a><span class="code">        vault = IAlignmentVault(payable(newVault));</span></span>
+<span class="row"><a class="ln" data-n="767" href="#" title="Add a note referencing line 767">767</a><span class="code">        masterRegistry.migrateVault(address(this), newVault);</span></span>
+<span class="row"><a class="ln" data-n="768" href="#" title="Add a note referencing line 768">768</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="769" href="#" title="Add a note referencing line 769">769</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="770" href="#" title="Add a note referencing line 770">770</a><span class="code">    /// @notice Claim accumulated fees from all vault positions (current and historical).</span></span>
+<span class="row"><a class="ln" data-n="771" href="#" title="Add a note referencing line 771">771</a><span class="code">    /// @dev Vaults push claimed ETH to this instance via receive(); the net amount across every vault</span></span>
+<span class="row"><a class="ln" data-n="772" href="#" title="Add a note referencing line 772">772</a><span class="code">    ///      is the balance delta and is forwarded to the owner. Each claimFees() is wrapped in</span></span>
+<span class="row"><a class="ln" data-n="773" href="#" title="Add a note referencing line 773">773</a><span class="code">    ///      try/catch so a vault that reverts (e.g. AlignmentEndowmentVault's NotSupported()) cannot</span></span>
+<span class="row"><a class="ln" data-n="774" href="#" title="Add a note referencing line 774">774</a><span class="code">    ///      block fee delivery from the rest.</span></span>
+<span class="row"><a class="ln" data-n="775" href="#" title="Add a note referencing line 775">775</a><span class="code">    // slither-disable-next-line calls-loop,unused-return</span></span>
+<span class="row"><a class="ln" data-n="776" href="#" title="Add a note referencing line 776">776</a><span class="code">    function claimAllFees() external onlyOwner nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="777" href="#" title="Add a note referencing line 777">777</a><span class="code">        uint256 before = address(this).balance;</span></span>
+<span class="row"><a class="ln" data-n="778" href="#" title="Add a note referencing line 778">778</a><span class="code">        address[] memory allVaults = masterRegistry.getInstanceVaults(address(this));</span></span>
+<span class="row"><a class="ln" data-n="779" href="#" title="Add a note referencing line 779">779</a><span class="code">        for (uint256 i = 0; i &lt; allVaults.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="780" href="#" title="Add a note referencing line 780">780</a><span class="code">            try IAlignmentVault(payable(allVaults[i])).claimFees() { } catch { }</span></span>
+<span class="row"><a class="ln" data-n="781" href="#" title="Add a note referencing line 781">781</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="782" href="#" title="Add a note referencing line 782">782</a><span class="code">        uint256 received = address(this).balance - before;</span></span>
+<span class="row"><a class="ln" data-n="783" href="#" title="Add a note referencing line 783">783</a><span class="code">        if (received &gt; 0) SmartTransferLib.smartTransferETH(owner(), received, weth);</span></span>
+<span class="row"><a class="ln" data-n="784" href="#" title="Add a note referencing line 784">784</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="785" href="#" title="Add a note referencing line 785">785</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="786" href="#" title="Add a note referencing line 786">786</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="787" href="#" title="Add a note referencing line 787">787</a><span class="code">    // │   ERC1155 Functions    │</span></span>
+<span class="row"><a class="ln" data-n="788" href="#" title="Add a note referencing line 788">788</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="789" href="#" title="Add a note referencing line 789">789</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="790" href="#" title="Add a note referencing line 790">790</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="791" href="#" title="Add a note referencing line 791">791</a><span class="code">     * @notice Transfer tokens</span></span>
+<span class="row"><a class="ln" data-n="792" href="#" title="Add a note referencing line 792">792</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="793" href="#" title="Add a note referencing line 793">793</a><span class="code">    function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes memory data) external {</span></span>
+<span class="row"><a class="ln" data-n="794" href="#" title="Add a note referencing line 794">794</a><span class="code">        if (to == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="795" href="#" title="Add a note referencing line 795">795</a><span class="code">        if (from != msg.sender &amp;&amp; !isApprovedForAll[from][msg.sender]) revert Unauthorized();</span></span>
+<span class="row"><a class="ln" data-n="796" href="#" title="Add a note referencing line 796">796</a><span class="code">        if (balanceOf[from][id] &lt; amount) revert InsufficientBalance();</span></span>
+<span class="row"><a class="ln" data-n="797" href="#" title="Add a note referencing line 797">797</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="798" href="#" title="Add a note referencing line 798">798</a><span class="code">        balanceOf[from][id] -= amount;</span></span>
+<span class="row"><a class="ln" data-n="799" href="#" title="Add a note referencing line 799">799</a><span class="code">        balanceOf[to][id] += amount;</span></span>
+<span class="row"><a class="ln" data-n="800" href="#" title="Add a note referencing line 800">800</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="801" href="#" title="Add a note referencing line 801">801</a><span class="code">        emit TransferSingle(msg.sender, from, to, id, amount);</span></span>
+<span class="row"><a class="ln" data-n="802" href="#" title="Add a note referencing line 802">802</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="803" href="#" title="Add a note referencing line 803">803</a><span class="code">        /// @dev ERC1155 compliance: Check if recipient is a contract and call receiver hook</span></span>
+<span class="row"><a class="ln" data-n="804" href="#" title="Add a note referencing line 804">804</a><span class="code">        _doSafeTransferAcceptanceCheck(msg.sender, from, to, id, amount, data);</span></span>
+<span class="row"><a class="ln" data-n="805" href="#" title="Add a note referencing line 805">805</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="806" href="#" title="Add a note referencing line 806">806</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="807" href="#" title="Add a note referencing line 807">807</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="808" href="#" title="Add a note referencing line 808">808</a><span class="code">     * @notice Batch transfer tokens</span></span>
+<span class="row"><a class="ln" data-n="809" href="#" title="Add a note referencing line 809">809</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="810" href="#" title="Add a note referencing line 810">810</a><span class="code">    function safeBatchTransferFrom(</span></span>
+<span class="row"><a class="ln" data-n="811" href="#" title="Add a note referencing line 811">811</a><span class="code">        address from,</span></span>
+<span class="row"><a class="ln" data-n="812" href="#" title="Add a note referencing line 812">812</a><span class="code">        address to,</span></span>
+<span class="row"><a class="ln" data-n="813" href="#" title="Add a note referencing line 813">813</a><span class="code">        uint256[] memory ids,</span></span>
+<span class="row"><a class="ln" data-n="814" href="#" title="Add a note referencing line 814">814</a><span class="code">        uint256[] memory amounts,</span></span>
+<span class="row"><a class="ln" data-n="815" href="#" title="Add a note referencing line 815">815</a><span class="code">        bytes memory data</span></span>
+<span class="row"><a class="ln" data-n="816" href="#" title="Add a note referencing line 816">816</a><span class="code">    ) external {</span></span>
+<span class="row"><a class="ln" data-n="817" href="#" title="Add a note referencing line 817">817</a><span class="code">        if (to == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="818" href="#" title="Add a note referencing line 818">818</a><span class="code">        if (from != msg.sender &amp;&amp; !isApprovedForAll[from][msg.sender]) revert Unauthorized();</span></span>
+<span class="row"><a class="ln" data-n="819" href="#" title="Add a note referencing line 819">819</a><span class="code">        if (ids.length != amounts.length) revert LengthMismatch();</span></span>
+<span class="row"><a class="ln" data-n="820" href="#" title="Add a note referencing line 820">820</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="821" href="#" title="Add a note referencing line 821">821</a><span class="code">        for (uint256 i = 0; i &lt; ids.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="822" href="#" title="Add a note referencing line 822">822</a><span class="code">            if (balanceOf[from][ids[i]] &lt; amounts[i]) revert InsufficientBalance();</span></span>
+<span class="row"><a class="ln" data-n="823" href="#" title="Add a note referencing line 823">823</a><span class="code">            balanceOf[from][ids[i]] -= amounts[i];</span></span>
+<span class="row"><a class="ln" data-n="824" href="#" title="Add a note referencing line 824">824</a><span class="code">            balanceOf[to][ids[i]] += amounts[i];</span></span>
+<span class="row"><a class="ln" data-n="825" href="#" title="Add a note referencing line 825">825</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="826" href="#" title="Add a note referencing line 826">826</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="827" href="#" title="Add a note referencing line 827">827</a><span class="code">        emit TransferBatch(msg.sender, from, to, ids, amounts);</span></span>
+<span class="row"><a class="ln" data-n="828" href="#" title="Add a note referencing line 828">828</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="829" href="#" title="Add a note referencing line 829">829</a><span class="code">        /// @dev ERC1155 compliance: Check if recipient is a contract and call receiver hook</span></span>
+<span class="row"><a class="ln" data-n="830" href="#" title="Add a note referencing line 830">830</a><span class="code">        _doSafeBatchTransferAcceptanceCheck(msg.sender, from, to, ids, amounts, data);</span></span>
+<span class="row"><a class="ln" data-n="831" href="#" title="Add a note referencing line 831">831</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="832" href="#" title="Add a note referencing line 832">832</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="833" href="#" title="Add a note referencing line 833">833</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="834" href="#" title="Add a note referencing line 834">834</a><span class="code">     * @notice Set approval for all</span></span>
+<span class="row"><a class="ln" data-n="835" href="#" title="Add a note referencing line 835">835</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="836" href="#" title="Add a note referencing line 836">836</a><span class="code">    function setApprovalForAll(address operator, bool approved) external {</span></span>
+<span class="row"><a class="ln" data-n="837" href="#" title="Add a note referencing line 837">837</a><span class="code">        isApprovedForAll[msg.sender][operator] = approved;</span></span>
+<span class="row"><a class="ln" data-n="838" href="#" title="Add a note referencing line 838">838</a><span class="code">        emit ApprovalForAll(msg.sender, operator, approved);</span></span>
+<span class="row"><a class="ln" data-n="839" href="#" title="Add a note referencing line 839">839</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="840" href="#" title="Add a note referencing line 840">840</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="841" href="#" title="Add a note referencing line 841">841</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="842" href="#" title="Add a note referencing line 842">842</a><span class="code">     * @notice Balances for a set of (account, id) pairs.</span></span>
+<span class="row"><a class="ln" data-n="843" href="#" title="Add a note referencing line 843">843</a><span class="code">     * @dev ERC-1155 required member. Reads the `balanceOf` mapping; reverts `LengthMismatch` when</span></span>
+<span class="row"><a class="ln" data-n="844" href="#" title="Add a note referencing line 844">844</a><span class="code">     *      the arrays differ in length, as the standard requires.</span></span>
+<span class="row"><a class="ln" data-n="845" href="#" title="Add a note referencing line 845">845</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="846" href="#" title="Add a note referencing line 846">846</a><span class="code">    function balanceOfBatch(address[] memory accounts, uint256[] memory ids)</span></span>
+<span class="row"><a class="ln" data-n="847" href="#" title="Add a note referencing line 847">847</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="848" href="#" title="Add a note referencing line 848">848</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="849" href="#" title="Add a note referencing line 849">849</a><span class="code">        returns (uint256[] memory batchBalances)</span></span>
+<span class="row"><a class="ln" data-n="850" href="#" title="Add a note referencing line 850">850</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="851" href="#" title="Add a note referencing line 851">851</a><span class="code">        if (accounts.length != ids.length) revert LengthMismatch();</span></span>
+<span class="row"><a class="ln" data-n="852" href="#" title="Add a note referencing line 852">852</a><span class="code">        batchBalances = new uint256[](accounts.length);</span></span>
+<span class="row"><a class="ln" data-n="853" href="#" title="Add a note referencing line 853">853</a><span class="code">        for (uint256 i = 0; i &lt; accounts.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="854" href="#" title="Add a note referencing line 854">854</a><span class="code">            batchBalances[i] = balanceOf[accounts[i]][ids[i]];</span></span>
+<span class="row"><a class="ln" data-n="855" href="#" title="Add a note referencing line 855">855</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="856" href="#" title="Add a note referencing line 856">856</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="857" href="#" title="Add a note referencing line 857">857</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="858" href="#" title="Add a note referencing line 858">858</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="859" href="#" title="Add a note referencing line 859">859</a><span class="code">     * @notice ERC-165 interface detection.</span></span>
+<span class="row"><a class="ln" data-n="860" href="#" title="Add a note referencing line 860">860</a><span class="code">     * @dev Answers for ERC-165 (`0x01ffc9a7`), ERC-1155 (`0xd9b67a26`) and ERC-1155 metadata URI</span></span>
+<span class="row"><a class="ln" data-n="861" href="#" title="Add a note referencing line 861">861</a><span class="code">     *      (`0x0e89341c`), and returns `false`, never reverting, for anything else including</span></span>
+<span class="row"><a class="ln" data-n="862" href="#" title="Add a note referencing line 862">862</a><span class="code">     *      `0xffffffff`, as ERC-165 probes require.</span></span>
+<span class="row"><a class="ln" data-n="863" href="#" title="Add a note referencing line 863">863</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="864" href="#" title="Add a note referencing line 864">864</a><span class="code">    function supportsInterface(bytes4 interfaceId) external pure returns (bool) {</span></span>
+<span class="row"><a class="ln" data-n="865" href="#" title="Add a note referencing line 865">865</a><span class="code">        return</span></span>
+<span class="row"><a class="ln" data-n="866" href="#" title="Add a note referencing line 866">866</a><span class="code">            interfaceId == 0x01ffc9a7 // ERC-165</span></span>
+<span class="row"><a class="ln" data-n="867" href="#" title="Add a note referencing line 867">867</a><span class="code">                || interfaceId == 0xd9b67a26 // ERC-1155</span></span>
+<span class="row"><a class="ln" data-n="868" href="#" title="Add a note referencing line 868">868</a><span class="code">                || interfaceId == 0x0e89341c; // ERC-1155 metadata URI</span></span>
+<span class="row"><a class="ln" data-n="869" href="#" title="Add a note referencing line 869">869</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="870" href="#" title="Add a note referencing line 870">870</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="871" href="#" title="Add a note referencing line 871">871</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="872" href="#" title="Add a note referencing line 872">872</a><span class="code">    // │   Metadata Functions    │</span></span>
+<span class="row"><a class="ln" data-n="873" href="#" title="Add a note referencing line 873">873</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="874" href="#" title="Add a note referencing line 874">874</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="875" href="#" title="Add a note referencing line 875">875</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="876" href="#" title="Add a note referencing line 876">876</a><span class="code">     * @notice ERC-1155 metadata URI for an edition.</span></span>
+<span class="row"><a class="ln" data-n="877" href="#" title="Add a note referencing line 877">877</a><span class="code">     * @dev Returns `editions[id].metadataURI`, the field `getEdition` exposes. An id that does not</span></span>
+<span class="row"><a class="ln" data-n="878" href="#" title="Add a note referencing line 878">878</a><span class="code">     *      exist answers with the empty string rather than reverting.</span></span>
+<span class="row"><a class="ln" data-n="879" href="#" title="Add a note referencing line 879">879</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="880" href="#" title="Add a note referencing line 880">880</a><span class="code">    function uri(uint256 id) external view returns (string memory) {</span></span>
+<span class="row"><a class="ln" data-n="881" href="#" title="Add a note referencing line 881">881</a><span class="code">        return editions[id].metadataURI;</span></span>
+<span class="row"><a class="ln" data-n="882" href="#" title="Add a note referencing line 882">882</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="883" href="#" title="Add a note referencing line 883">883</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="884" href="#" title="Add a note referencing line 884">884</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="885" href="#" title="Add a note referencing line 885">885</a><span class="code">     * @notice Get all edition IDs</span></span>
+<span class="row"><a class="ln" data-n="886" href="#" title="Add a note referencing line 886">886</a><span class="code">     * @return editionIds Array of all edition IDs</span></span>
+<span class="row"><a class="ln" data-n="887" href="#" title="Add a note referencing line 887">887</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="888" href="#" title="Add a note referencing line 888">888</a><span class="code">    function getAllEditionIds() external view returns (uint256[] memory editionIds) {</span></span>
+<span class="row"><a class="ln" data-n="889" href="#" title="Add a note referencing line 889">889</a><span class="code">        uint256 count = nextEditionId - 1;</span></span>
+<span class="row"><a class="ln" data-n="890" href="#" title="Add a note referencing line 890">890</a><span class="code">        editionIds = new uint256[](count);</span></span>
+<span class="row"><a class="ln" data-n="891" href="#" title="Add a note referencing line 891">891</a><span class="code">        for (uint256 i = 0; i &lt; count; i++) {</span></span>
+<span class="row"><a class="ln" data-n="892" href="#" title="Add a note referencing line 892">892</a><span class="code">            editionIds[i] = i + 1;</span></span>
+<span class="row"><a class="ln" data-n="893" href="#" title="Add a note referencing line 893">893</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="894" href="#" title="Add a note referencing line 894">894</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="895" href="#" title="Add a note referencing line 895">895</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="896" href="#" title="Add a note referencing line 896">896</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="897" href="#" title="Add a note referencing line 897">897</a><span class="code">     * @notice Get edition count</span></span>
+<span class="row"><a class="ln" data-n="898" href="#" title="Add a note referencing line 898">898</a><span class="code">     * @return count Total number of editions</span></span>
+<span class="row"><a class="ln" data-n="899" href="#" title="Add a note referencing line 899">899</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="900" href="#" title="Add a note referencing line 900">900</a><span class="code">    function getEditionCount() external view returns (uint256 count) {</span></span>
+<span class="row"><a class="ln" data-n="901" href="#" title="Add a note referencing line 901">901</a><span class="code">        return nextEditionId - 1;</span></span>
+<span class="row"><a class="ln" data-n="902" href="#" title="Add a note referencing line 902">902</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="903" href="#" title="Add a note referencing line 903">903</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="904" href="#" title="Add a note referencing line 904">904</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="905" href="#" title="Add a note referencing line 905">905</a><span class="code">     * @notice Get full edition details</span></span>
+<span class="row"><a class="ln" data-n="906" href="#" title="Add a note referencing line 906">906</a><span class="code">     * @param editionId Edition ID</span></span>
+<span class="row"><a class="ln" data-n="907" href="#" title="Add a note referencing line 907">907</a><span class="code">     * @return Edition struct containing all edition details</span></span>
+<span class="row"><a class="ln" data-n="908" href="#" title="Add a note referencing line 908">908</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="909" href="#" title="Add a note referencing line 909">909</a><span class="code">    function getEdition(uint256 editionId) external view returns (Edition memory) {</span></span>
+<span class="row"><a class="ln" data-n="910" href="#" title="Add a note referencing line 910">910</a><span class="code">        Edition storage edition = editions[editionId];</span></span>
+<span class="row"><a class="ln" data-n="911" href="#" title="Add a note referencing line 911">911</a><span class="code">        if (edition.id == 0) revert EditionNotFound();</span></span>
+<span class="row"><a class="ln" data-n="912" href="#" title="Add a note referencing line 912">912</a><span class="code">        return edition;</span></span>
+<span class="row"><a class="ln" data-n="913" href="#" title="Add a note referencing line 913">913</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="914" href="#" title="Add a note referencing line 914">914</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="915" href="#" title="Add a note referencing line 915">915</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="916" href="#" title="Add a note referencing line 916">916</a><span class="code">    // │   Style Management      │</span></span>
+<span class="row"><a class="ln" data-n="917" href="#" title="Add a note referencing line 917">917</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="918" href="#" title="Add a note referencing line 918">918</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="919" href="#" title="Add a note referencing line 919">919</a><span class="code">    /// @notice Set project-level style URI (creator only)</span></span>
+<span class="row"><a class="ln" data-n="920" href="#" title="Add a note referencing line 920">920</a><span class="code">    function setStyle(string memory newStyleUri) external {</span></span>
+<span class="row"><a class="ln" data-n="921" href="#" title="Add a note referencing line 921">921</a><span class="code">        _requireOwnerOrAgent();</span></span>
+<span class="row"><a class="ln" data-n="922" href="#" title="Add a note referencing line 922">922</a><span class="code">        styleUri = newStyleUri;</span></span>
+<span class="row"><a class="ln" data-n="923" href="#" title="Add a note referencing line 923">923</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="924" href="#" title="Add a note referencing line 924">924</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="925" href="#" title="Add a note referencing line 925">925</a><span class="code">    // ┌─────────────────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="926" href="#" title="Add a note referencing line 926">926</a><span class="code">    // │   ERC1155 Receiver Safety Checks    │</span></span>
+<span class="row"><a class="ln" data-n="927" href="#" title="Add a note referencing line 927">927</a><span class="code">    // └─────────────────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="928" href="#" title="Add a note referencing line 928">928</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="929" href="#" title="Add a note referencing line 929">929</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="930" href="#" title="Add a note referencing line 930">930</a><span class="code">     * @dev Internal function to invoke onERC1155Received on a target address</span></span>
+<span class="row"><a class="ln" data-n="931" href="#" title="Add a note referencing line 931">931</a><span class="code">     * @param operator The address which initiated the transfer</span></span>
+<span class="row"><a class="ln" data-n="932" href="#" title="Add a note referencing line 932">932</a><span class="code">     * @param from The address which previously owned the token</span></span>
+<span class="row"><a class="ln" data-n="933" href="#" title="Add a note referencing line 933">933</a><span class="code">     * @param to The address which will own the token</span></span>
+<span class="row"><a class="ln" data-n="934" href="#" title="Add a note referencing line 934">934</a><span class="code">     * @param id The token ID being transferred</span></span>
+<span class="row"><a class="ln" data-n="935" href="#" title="Add a note referencing line 935">935</a><span class="code">     * @param amount The amount of tokens being transferred</span></span>
+<span class="row"><a class="ln" data-n="936" href="#" title="Add a note referencing line 936">936</a><span class="code">     * @param data Additional data with no specified format</span></span>
+<span class="row"><a class="ln" data-n="937" href="#" title="Add a note referencing line 937">937</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="938" href="#" title="Add a note referencing line 938">938</a><span class="code">    function _doSafeTransferAcceptanceCheck(</span></span>
+<span class="row"><a class="ln" data-n="939" href="#" title="Add a note referencing line 939">939</a><span class="code">        address operator,</span></span>
+<span class="row"><a class="ln" data-n="940" href="#" title="Add a note referencing line 940">940</a><span class="code">        address from,</span></span>
+<span class="row"><a class="ln" data-n="941" href="#" title="Add a note referencing line 941">941</a><span class="code">        address to,</span></span>
+<span class="row"><a class="ln" data-n="942" href="#" title="Add a note referencing line 942">942</a><span class="code">        uint256 id,</span></span>
+<span class="row"><a class="ln" data-n="943" href="#" title="Add a note referencing line 943">943</a><span class="code">        uint256 amount,</span></span>
+<span class="row"><a class="ln" data-n="944" href="#" title="Add a note referencing line 944">944</a><span class="code">        bytes memory data</span></span>
+<span class="row"><a class="ln" data-n="945" href="#" title="Add a note referencing line 945">945</a><span class="code">    ) private {</span></span>
+<span class="row"><a class="ln" data-n="946" href="#" title="Add a note referencing line 946">946</a><span class="code">        if (to.code.length &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="947" href="#" title="Add a note referencing line 947">947</a><span class="code">            (bool ok, bytes memory ret) = to.call(</span></span>
+<span class="row"><a class="ln" data-n="948" href="#" title="Add a note referencing line 948">948</a><span class="code">                abi.encodeCall(IERC1155Receiver.onERC1155Received, (operator, from, id, amount, data))</span></span>
+<span class="row"><a class="ln" data-n="949" href="#" title="Add a note referencing line 949">949</a><span class="code">            );</span></span>
+<span class="row"><a class="ln" data-n="950" href="#" title="Add a note referencing line 950">950</a><span class="code">            if (!ok || ret.length &lt; 32 || abi.decode(ret, (bytes4)) != IERC1155Receiver.onERC1155Received.selector) {</span></span>
+<span class="row"><a class="ln" data-n="951" href="#" title="Add a note referencing line 951">951</a><span class="code">                revert ERC1155RejectedTokens();</span></span>
+<span class="row"><a class="ln" data-n="952" href="#" title="Add a note referencing line 952">952</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="953" href="#" title="Add a note referencing line 953">953</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="954" href="#" title="Add a note referencing line 954">954</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="955" href="#" title="Add a note referencing line 955">955</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="956" href="#" title="Add a note referencing line 956">956</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="957" href="#" title="Add a note referencing line 957">957</a><span class="code">     * @dev Internal function to invoke onERC1155BatchReceived on a target address</span></span>
+<span class="row"><a class="ln" data-n="958" href="#" title="Add a note referencing line 958">958</a><span class="code">     * @param operator The address which initiated the batch transfer</span></span>
+<span class="row"><a class="ln" data-n="959" href="#" title="Add a note referencing line 959">959</a><span class="code">     * @param from The address which previously owned the tokens</span></span>
+<span class="row"><a class="ln" data-n="960" href="#" title="Add a note referencing line 960">960</a><span class="code">     * @param to The address which will own the tokens</span></span>
+<span class="row"><a class="ln" data-n="961" href="#" title="Add a note referencing line 961">961</a><span class="code">     * @param ids Array of token IDs being transferred</span></span>
+<span class="row"><a class="ln" data-n="962" href="#" title="Add a note referencing line 962">962</a><span class="code">     * @param amounts Array of amounts being transferred</span></span>
+<span class="row"><a class="ln" data-n="963" href="#" title="Add a note referencing line 963">963</a><span class="code">     * @param data Additional data with no specified format</span></span>
+<span class="row"><a class="ln" data-n="964" href="#" title="Add a note referencing line 964">964</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="965" href="#" title="Add a note referencing line 965">965</a><span class="code">    function _doSafeBatchTransferAcceptanceCheck(</span></span>
+<span class="row"><a class="ln" data-n="966" href="#" title="Add a note referencing line 966">966</a><span class="code">        address operator,</span></span>
+<span class="row"><a class="ln" data-n="967" href="#" title="Add a note referencing line 967">967</a><span class="code">        address from,</span></span>
+<span class="row"><a class="ln" data-n="968" href="#" title="Add a note referencing line 968">968</a><span class="code">        address to,</span></span>
+<span class="row"><a class="ln" data-n="969" href="#" title="Add a note referencing line 969">969</a><span class="code">        uint256[] memory ids,</span></span>
+<span class="row"><a class="ln" data-n="970" href="#" title="Add a note referencing line 970">970</a><span class="code">        uint256[] memory amounts,</span></span>
+<span class="row"><a class="ln" data-n="971" href="#" title="Add a note referencing line 971">971</a><span class="code">        bytes memory data</span></span>
+<span class="row"><a class="ln" data-n="972" href="#" title="Add a note referencing line 972">972</a><span class="code">    ) private {</span></span>
+<span class="row"><a class="ln" data-n="973" href="#" title="Add a note referencing line 973">973</a><span class="code">        if (to.code.length &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="974" href="#" title="Add a note referencing line 974">974</a><span class="code">            (bool ok, bytes memory ret) = to.call(</span></span>
+<span class="row"><a class="ln" data-n="975" href="#" title="Add a note referencing line 975">975</a><span class="code">                abi.encodeCall(IERC1155Receiver.onERC1155BatchReceived, (operator, from, ids, amounts, data))</span></span>
+<span class="row"><a class="ln" data-n="976" href="#" title="Add a note referencing line 976">976</a><span class="code">            );</span></span>
+<span class="row"><a class="ln" data-n="977" href="#" title="Add a note referencing line 977">977</a><span class="code">            if (!ok || ret.length &lt; 32 || abi.decode(ret, (bytes4)) != IERC1155Receiver.onERC1155BatchReceived.selector)</span></span>
+<span class="row"><a class="ln" data-n="978" href="#" title="Add a note referencing line 978">978</a><span class="code">            {</span></span>
+<span class="row"><a class="ln" data-n="979" href="#" title="Add a note referencing line 979">979</a><span class="code">                revert ERC1155RejectedTokens();</span></span>
+<span class="row"><a class="ln" data-n="980" href="#" title="Add a note referencing line 980">980</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="981" href="#" title="Add a note referencing line 981">981</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="982" href="#" title="Add a note referencing line 982">982</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="983" href="#" title="Add a note referencing line 983">983</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="984" href="#" title="Add a note referencing line 984">984</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="985" href="#" title="Add a note referencing line 985">985</a><span class="code">/**</span></span>
+<span class="row"><a class="ln" data-n="986" href="#" title="Add a note referencing line 986">986</a><span class="code"> * @title IERC1155Receiver</span></span>
+<span class="row"><a class="ln" data-n="987" href="#" title="Add a note referencing line 987">987</a><span class="code"> * @dev Interface for contracts that want to support safe transfers from ERC1155 token contracts</span></span>
+<span class="row"><a class="ln" data-n="988" href="#" title="Add a note referencing line 988">988</a><span class="code"> */</span></span>
+<span class="row"><a class="ln" data-n="989" href="#" title="Add a note referencing line 989">989</a><span class="code">interface IERC1155Receiver {</span></span>
+<span class="row"><a class="ln" data-n="990" href="#" title="Add a note referencing line 990">990</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="991" href="#" title="Add a note referencing line 991">991</a><span class="code">     * @notice Handle the receipt of a single ERC1155 token type</span></span>
+<span class="row"><a class="ln" data-n="992" href="#" title="Add a note referencing line 992">992</a><span class="code">     * @param operator The address which initiated the transfer</span></span>
+<span class="row"><a class="ln" data-n="993" href="#" title="Add a note referencing line 993">993</a><span class="code">     * @param from The address which previously owned the token</span></span>
+<span class="row"><a class="ln" data-n="994" href="#" title="Add a note referencing line 994">994</a><span class="code">     * @param id The ID of the token being transferred</span></span>
+<span class="row"><a class="ln" data-n="995" href="#" title="Add a note referencing line 995">995</a><span class="code">     * @param value The amount of tokens being transferred</span></span>
+<span class="row"><a class="ln" data-n="996" href="#" title="Add a note referencing line 996">996</a><span class="code">     * @param data Additional data with no specified format</span></span>
+<span class="row"><a class="ln" data-n="997" href="#" title="Add a note referencing line 997">997</a><span class="code">     * @return bytes4 `bytes4(keccak256("onERC1155Received(address,address,uint256,uint256,bytes)"))`</span></span>
+<span class="row"><a class="ln" data-n="998" href="#" title="Add a note referencing line 998">998</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="999" href="#" title="Add a note referencing line 999">999</a><span class="code">    function onERC1155Received(address operator, address from, uint256 id, uint256 value, bytes calldata data)</span></span>
+<span class="row"><a class="ln" data-n="1000" href="#" title="Add a note referencing line 1000">1000</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="1001" href="#" title="Add a note referencing line 1001">1001</a><span class="code">        returns (bytes4);</span></span>
+<span class="row"><a class="ln" data-n="1002" href="#" title="Add a note referencing line 1002">1002</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="1003" href="#" title="Add a note referencing line 1003">1003</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="1004" href="#" title="Add a note referencing line 1004">1004</a><span class="code">     * @notice Handle the receipt of multiple ERC1155 token types</span></span>
+<span class="row"><a class="ln" data-n="1005" href="#" title="Add a note referencing line 1005">1005</a><span class="code">     * @param operator The address which initiated the batch transfer</span></span>
+<span class="row"><a class="ln" data-n="1006" href="#" title="Add a note referencing line 1006">1006</a><span class="code">     * @param from The address which previously owned the tokens</span></span>
+<span class="row"><a class="ln" data-n="1007" href="#" title="Add a note referencing line 1007">1007</a><span class="code">     * @param ids An array containing ids of each token being transferred</span></span>
+<span class="row"><a class="ln" data-n="1008" href="#" title="Add a note referencing line 1008">1008</a><span class="code">     * @param values An array containing amounts of each token being transferred</span></span>
+<span class="row"><a class="ln" data-n="1009" href="#" title="Add a note referencing line 1009">1009</a><span class="code">     * @param data Additional data with no specified format</span></span>
+<span class="row"><a class="ln" data-n="1010" href="#" title="Add a note referencing line 1010">1010</a><span class="code">     * @return bytes4 `bytes4(keccak256("onERC1155BatchReceived(address,address,uint256[],uint256[],bytes)"))`</span></span>
+<span class="row"><a class="ln" data-n="1011" href="#" title="Add a note referencing line 1011">1011</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="1012" href="#" title="Add a note referencing line 1012">1012</a><span class="code">    function onERC1155BatchReceived(</span></span>
+<span class="row"><a class="ln" data-n="1013" href="#" title="Add a note referencing line 1013">1013</a><span class="code">        address operator,</span></span>
+<span class="row"><a class="ln" data-n="1014" href="#" title="Add a note referencing line 1014">1014</a><span class="code">        address from,</span></span>
+<span class="row"><a class="ln" data-n="1015" href="#" title="Add a note referencing line 1015">1015</a><span class="code">        uint256[] calldata ids,</span></span>
+<span class="row"><a class="ln" data-n="1016" href="#" title="Add a note referencing line 1016">1016</a><span class="code">        uint256[] calldata values,</span></span>
+<span class="row"><a class="ln" data-n="1017" href="#" title="Add a note referencing line 1017">1017</a><span class="code">        bytes calldata data</span></span>
+<span class="row"><a class="ln" data-n="1018" href="#" title="Add a note referencing line 1018">1018</a><span class="code">    ) external returns (bytes4);</span></span>
+<span class="row"><a class="ln" data-n="1019" href="#" title="Add a note referencing line 1019">1019</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="1020" href="#" title="Add a note referencing line 1020">1020</a><span class="code">&nbsp;</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on src/factories/erc1155/ERC1155Instance.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>

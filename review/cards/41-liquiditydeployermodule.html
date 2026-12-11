@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>src/factories/erc404/LiquidityDeployerModule.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 41 of 53 — Gating and graduation modules</div>
+  <header class="top">
+    <h1>src/factories/erc404/LiquidityDeployerModule.sol</h1>
+    <p class="desc">Stands up the Uniswap V4 pool a bonding collection graduates into, and seeds the swap-tithe fee config.</p>
+  </header>
+  
+<div class="callout">
+  <h3>The swap tithe is not live the moment <code>DeployMainnet</code> lands</h3>
+  <p><code>DeployMainnet.s.sol</code>'s own header says the 1% tithe "ships LIVE at launch... not
+  deferred to a later <code>EnableAlignmentTithe</code> switch-on," and <code>DeployCore.sol</code> does
+  bake <code>hookFeeBips = 100</code> into the LP deployer module at deploy. But the module's
+  <code>alignmentHookFactory</code> starts at <code>address(0)</code> — the hook itself is not selected
+  until the separate <code>EnableAlignmentTithe</code> governed call, which per the runbook §4.6 can
+  only execute after the handover, and itself waits a second 24h Safe proposal. <strong>Every Uni-V4
+  collection that graduates before that call executes keeps no alignment hook, for good.</strong> Worth
+  confirming that sequencing — and that nothing ERC-404 launches before it lands — is still the plan.</p>
+</div>
+
+  <section class="item" data-item="src/factories/erc404/LiquidityDeployerModule.sol">
+    <div class="item-meta">958 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.24;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import { IUnlockCallback } from "v4-core/interfaces/callback/IUnlockCallback.sol";</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">import { PoolKey } from "v4-core/types/PoolKey.sol";</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">import { Currency, CurrencyLibrary } from "v4-core/types/Currency.sol";</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">import { IHooks } from "v4-core/interfaces/IHooks.sol";</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">import { BalanceDelta } from "v4-core/types/BalanceDelta.sol";</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">import { LiquidityAmounts } from "../../libraries/v4/LiquidityAmounts.sol";</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">import { TickMath } from "v4-core/libraries/TickMath.sol";</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">import { StateLibrary } from "v4-core/libraries/StateLibrary.sol";</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">import { PoolId } from "v4-core/types/PoolId.sol";</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">import { CurrencySettler } from "../../libraries/v4/CurrencySettler.sol";</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">import { FixedPointMathLib } from "solady/utils/FixedPointMathLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">import { RevenueSplitLib } from "../../shared/libraries/RevenueSplitLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">import { ILiquidityDeployerModule, IGraduationSkipNFTTarget } from "../../interfaces/ILiquidityDeployerModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code">import { IFactoryInstance } from "../../interfaces/IFactoryInstance.sol";</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code">import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">import { Ownable } from "solady/auth/Ownable.sol";</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">import { IAlignmentHookFactory } from "./hooks/IAlignmentHookFactory.sol";</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">import { LPFeeLibrary } from "v4-core/libraries/LPFeeLibrary.sol";</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">import { IProtocolOwnedLiquidity } from "../../interfaces/IProtocolOwnedLiquidity.sol";</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">/**</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code"> * @title LiquidityDeployerModule</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code"> * @notice Singleton contract that handles all Uniswap V4 liquidity deployment.</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code"> *         Called externally by ERC404BondingInstance at graduation time.</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code"> *         Owns the unlockCallback so V4 bytecode is not embedded in the instance.</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code"> *         Pool fee and tick spacing are fixed at construction time.</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code"> *         Graduated tokens are paired against native ETH (V4 currency address(0)).</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code"> * @dev GRADUATION-LP PERMANENCE INVARIANT (Uni V4 venue). The V4 liquidity position minted at</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code"> *      graduation accrues to THIS singleton module (it calls `modifyLiquidity` inside its own</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code"> *      `unlockCallback`, settling against `address(this)`), and the module exposes NO removeLiquidity /</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code"> *      decreaseLiquidity / burn / withdrawal entry point — the only `unlock`-driven path is the add in</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code"> *      `deployLiquidity`. Graduation liquidity is therefore hard-locked by design on the module itself,</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code"> *      independent of any instance. Do NOT add a path that removes or withdraws this position. Pinned by</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code"> *      test (`test/factories/LpLockInvariant.t.sol`).</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code"> *      The position's LP fees are not part of that lock: `collectLpFees` pokes it with a zero liquidity</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code"> *      delta, which credits the fees owed and leaves the liquidity untouched. The ETH side goes to the</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code"> *      instance's alignment vault and the coin side to the instance's creator.</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code"> *      The perpetual post-graduation swap tithe to the alignment vault lives on `UniAlignmentV4Hook`</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code"> *      wired to this venue's pool. Uni is the only venue that levies it; a ZAMM graduated pool is</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code"> *      untaxed. See docs/design/vault-families.md.</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code"> */</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code">contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, Ownable {</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code">    using CurrencyLibrary for Currency;</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code">    using StateLibrary for IPoolManager;</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code">    using CurrencySettler for Currency;</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">    using FixedPointMathLib for uint256;</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">    error ETHMismatch();</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">    error NoETHForPool();</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">    error NoTokensForPool();</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">    error NotPoolManager();</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">    /// @dev Caller is not the genuine, registered ERC404 instance named in p.instance.</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">    error UnauthorizedCaller();</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">    /// @dev An attacker pre-initialized the graduation pool at a price outside tolerance.</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">    error PoolPriceMismatch();</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">    /// @dev flushPendingVaultCut called for an instance with no stashed cut.</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">    error NoPendingVaultCut();</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">    /// @dev The pool took less than MIN_LP_CONSUMED_BPS of one side of the LP leg.</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">    error InsufficientLiquidityConsumed();</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">    /// @dev sweepUnconsumedCoin called for an instance holding no stray coin here.</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">    error NoUnconsumedCoin();</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">    /// @dev The pool charged more for one side than the LP leg it was offered.</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">    error LiquidityConsumedExceedsLeg();</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">    /// @dev collectLpFees called for an instance this module never graduated.</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">    error NoGraduationPosition();</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">    /// @notice Max deviation (bps) tolerated between an already-initialized pool's price and the</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">    ///         intended graduation price. 100 bps (1%) matches the 99/100 LP-min-slippage convention</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">    ///         of the deployer modules. A larger gap means the pool was seeded by a front-runner at a</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">    ///         skewed price, so graduation reverts (retryable) rather than add liquidity into it.</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">    /// @dev The band is measured on price, which is `sqrtPriceX96` squared; see</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">    ///      `_requireSqrtPriceWithinTolerance`.</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">    uint256 public constant MAX_INIT_PRICE_DEVIATION_BPS = 100;</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">    /// @notice Floor (bps) on how much of each side the pool must actually take. Matches the</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">    ///         `a0Min/a1Min = amount * 99 / 100` floor the ZAMM module passes its venue; v4 has no</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">    ///         min-amount parameter, so the guarantee is asserted on the settled delta inside</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">    ///         `unlockCallback`.</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">    /// @dev Consistent with `MAX_INIT_PRICE_DEVIATION_BPS`: a pool at the edge of a 100 bps price</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">    ///      band leaves `d/(1+d)` = 99.01 bps of one side unconsumed, inside this floor. Widening the</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">    ///      band without lowering this floor makes graduation revert rather than strand capital.</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">    uint256 public constant MIN_LP_CONSUMED_BPS = 9900;</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">    address public immutable weth;</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">    IPoolManager public immutable v4PoolManager;</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">    uint24 public immutable poolFee;</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">    int24 public immutable tickSpacing;</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">    IMasterRegistry public immutable masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">    string private _metadataURI;</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">    // ── Alignment-hook type selection ─────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">    /// @notice The alignment-hook type factory selected for graduation pools. `address(0)` (the default)</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">    ///         means no hook: graduation uses the static `poolFee` with `hooks: address(0)`, an untaxed</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">    ///         pool. When set, each graduation calls `deployHook` on the factory to mint that pool's</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">    ///         alignment hook and the `PoolKey` uses a dynamic fee so the hook's `beforeSwap` LP-fee</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">    ///         override is honored.</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">    /// @dev Global: one factory for every graduation on this venue. Set by the owner to a factory</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">    ///      registered under `FeatureUtils.ALIGNMENT_HOOK`.</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">    address public alignmentHookFactory;</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">    /// @notice Hook fee in basis points forwarded to `deployHook` when a hook is wired: the immutable</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">    ///         ETH-side tithe baked into each graduation hook. Owner-set; inert while `alignmentHookFactory`</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">    ///         is `address(0)`.</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">    uint256 public hookFeeBips;</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code">    /// @notice Initial dynamic LP-fee rate forwarded to `deployHook` when a hook is wired (the hook then</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code">    ///         overrides the pool's LP fee with this via `beforeSwap`). Owner-set; inert while</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code">    ///         `alignmentHookFactory` is `address(0)`.</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">    uint24 public lpFeeRate;</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">    /// @notice Ceiling on {lpFeeRate}, in v4 fee units (hundredths of a basis point): 10_000 = 1%.</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">    /// @dev Equals `UniAlignmentV4Hook.MAX_CONFIGURABLE_LP_FEE`, which the deployed hook enforces. It is</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">    ///      restated rather than imported so this module has no compile-time dependency on one concrete</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">    ///      hook type; it selects hook types through `IAlignmentHookFactory`. The two are pinned to each</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">    ///      other by test.</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">    uint24 public constant MAX_LP_FEE_RATE = 10_000;</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">    /// @dev hookFeeBips exceeds 100% (the same guard as UniAlignmentV4Hook's constructor).</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">    error HookFeeTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">    /// @dev lpFeeRate exceeds {MAX_LP_FEE_RATE}, the ceiling the deployed hook enforces on itself.</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">    error LpFeeRateTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">    /// @dev polFeeBps exceeds 10000 (100% of the protocol fee leg).</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">    error PolFeeBpsTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">    /// @notice The alignment-hook TYPE factory selected for graduation pools changed (address(0) = OFF).</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">    event AlignmentHookFactoryUpdated(address indexed factory);</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">    /// @notice The hook fee (bips) forwarded to newly-deployed graduation hooks changed.</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">    event HookFeeBipsUpdated(uint256 hookFeeBips);</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">    /// @notice The initial dynamic LP-fee rate forwarded to newly-deployed graduation hooks changed.</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">    event LpFeeRateUpdated(uint24 lpFeeRate);</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">    /// @notice The `ProtocolOwnedLiquidityV1` this module funds from the protocol fee leg changed</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">    ///         (address(0) = OFF: the whole protocol fee leg goes to `protocolTreasury`, as before).</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">    event ProtocolOwnedLiquidityUpdated(address indexed pol);</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">    /// @notice The fraction (bps) of the protocol fee leg redirected to `protocolOwnedLiquidity` changed.</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">    event PolFeeBpsUpdated(uint16 polFeeBps);</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">    /// @notice A graduation's protocol fee leg (or part of it) was deposited as protocol-owned</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">    ///         liquidity instead of being sent to `protocolTreasury`.</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">    event ProtocolOwnedLiquidityFunded(address indexed instance, uint256 ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">    /// @notice The graduation price left no room above it for a POL range inside this pool's usable</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">    ///         tick space; the diverted leg fell back to `protocolTreasury` instead.</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">    event ProtocolOwnedLiquidityFundingSkipped(address indexed instance, uint256 ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">    // ── Protocol-owned liquidity (owner-settable; OFF by default) ───────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">    /// @notice `ProtocolOwnedLiquidityV1` funded from part of the protocol fee leg at graduation.</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">    ///         `address(0)` (the default) means every graduation's protocol fee goes to</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">    ///         `protocolTreasury` exactly as it always has.</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">    address public protocolOwnedLiquidity;</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">    /// @notice Fraction (bps) of the protocol fee leg (`AmountsResult.protocolFee`) redirected to</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">    ///         `protocolOwnedLiquidity`, when set. `0` (the default) is inert.</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">    uint16 public polFeeBps;</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">    // slither-disable-next-line missing-zero-check</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">    constructor(address _v4PoolManager, address _weth, uint24 _poolFee, int24 _tickSpacing, address _masterRegistry) {</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">        v4PoolManager = IPoolManager(_v4PoolManager);</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">        weth = _weth;</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">        poolFee = _poolFee;</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">        tickSpacing = _tickSpacing;</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">        masterRegistry = IMasterRegistry(_masterRegistry);</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">        _initializeOwner(msg.sender);</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">    struct AmountsResult {</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">        uint256 protocolFee; // 1% of raise + 1% of carve → protocol treasury</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">        uint256 vaultCut; // 19% of raise + 19% of carve → alignment vault</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">        uint256 creatorCut; // 80% of carve → creator</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code">        uint256 carvePaid; // effective gross diversion: carve + excess, post-clamp</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code">        uint256 ethForPool; // remainder of the raise → LP</span></span>
+<span class="row"><a class="ln" data-n="176" href="#" title="Add a note referencing line 176">176</a><span class="code">        uint256 tokensForPool;</span></span>
+<span class="row"><a class="ln" data-n="177" href="#" title="Add a note referencing line 177">177</a><span class="code">        uint256 residueTithed; // LP ETH the venue declined, folded onto the rail here</span></span>
+<span class="row"><a class="ln" data-n="178" href="#" title="Add a note referencing line 178">178</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="179" href="#" title="Add a note referencing line 179">179</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="180" href="#" title="Add a note referencing line 180">180</a><span class="code">    struct CallbackContext {</span></span>
+<span class="row"><a class="ln" data-n="181" href="#" title="Add a note referencing line 181">181</a><span class="code">        PoolKey poolKey;</span></span>
+<span class="row"><a class="ln" data-n="182" href="#" title="Add a note referencing line 182">182</a><span class="code">        int24 tickLower;</span></span>
+<span class="row"><a class="ln" data-n="183" href="#" title="Add a note referencing line 183">183</a><span class="code">        int24 tickUpper;</span></span>
+<span class="row"><a class="ln" data-n="184" href="#" title="Add a note referencing line 184">184</a><span class="code">        uint256 amount0;</span></span>
+<span class="row"><a class="ln" data-n="185" href="#" title="Add a note referencing line 185">185</a><span class="code">        uint256 amount1;</span></span>
+<span class="row"><a class="ln" data-n="186" href="#" title="Add a note referencing line 186">186</a><span class="code">        address instance;</span></span>
+<span class="row"><a class="ln" data-n="187" href="#" title="Add a note referencing line 187">187</a><span class="code">        IPoolManager poolManager;</span></span>
+<span class="row"><a class="ln" data-n="188" href="#" title="Add a note referencing line 188">188</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="189" href="#" title="Add a note referencing line 189">189</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="190" href="#" title="Add a note referencing line 190">190</a><span class="code">    struct PoolSetupResult {</span></span>
+<span class="row"><a class="ln" data-n="191" href="#" title="Add a note referencing line 191">191</a><span class="code">        PoolKey poolKey;</span></span>
+<span class="row"><a class="ln" data-n="192" href="#" title="Add a note referencing line 192">192</a><span class="code">        int24 tickLower;</span></span>
+<span class="row"><a class="ln" data-n="193" href="#" title="Add a note referencing line 193">193</a><span class="code">        int24 tickUpper;</span></span>
+<span class="row"><a class="ln" data-n="194" href="#" title="Add a note referencing line 194">194</a><span class="code">        bool token0IsThis;</span></span>
+<span class="row"><a class="ln" data-n="195" href="#" title="Add a note referencing line 195">195</a><span class="code">        uint128 liquidity;</span></span>
+<span class="row"><a class="ln" data-n="196" href="#" title="Add a note referencing line 196">196</a><span class="code">        uint256 ethUsed; // ETH the pool actually settled out of r.ethForPool</span></span>
+<span class="row"><a class="ln" data-n="197" href="#" title="Add a note referencing line 197">197</a><span class="code">        uint256 coinUsed; // coin the pool actually settled out of r.tokensForPool</span></span>
+<span class="row"><a class="ln" data-n="198" href="#" title="Add a note referencing line 198">198</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="199" href="#" title="Add a note referencing line 199">199</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="200" href="#" title="Add a note referencing line 200">200</a><span class="code">    CallbackContext private _ctx;</span></span>
+<span class="row"><a class="ln" data-n="201" href="#" title="Add a note referencing line 201">201</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="202" href="#" title="Add a note referencing line 202">202</a><span class="code">    /// @dev A graduation vault cut that could not be delivered (the vault reverted on receiveContribution).</span></span>
+<span class="row"><a class="ln" data-n="203" href="#" title="Add a note referencing line 203">203</a><span class="code">    ///      The ETH is retained in this module and re-sendable via flushPendingVaultCut. Keyed by instance</span></span>
+<span class="row"><a class="ln" data-n="204" href="#" title="Add a note referencing line 204">204</a><span class="code">    ///      because this deployer is a singleton shared across every ERC404 graduation; the bound vault is</span></span>
+<span class="row"><a class="ln" data-n="205" href="#" title="Add a note referencing line 205">205</a><span class="code">    ///      stored alongside the amount so a retry can only re-send to that same vault. Held here, where</span></span>
+<span class="row"><a class="ln" data-n="206" href="#" title="Add a note referencing line 206">206</a><span class="code">    ///      the graduation ETH is already custodied, rather than on ERC404BondingInstance, which is near</span></span>
+<span class="row"><a class="ln" data-n="207" href="#" title="Add a note referencing line 207">207</a><span class="code">    ///      the EIP-170 size ceiling.</span></span>
+<span class="row"><a class="ln" data-n="208" href="#" title="Add a note referencing line 208">208</a><span class="code">    /// @dev INVARIANT: the sum of every pendingVaultCut[*].amount is &lt;= address(this).balance.</span></span>
+<span class="row"><a class="ln" data-n="209" href="#" title="Add a note referencing line 209">209</a><span class="code">    struct PendingCut {</span></span>
+<span class="row"><a class="ln" data-n="210" href="#" title="Add a note referencing line 210">210</a><span class="code">        address vault;</span></span>
+<span class="row"><a class="ln" data-n="211" href="#" title="Add a note referencing line 211">211</a><span class="code">        uint256 amount;</span></span>
+<span class="row"><a class="ln" data-n="212" href="#" title="Add a note referencing line 212">212</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="213" href="#" title="Add a note referencing line 213">213</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="214" href="#" title="Add a note referencing line 214">214</a><span class="code">    mapping(address =&gt; PendingCut) public pendingVaultCut;</span></span>
+<span class="row"><a class="ln" data-n="215" href="#" title="Add a note referencing line 215">215</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="216" href="#" title="Add a note referencing line 216">216</a><span class="code">    /// @notice The alignment hook this module minted for a graduated instance, or `address(0)` where</span></span>
+<span class="row"><a class="ln" data-n="217" href="#" title="Add a note referencing line 217">217</a><span class="code">    ///         that graduation took the default untaxed path.</span></span>
+<span class="row"><a class="ln" data-n="218" href="#" title="Add a note referencing line 218">218</a><span class="code">    /// @dev A hooked pool's `PoolKey` names the hook, so anything that trades that pool needs the</span></span>
+<span class="row"><a class="ln" data-n="219" href="#" title="Add a note referencing line 219">219</a><span class="code">    ///      address; recording it here avoids recomputing the factory's init-code hash or scraping</span></span>
+<span class="row"><a class="ln" data-n="220" href="#" title="Add a note referencing line 220">220</a><span class="code">    ///      `AlignmentHookDeployed` logs. Zero marks the static-fee hookless key, non-zero the</span></span>
+<span class="row"><a class="ln" data-n="221" href="#" title="Add a note referencing line 221">221</a><span class="code">    ///      dynamic-fee hooked one. This getter exists only on the Uni-V4 deployer; the ZAMM module has</span></span>
+<span class="row"><a class="ln" data-n="222" href="#" title="Add a note referencing line 222">222</a><span class="code">    ///      none, so asking the wrong module reverts rather than returning zero.</span></span>
+<span class="row"><a class="ln" data-n="223" href="#" title="Add a note referencing line 223">223</a><span class="code">    mapping(address instance =&gt; address hook) public graduationHook;</span></span>
+<span class="row"><a class="ln" data-n="224" href="#" title="Add a note referencing line 224">224</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="225" href="#" title="Add a note referencing line 225">225</a><span class="code">    /// @dev What `collectLpFees` needs to find a graduation position and route its fees. The pool key</span></span>
+<span class="row"><a class="ln" data-n="226" href="#" title="Add a note referencing line 226">226</a><span class="code">    ///      is rebuilt from `token`, `graduationHook` and this module's immutables, and the position's</span></span>
+<span class="row"><a class="ln" data-n="227" href="#" title="Add a note referencing line 227">227</a><span class="code">    ///      salt from the instance (`_positionSalt`). `vault` is the vault graduated with; collection</span></span>
+<span class="row"><a class="ln" data-n="228" href="#" title="Add a note referencing line 228">228</a><span class="code">    ///      routes to the registry's active vault and falls back to this one only where the registry</span></span>
+<span class="row"><a class="ln" data-n="229" href="#" title="Add a note referencing line 229">229</a><span class="code">    ///      names none.</span></span>
+<span class="row"><a class="ln" data-n="230" href="#" title="Add a note referencing line 230">230</a><span class="code">    struct GraduationLp {</span></span>
+<span class="row"><a class="ln" data-n="231" href="#" title="Add a note referencing line 231">231</a><span class="code">        address token;</span></span>
+<span class="row"><a class="ln" data-n="232" href="#" title="Add a note referencing line 232">232</a><span class="code">        address vault;</span></span>
+<span class="row"><a class="ln" data-n="233" href="#" title="Add a note referencing line 233">233</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="234" href="#" title="Add a note referencing line 234">234</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="235" href="#" title="Add a note referencing line 235">235</a><span class="code">    /// @notice The coin and alignment vault of each instance this module graduated.</span></span>
+<span class="row"><a class="ln" data-n="236" href="#" title="Add a note referencing line 236">236</a><span class="code">    mapping(address instance =&gt; GraduationLp) public graduationLp;</span></span>
+<span class="row"><a class="ln" data-n="237" href="#" title="Add a note referencing line 237">237</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="238" href="#" title="Add a note referencing line 238">238</a><span class="code">    event LiquidityDeployed(address indexed pool, uint256 amountToken, uint256 amountETH);</span></span>
+<span class="row"><a class="ln" data-n="239" href="#" title="Add a note referencing line 239">239</a><span class="code">    /// @notice A graduation minted an alignment hook, and this instance's pool key carries it.</span></span>
+<span class="row"><a class="ln" data-n="240" href="#" title="Add a note referencing line 240">240</a><span class="code">    /// @dev Emitted on the hooked path only; the untaxed default emits nothing, so the presence of</span></span>
+<span class="row"><a class="ln" data-n="241" href="#" title="Add a note referencing line 241">241</a><span class="code">    ///      this topic reads as "this instance graduated into a dynamic-fee pool".</span></span>
+<span class="row"><a class="ln" data-n="242" href="#" title="Add a note referencing line 242">242</a><span class="code">    event GraduationHookBound(address indexed instance, address indexed hook);</span></span>
+<span class="row"><a class="ln" data-n="243" href="#" title="Add a note referencing line 243">243</a><span class="code">    event GraduationFeePaid(address indexed treasury, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="244" href="#" title="Add a note referencing line 244">244</a><span class="code">    event GraduationVaultContribution(address indexed vault, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="245" href="#" title="Add a note referencing line 245">245</a><span class="code">    /// @notice The creator's own carve. `requested` is `p.carveEth`, the amount the creator asked for,</span></span>
+<span class="row"><a class="ln" data-n="246" href="#" title="Add a note referencing line 246">246</a><span class="code">    ///         and never includes any other diverted leg.</span></span>
+<span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">    event CreatorCarvePaid(address indexed instance, address indexed creator, uint256 requested, uint256 paid);</span></span>
+<span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">    /// @notice LP-share ETH the caller's parity clamp could not place at the pool price, tithed 80/19/1 on</span></span>
+<span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">    ///         the same rail as the carve. Mirrors the instance's `GraduationEthDiverted.excessEth`.</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">    event GraduationExcessTithed(address indexed instance, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">    /// @notice A graduation vault cut could not be delivered and was stashed for retry.</span></span>
+<span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">    event VaultContributionFailed(address indexed vault, address indexed instance, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">    /// @notice A stashed graduation vault cut was re-delivered.</span></span>
+<span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">    event VaultContributionRetried(address indexed vault, address indexed instance, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="255" href="#" title="Add a note referencing line 255">255</a><span class="code">    /// @notice The vault's alignment target was de-curated (`isVaultRegistered` false); the graduation</span></span>
+<span class="row"><a class="ln" data-n="256" href="#" title="Add a note referencing line 256">256</a><span class="code">    ///         community cut was returned to the creator instead of feeding the de-curated vault.</span></span>
+<span class="row"><a class="ln" data-n="257" href="#" title="Add a note referencing line 257">257</a><span class="code">    /// @dev INVARIANT: de-curation may destroy value; it may not transfer value to the protocol. No</span></span>
+<span class="row"><a class="ln" data-n="258" href="#" title="Add a note referencing line 258">258</a><span class="code">    ///      `isVaultRegistered`-false branch in this contract routes to `protocolTreasury`.</span></span>
+<span class="row"><a class="ln" data-n="259" href="#" title="Add a note referencing line 259">259</a><span class="code">    event VaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="260" href="#" title="Add a note referencing line 260">260</a><span class="code">    /// @notice A stashed vault cut was returned to the instance's creator on the retry, because the</span></span>
+<span class="row"><a class="ln" data-n="261" href="#" title="Add a note referencing line 261">261</a><span class="code">    ///         vault's alignment target was de-curated while the cut sat pending.</span></span>
+<span class="row"><a class="ln" data-n="262" href="#" title="Add a note referencing line 262">262</a><span class="code">    /// @dev Distinct topic from `VaultCutReturnedToCreator`, which the graduation path emits when a cut</span></span>
+<span class="row"><a class="ln" data-n="263" href="#" title="Add a note referencing line 263">263</a><span class="code">    ///      is returned as it is earned. Only one of them is new revenue, so a tithe report seeing a</span></span>
+<span class="row"><a class="ln" data-n="264" href="#" title="Add a note referencing line 264">264</a><span class="code">    ///      single event for both would double-count every cut that was stashed once and returned later.</span></span>
+<span class="row"><a class="ln" data-n="265" href="#" title="Add a note referencing line 265">265</a><span class="code">    event PendingVaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="266" href="#" title="Add a note referencing line 266">266</a><span class="code">    /// @notice The LP capital the pool did not take, and where it went. `ethTithed` joined the 80/19/1</span></span>
+<span class="row"><a class="ln" data-n="267" href="#" title="Add a note referencing line 267">267</a><span class="code">    ///         rail as a second `excessEth` leg; `ethReturned` and `coinReturned` went back to the</span></span>
+<span class="row"><a class="ln" data-n="268" href="#" title="Add a note referencing line 268">268</a><span class="code">    ///         graduating instance.</span></span>
+<span class="row"><a class="ln" data-n="269" href="#" title="Add a note referencing line 269">269</a><span class="code">    /// @dev Wei-scale even on a graduation into a fresh pool: `unlockCallback` fits one floored integer</span></span>
+<span class="row"><a class="ln" data-n="270" href="#" title="Add a note referencing line 270">270</a><span class="code">    ///      liquidity to the two legs, and the pool charges what that liquidity is worth, a hair under</span></span>
+<span class="row"><a class="ln" data-n="271" href="#" title="Add a note referencing line 271">271</a><span class="code">    ///      each leg. Materially non-zero only when the pool was already initialized at a price inside</span></span>
+<span class="row"><a class="ln" data-n="272" href="#" title="Add a note referencing line 272">272</a><span class="code">    ///      `MAX_INIT_PRICE_DEVIATION_BPS` but not at the graduation price, where a full-range add binds</span></span>
+<span class="row"><a class="ln" data-n="273" href="#" title="Add a note referencing line 273">273</a><span class="code">    ///      on one side.</span></span>
+<span class="row"><a class="ln" data-n="274" href="#" title="Add a note referencing line 274">274</a><span class="code">    /// @dev `ethTithed` is its own leg on the rail, beside `CreatorCarvePaid` and</span></span>
+<span class="row"><a class="ln" data-n="275" href="#" title="Add a note referencing line 275">275</a><span class="code">    ///      `GraduationExcessTithed`; the three sum to the graduation's whole diverted total. It is</span></span>
+<span class="row"><a class="ln" data-n="276" href="#" title="Add a note referencing line 276">276</a><span class="code">    ///      reported here because only this module learns what the venue declined; the instance knows</span></span>
+<span class="row"><a class="ln" data-n="277" href="#" title="Add a note referencing line 277">277</a><span class="code">    ///      only what its parity clamp could not place.</span></span>
+<span class="row"><a class="ln" data-n="278" href="#" title="Add a note referencing line 278">278</a><span class="code">    /// @dev `ethTithed` and `ethReturned` are the same ETH under the two destinations it can have, and</span></span>
+<span class="row"><a class="ln" data-n="279" href="#" title="Add a note referencing line 279">279</a><span class="code">    ///      never both non-zero: with a creator the residue rides the rail, and with none (a renounced</span></span>
+<span class="row"><a class="ln" data-n="280" href="#" title="Add a note referencing line 280">280</a><span class="code">    ///      launch) it is force-transferred to the instance beside the coin. Both are zero when the</span></span>
+<span class="row"><a class="ln" data-n="281" href="#" title="Add a note referencing line 281">281</a><span class="code">    ///      venue took the whole ETH leg and declined only coin. Only the tithed leg is revenue: a</span></span>
+<span class="row"><a class="ln" data-n="282" href="#" title="Add a note referencing line 282">282</a><span class="code">    ///      report summing the ETH a graduation diverted adds `ethTithed` and not `ethReturned`.</span></span>
+<span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">    event GraduationResidueReturned(</span></span>
+<span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">        address indexed instance, uint256 ethTithed, uint256 ethReturned, uint256 coinReturned</span></span>
+<span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">    );</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">    /// @notice Coin swept out of this module to the instance that graduated it.</span></span>
+<span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">    event UnconsumedCoinSwept(address indexed instance, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">    /// @notice LP fees owed to an instance's graduation position were collected out of the pool. The</span></span>
+<span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">    ///         ETH side is reported again by where it went: `LpFeeVaultContribution`,</span></span>
+<span class="row"><a class="ln" data-n="290" href="#" title="Add a note referencing line 290">290</a><span class="code">    ///         `VaultContributionFailed` (stashed for `flushPendingVaultCut`) or `LpFeeReturnedToCreator`.</span></span>
+<span class="row"><a class="ln" data-n="291" href="#" title="Add a note referencing line 291">291</a><span class="code">    ///         The coin side is reported again by `LpFeeCoinPaidToCreator`.</span></span>
+<span class="row"><a class="ln" data-n="292" href="#" title="Add a note referencing line 292">292</a><span class="code">    event LpFeesCollected(address indexed instance, uint256 ethAmount, uint256 coinAmount);</span></span>
+<span class="row"><a class="ln" data-n="293" href="#" title="Add a note referencing line 293">293</a><span class="code">    /// @notice A graduation position's ETH-side LP fee was contributed to the instance's alignment vault.</span></span>
+<span class="row"><a class="ln" data-n="294" href="#" title="Add a note referencing line 294">294</a><span class="code">    /// @dev Distinct from `GraduationVaultContribution`, which reports the one-off cut taken at</span></span>
+<span class="row"><a class="ln" data-n="295" href="#" title="Add a note referencing line 295">295</a><span class="code">    ///      graduation; this one recurs for the life of the pool.</span></span>
+<span class="row"><a class="ln" data-n="296" href="#" title="Add a note referencing line 296">296</a><span class="code">    event LpFeeVaultContribution(address indexed vault, address indexed instance, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="297" href="#" title="Add a note referencing line 297">297</a><span class="code">    /// @notice The vault's alignment target was de-curated, so a graduation position's ETH-side LP fee</span></span>
+<span class="row"><a class="ln" data-n="298" href="#" title="Add a note referencing line 298">298</a><span class="code">    ///         went to the instance's creator instead, as a de-curated graduation cut does.</span></span>
+<span class="row"><a class="ln" data-n="299" href="#" title="Add a note referencing line 299">299</a><span class="code">    event LpFeeReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="300" href="#" title="Add a note referencing line 300">300</a><span class="code">    /// @notice A graduation position's coin-side LP fee was paid to the instance's creator.</span></span>
+<span class="row"><a class="ln" data-n="301" href="#" title="Add a note referencing line 301">301</a><span class="code">    event LpFeeCoinPaidToCreator(address indexed instance, address indexed creator, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="302" href="#" title="Add a note referencing line 302">302</a><span class="code">    /// @notice A graduation position's coin-side LP fee went to the instance instead: the instance has</span></span>
+<span class="row"><a class="ln" data-n="303" href="#" title="Add a note referencing line 303">303</a><span class="code">    ///         renounced ownership (`owner() == address(0)`), so there is no creator to pay.</span></span>
+<span class="row"><a class="ln" data-n="304" href="#" title="Add a note referencing line 304">304</a><span class="code">    event LpFeeCoinReturnedToInstance(address indexed instance, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="305" href="#" title="Add a note referencing line 305">305</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="306" href="#" title="Add a note referencing line 306">306</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="307" href="#" title="Add a note referencing line 307">307</a><span class="code">     * @notice Deploy V4 liquidity on behalf of an ERC404BondingInstance.</span></span>
+<span class="row"><a class="ln" data-n="308" href="#" title="Add a note referencing line 308">308</a><span class="code">     * @dev Caller must have transferred `p.tokenReserve` tokens to this contract before calling.</span></span>
+<span class="row"><a class="ln" data-n="309" href="#" title="Add a note referencing line 309">309</a><span class="code">     *      ETH is sent as msg.value.</span></span>
+<span class="row"><a class="ln" data-n="310" href="#" title="Add a note referencing line 310">310</a><span class="code">     * @dev `p.tokenReserve` is the pool's coin side as the caller sized it. The ERC404 bonding instance</span></span>
+<span class="row"><a class="ln" data-n="311" href="#" title="Add a note referencing line 311">311</a><span class="code">     *      derives it from the curve's marginal price at the supply the curve reached, so it is not</span></span>
+<span class="row"><a class="ln" data-n="312" href="#" title="Add a note referencing line 312">312</a><span class="code">     *      necessarily the collection's create-time `liquidityReserve`. This module opens the pool at</span></span>
+<span class="row"><a class="ln" data-n="313" href="#" title="Add a note referencing line 313">313</a><span class="code">     *      `ethForPool / tokensForPool`, whatever those are.</span></span>
+<span class="row"><a class="ln" data-n="314" href="#" title="Add a note referencing line 314">314</a><span class="code">     * @dev `p.carveEth` and `p.excessEth` are the two legs the caller diverts out of the LP 80: the</span></span>
+<span class="row"><a class="ln" data-n="315" href="#" title="Add a note referencing line 315">315</a><span class="code">     *      creator's requested carve, and any LP-share ETH the caller's parity clamp could not place at</span></span>
+<span class="row"><a class="ln" data-n="316" href="#" title="Add a note referencing line 316">316</a><span class="code">     *      the pool price. Both are tithed 80/19/1 here (the split sees only their sum) and reported</span></span>
+<span class="row"><a class="ln" data-n="317" href="#" title="Add a note referencing line 317">317</a><span class="code">     *      apart: `CreatorCarvePaid.requested` carries the creator's request alone and the residue gets</span></span>
+<span class="row"><a class="ln" data-n="318" href="#" title="Add a note referencing line 318">318</a><span class="code">     *      its own `GraduationExcessTithed`.</span></span>
+<span class="row"><a class="ln" data-n="319" href="#" title="Add a note referencing line 319">319</a><span class="code">     * @param p Deployment parameters</span></span>
+<span class="row"><a class="ln" data-n="320" href="#" title="Add a note referencing line 320">320</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="321" href="#" title="Add a note referencing line 321">321</a><span class="code">    // slither-disable-next-line reentrancy-events</span></span>
+<span class="row"><a class="ln" data-n="322" href="#" title="Add a note referencing line 322">322</a><span class="code">    function deployLiquidity(DeployParams calldata p) external payable override {</span></span>
+<span class="row"><a class="ln" data-n="323" href="#" title="Add a note referencing line 323">323</a><span class="code">        // Only a registered ERC404 instance acting as itself may deploy liquidity (instance == token,</span></span>
+<span class="row"><a class="ln" data-n="324" href="#" title="Add a note referencing line 324">324</a><span class="code">        // and the instance is msg.sender at graduation), so a crafted DeployParams is refused.</span></span>
+<span class="row"><a class="ln" data-n="325" href="#" title="Add a note referencing line 325">325</a><span class="code">        if (msg.sender != p.instance || !masterRegistry.isRegisteredInstance(msg.sender)) {</span></span>
+<span class="row"><a class="ln" data-n="326" href="#" title="Add a note referencing line 326">326</a><span class="code">            revert UnauthorizedCaller();</span></span>
+<span class="row"><a class="ln" data-n="327" href="#" title="Add a note referencing line 327">327</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="328" href="#" title="Add a note referencing line 328">328</a><span class="code">        if (msg.value != p.ethReserve) revert ETHMismatch();</span></span>
+<span class="row"><a class="ln" data-n="329" href="#" title="Add a note referencing line 329">329</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="330" href="#" title="Add a note referencing line 330">330</a><span class="code">        // Name the pool manager to the graduating instance before any coin moves. The pool manager</span></span>
+<span class="row"><a class="ln" data-n="331" href="#" title="Add a note referencing line 331">331</a><span class="code">        // receives the coin side (settled inside the `unlock` below) and holds it for the life of the</span></span>
+<span class="row"><a class="ln" data-n="332" href="#" title="Add a note referencing line 332">332</a><span class="code">        // market; an ERC404 mints one NFT id per `unit` to an unflagged recipient, so it would take</span></span>
+<span class="row"><a class="ln" data-n="333" href="#" title="Add a note referencing line 333">333</a><span class="code">        // the whole coin side in ids and re-mint them on every sell. The call is hard, not fail-soft:</span></span>
+<span class="row"><a class="ln" data-n="334" href="#" title="Add a note referencing line 334">334</a><span class="code">        // an instance that cannot be told is one whose pool would take that delivery.</span></span>
+<span class="row"><a class="ln" data-n="335" href="#" title="Add a note referencing line 335">335</a><span class="code">        IGraduationSkipNFTTarget(p.instance).markGraduationSkipNFT(address(v4PoolManager));</span></span>
+<span class="row"><a class="ln" data-n="336" href="#" title="Add a note referencing line 336">336</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="337" href="#" title="Add a note referencing line 337">337</a><span class="code">        AmountsResult memory r = _computeAmounts(p);</span></span>
+<span class="row"><a class="ln" data-n="338" href="#" title="Add a note referencing line 338">338</a><span class="code">        PoolSetupResult memory setup = _setupPoolAndUnlock(p, r);</span></span>
+<span class="row"><a class="ln" data-n="339" href="#" title="Add a note referencing line 339">339</a><span class="code">        _returnResidue(p, r, setup);</span></span>
+<span class="row"><a class="ln" data-n="340" href="#" title="Add a note referencing line 340">340</a><span class="code">        _postUnlock(p, r, setup.poolKey);</span></span>
+<span class="row"><a class="ln" data-n="341" href="#" title="Add a note referencing line 341">341</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="342" href="#" title="Add a note referencing line 342">342</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">    /// @dev Gives the LP capital the pool did not take an owner in the same transaction that finds it.</span></span>
+<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">    ///      The module is a singleton shared by every ERC404 graduation, so anything left here is</span></span>
+<span class="row"><a class="ln" data-n="345" href="#" title="Add a note referencing line 345">345</a><span class="code">    ///      unattributable: it mixes with the next collection's money and the `pendingVaultCut` stash.</span></span>
+<span class="row"><a class="ln" data-n="346" href="#" title="Add a note referencing line 346">346</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="347" href="#" title="Add a note referencing line 347">347</a><span class="code">    ///        * ETH joins the 80/19/1 rail as a second `excessEth` leg, like the LP-share ETH the</span></span>
+<span class="row"><a class="ln" data-n="348" href="#" title="Add a note referencing line 348">348</a><span class="code">    ///          instance's own parity clamp could not place (`ERC404BondingOps.deployLiquidity`).</span></span>
+<span class="row"><a class="ln" data-n="349" href="#" title="Add a note referencing line 349">349</a><span class="code">    ///          `_titheResidue` re-runs the split with the residue folded into the diverted legs, so</span></span>
+<span class="row"><a class="ln" data-n="350" href="#" title="Add a note referencing line 350">350</a><span class="code">    ///          the figures `_postUnlock` pays out account for it.</span></span>
+<span class="row"><a class="ln" data-n="351" href="#" title="Add a note referencing line 351">351</a><span class="code">    ///        * Coin goes back to the graduating instance, the only address with a claim on it. The</span></span>
+<span class="row"><a class="ln" data-n="352" href="#" title="Add a note referencing line 352">352</a><span class="code">    ///          instance's skipNFT is set at `_initializeDN404`, so this mints it no ids.</span></span>
+<span class="row"><a class="ln" data-n="353" href="#" title="Add a note referencing line 353">353</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="354" href="#" title="Add a note referencing line 354">354</a><span class="code">    ///      This is not a removal path. The LP position has no exit; only what never entered the pool</span></span>
+<span class="row"><a class="ln" data-n="355" href="#" title="Add a note referencing line 355">355</a><span class="code">    ///      moves. `test/factories/LpLockInvariant.t.sol` pins that by probing for removal-shaped</span></span>
+<span class="row"><a class="ln" data-n="356" href="#" title="Add a note referencing line 356">356</a><span class="code">    ///      selectors.</span></span>
+<span class="row"><a class="ln" data-n="357" href="#" title="Add a note referencing line 357">357</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="358" href="#" title="Add a note referencing line 358">358</a><span class="code">    ///      With no creator the rail has no 80 leg to pay, so the ETH follows the coin to the instance</span></span>
+<span class="row"><a class="ln" data-n="359" href="#" title="Add a note referencing line 359">359</a><span class="code">    ///      rather than staying in the singleton.</span></span>
+<span class="row"><a class="ln" data-n="360" href="#" title="Add a note referencing line 360">360</a><span class="code">    function _returnResidue(</span></span>
+<span class="row"><a class="ln" data-n="361" href="#" title="Add a note referencing line 361">361</a><span class="code">        ILiquidityDeployerModule.DeployParams calldata p,</span></span>
+<span class="row"><a class="ln" data-n="362" href="#" title="Add a note referencing line 362">362</a><span class="code">        AmountsResult memory r,</span></span>
+<span class="row"><a class="ln" data-n="363" href="#" title="Add a note referencing line 363">363</a><span class="code">        PoolSetupResult memory setup</span></span>
+<span class="row"><a class="ln" data-n="364" href="#" title="Add a note referencing line 364">364</a><span class="code">    ) private {</span></span>
+<span class="row"><a class="ln" data-n="365" href="#" title="Add a note referencing line 365">365</a><span class="code">        uint256 ethResidue = r.ethForPool - setup.ethUsed;</span></span>
+<span class="row"><a class="ln" data-n="366" href="#" title="Add a note referencing line 366">366</a><span class="code">        uint256 coinResidue = r.tokensForPool - setup.coinUsed;</span></span>
+<span class="row"><a class="ln" data-n="367" href="#" title="Add a note referencing line 367">367</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="368" href="#" title="Add a note referencing line 368">368</a><span class="code">        if (ethResidue != 0) {</span></span>
+<span class="row"><a class="ln" data-n="369" href="#" title="Add a note referencing line 369">369</a><span class="code">            if (p.creator == address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="370" href="#" title="Add a note referencing line 370">370</a><span class="code">                SafeTransferLib.forceSafeTransferETH(p.instance, ethResidue);</span></span>
+<span class="row"><a class="ln" data-n="371" href="#" title="Add a note referencing line 371">371</a><span class="code">            } else {</span></span>
+<span class="row"><a class="ln" data-n="372" href="#" title="Add a note referencing line 372">372</a><span class="code">                _titheResidue(p, r, ethResidue);</span></span>
+<span class="row"><a class="ln" data-n="373" href="#" title="Add a note referencing line 373">373</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="374" href="#" title="Add a note referencing line 374">374</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="375" href="#" title="Add a note referencing line 375">375</a><span class="code">        if (coinResidue != 0) {</span></span>
+<span class="row"><a class="ln" data-n="376" href="#" title="Add a note referencing line 376">376</a><span class="code">            SafeTransferLib.safeTransfer(p.token, p.instance, coinResidue);</span></span>
+<span class="row"><a class="ln" data-n="377" href="#" title="Add a note referencing line 377">377</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="378" href="#" title="Add a note referencing line 378">378</a><span class="code">        if (ethResidue != 0 || coinResidue != 0) {</span></span>
+<span class="row"><a class="ln" data-n="379" href="#" title="Add a note referencing line 379">379</a><span class="code">            bool renounced = p.creator == address(0);</span></span>
+<span class="row"><a class="ln" data-n="380" href="#" title="Add a note referencing line 380">380</a><span class="code">            emit GraduationResidueReturned(</span></span>
+<span class="row"><a class="ln" data-n="381" href="#" title="Add a note referencing line 381">381</a><span class="code">                p.instance, renounced ? 0 : ethResidue, renounced ? ethResidue : 0, coinResidue</span></span>
+<span class="row"><a class="ln" data-n="382" href="#" title="Add a note referencing line 382">382</a><span class="code">            );</span></span>
+<span class="row"><a class="ln" data-n="383" href="#" title="Add a note referencing line 383">383</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="384" href="#" title="Add a note referencing line 384">384</a><span class="code">        // `r` describes the pool as delivered, not as sized: `LiquidityDeployed` is what indexers read</span></span>
+<span class="row"><a class="ln" data-n="385" href="#" title="Add a note referencing line 385">385</a><span class="code">        // for the pool's opening depth. `_titheResidue` already lands `ethForPool` on this value;</span></span>
+<span class="row"><a class="ln" data-n="386" href="#" title="Add a note referencing line 386">386</a><span class="code">        // the no-creator branch does not.</span></span>
+<span class="row"><a class="ln" data-n="387" href="#" title="Add a note referencing line 387">387</a><span class="code">        r.ethForPool = setup.ethUsed;</span></span>
+<span class="row"><a class="ln" data-n="388" href="#" title="Add a note referencing line 388">388</a><span class="code">        r.tokensForPool = setup.coinUsed;</span></span>
+<span class="row"><a class="ln" data-n="389" href="#" title="Add a note referencing line 389">389</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="390" href="#" title="Add a note referencing line 390">390</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="391" href="#" title="Add a note referencing line 391">391</a><span class="code">    /// @dev Re-runs the graduation split with `residueEth` added to the diverted legs, so every figure</span></span>
+<span class="row"><a class="ln" data-n="392" href="#" title="Add a note referencing line 392">392</a><span class="code">    ///      `_postUnlock` pays is computed against the ETH the pool took. The residue rides the rail</span></span>
+<span class="row"><a class="ln" data-n="393" href="#" title="Add a note referencing line 393">393</a><span class="code">    ///      because it is LP-share ETH: the 1% and 19% legs are levied on the full raise and the 80 is</span></span>
+<span class="row"><a class="ln" data-n="394" href="#" title="Add a note referencing line 394">394</a><span class="code">    ///      the creator's, whatever price the pool was initialized at.</span></span>
+<span class="row"><a class="ln" data-n="395" href="#" title="Add a note referencing line 395">395</a><span class="code">    function _titheResidue(ILiquidityDeployerModule.DeployParams calldata p, AmountsResult memory r, uint256 residueEth)</span></span>
+<span class="row"><a class="ln" data-n="396" href="#" title="Add a note referencing line 396">396</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="397" href="#" title="Add a note referencing line 397">397</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="398" href="#" title="Add a note referencing line 398">398</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="399" href="#" title="Add a note referencing line 399">399</a><span class="code">        RevenueSplitLib.GraduationSplit memory g =</span></span>
+<span class="row"><a class="ln" data-n="400" href="#" title="Add a note referencing line 400">400</a><span class="code">            RevenueSplitLib.splitGraduation(p.ethReserve, p.carveEth + p.excessEth + residueEth, 0);</span></span>
+<span class="row"><a class="ln" data-n="401" href="#" title="Add a note referencing line 401">401</a><span class="code">        r.protocolFee = g.protocolCut;</span></span>
+<span class="row"><a class="ln" data-n="402" href="#" title="Add a note referencing line 402">402</a><span class="code">        r.vaultCut = g.vaultCut;</span></span>
+<span class="row"><a class="ln" data-n="403" href="#" title="Add a note referencing line 403">403</a><span class="code">        r.creatorCut = g.creatorCut;</span></span>
+<span class="row"><a class="ln" data-n="404" href="#" title="Add a note referencing line 404">404</a><span class="code">        r.carvePaid = g.carveApplied;</span></span>
+<span class="row"><a class="ln" data-n="405" href="#" title="Add a note referencing line 405">405</a><span class="code">        r.ethForPool = g.ethForPool;</span></span>
+<span class="row"><a class="ln" data-n="406" href="#" title="Add a note referencing line 406">406</a><span class="code">        r.residueTithed = residueEth;</span></span>
+<span class="row"><a class="ln" data-n="407" href="#" title="Add a note referencing line 407">407</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="408" href="#" title="Add a note referencing line 408">408</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="409" href="#" title="Add a note referencing line 409">409</a><span class="code">    /// @dev Sets up pool, stores callback context, performs unlock, clears context, returns liquidity.</span></span>
+<span class="row"><a class="ln" data-n="410" href="#" title="Add a note referencing line 410">410</a><span class="code">    // slither-disable-next-line reentrancy-benign,unused-return</span></span>
+<span class="row"><a class="ln" data-n="411" href="#" title="Add a note referencing line 411">411</a><span class="code">    function _setupPoolAndUnlock(ILiquidityDeployerModule.DeployParams calldata p, AmountsResult memory r)</span></span>
+<span class="row"><a class="ln" data-n="412" href="#" title="Add a note referencing line 412">412</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="413" href="#" title="Add a note referencing line 413">413</a><span class="code">        returns (PoolSetupResult memory setup)</span></span>
+<span class="row"><a class="ln" data-n="414" href="#" title="Add a note referencing line 414">414</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="415" href="#" title="Add a note referencing line 415">415</a><span class="code">        // Pair the graduated token against NATIVE ETH (currency address(0)), matching the pools that</span></span>
+<span class="row"><a class="ln" data-n="416" href="#" title="Add a note referencing line 416">416</a><span class="code">        // zRouter.swapV4 (tokenIn=address(0)) and UniAlignmentVault trade — NOT a WETH-keyed pool,</span></span>
+<span class="row"><a class="ln" data-n="417" href="#" title="Add a note referencing line 417">417</a><span class="code">        // which would leave the token untradeable through the standard native-ETH path. address(0) is</span></span>
+<span class="row"><a class="ln" data-n="418" href="#" title="Add a note referencing line 418">418</a><span class="code">        // numerically smaller than any token, so ETH is always currency0.</span></span>
+<span class="row"><a class="ln" data-n="419" href="#" title="Add a note referencing line 419">419</a><span class="code">        Currency currencyToken = Currency.wrap(p.token);</span></span>
+<span class="row"><a class="ln" data-n="420" href="#" title="Add a note referencing line 420">420</a><span class="code">        Currency currencyETH = Currency.wrap(address(0));</span></span>
+<span class="row"><a class="ln" data-n="421" href="#" title="Add a note referencing line 421">421</a><span class="code">        setup.token0IsThis = currencyToken &lt; currencyETH; // false: address(0) &lt; token</span></span>
+<span class="row"><a class="ln" data-n="422" href="#" title="Add a note referencing line 422">422</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="423" href="#" title="Add a note referencing line 423">423</a><span class="code">        Currency currency0 = setup.token0IsThis ? currencyToken : currencyETH;</span></span>
+<span class="row"><a class="ln" data-n="424" href="#" title="Add a note referencing line 424">424</a><span class="code">        Currency currency1 = setup.token0IsThis ? currencyETH : currencyToken;</span></span>
+<span class="row"><a class="ln" data-n="425" href="#" title="Add a note referencing line 425">425</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="426" href="#" title="Add a note referencing line 426">426</a><span class="code">        uint160 sqrtPriceX96 = _computeSqrtPrice(r.ethForPool, r.tokensForPool, setup.token0IsThis);</span></span>
+<span class="row"><a class="ln" data-n="427" href="#" title="Add a note referencing line 427">427</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="428" href="#" title="Add a note referencing line 428">428</a><span class="code">        setup.tickLower = TickMath.minUsableTick(tickSpacing);</span></span>
+<span class="row"><a class="ln" data-n="429" href="#" title="Add a note referencing line 429">429</a><span class="code">        setup.tickUpper = TickMath.maxUsableTick(tickSpacing);</span></span>
+<span class="row"><a class="ln" data-n="430" href="#" title="Add a note referencing line 430">430</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="431" href="#" title="Add a note referencing line 431">431</a><span class="code">        // With no `alignmentHookFactory` the pool has no hook and the static `poolFee`. With one, this</span></span>
+<span class="row"><a class="ln" data-n="432" href="#" title="Add a note referencing line 432">432</a><span class="code">        // graduation's alignment hook is deployed and the pool uses a dynamic fee, because the hook's</span></span>
+<span class="row"><a class="ln" data-n="433" href="#" title="Add a note referencing line 433">433</a><span class="code">        // `beforeSwap` returns `lpFeeRate | OVERRIDE_FEE_FLAG`, which v4 honors only on a dynamic-fee</span></span>
+<span class="row"><a class="ln" data-n="434" href="#" title="Add a note referencing line 434">434</a><span class="code">        // pool (`LPFeeLibrary`). The hook carries only 0xCC swap-side permission bits (no liquidity</span></span>
+<span class="row"><a class="ln" data-n="435" href="#" title="Add a note referencing line 435">435</a><span class="code">        // hooks), so the `modifyLiquidity` add below is unaffected.</span></span>
+<span class="row"><a class="ln" data-n="436" href="#" title="Add a note referencing line 436">436</a><span class="code">        IHooks hooks = IHooks(address(0));</span></span>
+<span class="row"><a class="ln" data-n="437" href="#" title="Add a note referencing line 437">437</a><span class="code">        uint24 fee = poolFee;</span></span>
+<span class="row"><a class="ln" data-n="438" href="#" title="Add a note referencing line 438">438</a><span class="code">        if (alignmentHookFactory != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="439" href="#" title="Add a note referencing line 439">439</a><span class="code">            // The hook binds the whole `PoolKey` it serves, so it is told the pool here, before the key</span></span>
+<span class="row"><a class="ln" data-n="440" href="#" title="Add a note referencing line 440">440</a><span class="code">            // is assembled: `p.token` is the pool's `currency1` and `tickSpacing` this module's</span></span>
+<span class="row"><a class="ln" data-n="441" href="#" title="Add a note referencing line 441">441</a><span class="code">            // immutable. Both are part of the hook's init-code hash, so the pool is part of the hook's</span></span>
+<span class="row"><a class="ln" data-n="442" href="#" title="Add a note referencing line 442">442</a><span class="code">            // identity.</span></span>
+<span class="row"><a class="ln" data-n="443" href="#" title="Add a note referencing line 443">443</a><span class="code">            address hookAddr = IAlignmentHookFactory(alignmentHookFactory)</span></span>
+<span class="row"><a class="ln" data-n="444" href="#" title="Add a note referencing line 444">444</a><span class="code">                .deployHook(IAlignmentVault(payable(p.vault)), p.instance, hookFeeBips, lpFeeRate, p.token, tickSpacing);</span></span>
+<span class="row"><a class="ln" data-n="445" href="#" title="Add a note referencing line 445">445</a><span class="code">            hooks = IHooks(hookAddr);</span></span>
+<span class="row"><a class="ln" data-n="446" href="#" title="Add a note referencing line 446">446</a><span class="code">            fee = LPFeeLibrary.DYNAMIC_FEE_FLAG;</span></span>
+<span class="row"><a class="ln" data-n="447" href="#" title="Add a note referencing line 447">447</a><span class="code">            // The key's other members are public (the currencies, `tickSpacing`, and a fee that is</span></span>
+<span class="row"><a class="ln" data-n="448" href="#" title="Add a note referencing line 448">448</a><span class="code">            // `DYNAMIC_FEE_FLAG` exactly when this is non-zero); the hook is recorded so the pool can</span></span>
+<span class="row"><a class="ln" data-n="449" href="#" title="Add a note referencing line 449">449</a><span class="code">            // be named and traded.</span></span>
+<span class="row"><a class="ln" data-n="450" href="#" title="Add a note referencing line 450">450</a><span class="code">            graduationHook[p.instance] = hookAddr;</span></span>
+<span class="row"><a class="ln" data-n="451" href="#" title="Add a note referencing line 451">451</a><span class="code">            emit GraduationHookBound(p.instance, hookAddr);</span></span>
+<span class="row"><a class="ln" data-n="452" href="#" title="Add a note referencing line 452">452</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="453" href="#" title="Add a note referencing line 453">453</a><span class="code">        graduationLp[p.instance] = GraduationLp({ token: p.token, vault: p.vault });</span></span>
+<span class="row"><a class="ln" data-n="454" href="#" title="Add a note referencing line 454">454</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="455" href="#" title="Add a note referencing line 455">455</a><span class="code">        setup.poolKey =</span></span>
+<span class="row"><a class="ln" data-n="456" href="#" title="Add a note referencing line 456">456</a><span class="code">            PoolKey({ currency0: currency0, currency1: currency1, fee: fee, tickSpacing: tickSpacing, hooks: hooks });</span></span>
+<span class="row"><a class="ln" data-n="457" href="#" title="Add a note referencing line 457">457</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="458" href="#" title="Add a note referencing line 458">458</a><span class="code">        // No WETH wrap/approve: the module holds native ETH (from msg.value) and settles the ETH leg</span></span>
+<span class="row"><a class="ln" data-n="459" href="#" title="Add a note referencing line 459">459</a><span class="code">        // natively (CurrencySettler routes isAddressZero() → manager.settle{value: amount}()).</span></span>
+<span class="row"><a class="ln" data-n="460" href="#" title="Add a note referencing line 460">460</a><span class="code">        // Idempotent init: initialize a fresh pool, or (if a front-runner pre-initialized it) accept</span></span>
+<span class="row"><a class="ln" data-n="461" href="#" title="Add a note referencing line 461">461</a><span class="code">        // only a price within tolerance — never brick graduation on a benign pre-init, never add LP</span></span>
+<span class="row"><a class="ln" data-n="462" href="#" title="Add a note referencing line 462">462</a><span class="code">        // into an attacker-skewed pool.</span></span>
+<span class="row"><a class="ln" data-n="463" href="#" title="Add a note referencing line 463">463</a><span class="code">        _initOrValidatePool(setup.poolKey, sqrtPriceX96);</span></span>
+<span class="row"><a class="ln" data-n="464" href="#" title="Add a note referencing line 464">464</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="465" href="#" title="Add a note referencing line 465">465</a><span class="code">        uint256 amount0 = setup.token0IsThis ? r.tokensForPool : r.ethForPool;</span></span>
+<span class="row"><a class="ln" data-n="466" href="#" title="Add a note referencing line 466">466</a><span class="code">        uint256 amount1 = setup.token0IsThis ? r.ethForPool : r.tokensForPool;</span></span>
+<span class="row"><a class="ln" data-n="467" href="#" title="Add a note referencing line 467">467</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="468" href="#" title="Add a note referencing line 468">468</a><span class="code">        _ctx = CallbackContext({</span></span>
+<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">            poolKey: setup.poolKey,</span></span>
+<span class="row"><a class="ln" data-n="470" href="#" title="Add a note referencing line 470">470</a><span class="code">            tickLower: setup.tickLower,</span></span>
+<span class="row"><a class="ln" data-n="471" href="#" title="Add a note referencing line 471">471</a><span class="code">            tickUpper: setup.tickUpper,</span></span>
+<span class="row"><a class="ln" data-n="472" href="#" title="Add a note referencing line 472">472</a><span class="code">            amount0: amount0,</span></span>
+<span class="row"><a class="ln" data-n="473" href="#" title="Add a note referencing line 473">473</a><span class="code">            amount1: amount1,</span></span>
+<span class="row"><a class="ln" data-n="474" href="#" title="Add a note referencing line 474">474</a><span class="code">            instance: p.instance,</span></span>
+<span class="row"><a class="ln" data-n="475" href="#" title="Add a note referencing line 475">475</a><span class="code">            poolManager: v4PoolManager</span></span>
+<span class="row"><a class="ln" data-n="476" href="#" title="Add a note referencing line 476">476</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="477" href="#" title="Add a note referencing line 477">477</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="478" href="#" title="Add a note referencing line 478">478</a><span class="code">        bytes memory result = v4PoolManager.unlock(abi.encode(uint8(0)));</span></span>
+<span class="row"><a class="ln" data-n="479" href="#" title="Add a note referencing line 479">479</a><span class="code">        delete _ctx;</span></span>
+<span class="row"><a class="ln" data-n="480" href="#" title="Add a note referencing line 480">480</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="481" href="#" title="Add a note referencing line 481">481</a><span class="code">        (uint128 liq, uint256 used0, uint256 used1) = abi.decode(result, (uint128, uint256, uint256));</span></span>
+<span class="row"><a class="ln" data-n="482" href="#" title="Add a note referencing line 482">482</a><span class="code">        setup.liquidity = liq;</span></span>
+<span class="row"><a class="ln" data-n="483" href="#" title="Add a note referencing line 483">483</a><span class="code">        (setup.ethUsed, setup.coinUsed) = setup.token0IsThis ? (used1, used0) : (used0, used1);</span></span>
+<span class="row"><a class="ln" data-n="484" href="#" title="Add a note referencing line 484">484</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="485" href="#" title="Add a note referencing line 485">485</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="486" href="#" title="Add a note referencing line 486">486</a><span class="code">    /// @dev Dispatches graduation fees, emits final event.</span></span>
+<span class="row"><a class="ln" data-n="487" href="#" title="Add a note referencing line 487">487</a><span class="code">    /// @param poolKey The pool this graduation just opened (or added to) — reused, not rebuilt, so a</span></span>
+<span class="row"><a class="ln" data-n="488" href="#" title="Add a note referencing line 488">488</a><span class="code">    ///        POL deposit below always lands in the exact same pool a trader sees.</span></span>
+<span class="row"><a class="ln" data-n="489" href="#" title="Add a note referencing line 489">489</a><span class="code">    // slither-disable-next-line arbitrary-send-eth,reentrancy-events</span></span>
+<span class="row"><a class="ln" data-n="490" href="#" title="Add a note referencing line 490">490</a><span class="code">    function _postUnlock(</span></span>
+<span class="row"><a class="ln" data-n="491" href="#" title="Add a note referencing line 491">491</a><span class="code">        ILiquidityDeployerModule.DeployParams calldata p,</span></span>
+<span class="row"><a class="ln" data-n="492" href="#" title="Add a note referencing line 492">492</a><span class="code">        AmountsResult memory r,</span></span>
+<span class="row"><a class="ln" data-n="493" href="#" title="Add a note referencing line 493">493</a><span class="code">        PoolKey memory poolKey</span></span>
+<span class="row"><a class="ln" data-n="494" href="#" title="Add a note referencing line 494">494</a><span class="code">    ) internal {</span></span>
+<span class="row"><a class="ln" data-n="495" href="#" title="Add a note referencing line 495">495</a><span class="code">        // 1% of raise (+ 1% of carve) → protocol treasury, except a `polFeeBps` slice that stands up</span></span>
+<span class="row"><a class="ln" data-n="496" href="#" title="Add a note referencing line 496">496</a><span class="code">        // protocol-owned liquidity instead when `protocolOwnedLiquidity` is configured (both OFF by</span></span>
+<span class="row"><a class="ln" data-n="497" href="#" title="Add a note referencing line 497">497</a><span class="code">        // default, so `polCut` is 0 and this is the unmodified original payout).</span></span>
+<span class="row"><a class="ln" data-n="498" href="#" title="Add a note referencing line 498">498</a><span class="code">        uint256 polCut = protocolOwnedLiquidity != address(0) ? (r.protocolFee * polFeeBps) / 10_000 : 0;</span></span>
+<span class="row"><a class="ln" data-n="499" href="#" title="Add a note referencing line 499">499</a><span class="code">        uint256 treasuryCut = r.protocolFee - polCut;</span></span>
+<span class="row"><a class="ln" data-n="500" href="#" title="Add a note referencing line 500">500</a><span class="code">        if (treasuryCut &gt; 0 &amp;&amp; p.protocolTreasury != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="501" href="#" title="Add a note referencing line 501">501</a><span class="code">            SafeTransferLib.safeTransferETH(p.protocolTreasury, treasuryCut);</span></span>
+<span class="row"><a class="ln" data-n="502" href="#" title="Add a note referencing line 502">502</a><span class="code">            emit GraduationFeePaid(p.protocolTreasury, treasuryCut);</span></span>
+<span class="row"><a class="ln" data-n="503" href="#" title="Add a note referencing line 503">503</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="504" href="#" title="Add a note referencing line 504">504</a><span class="code">        if (polCut &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="505" href="#" title="Add a note referencing line 505">505</a><span class="code">            _fundProtocolOwnedLiquidity(poolKey, p.instance, polCut, p.protocolTreasury);</span></span>
+<span class="row"><a class="ln" data-n="506" href="#" title="Add a note referencing line 506">506</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="507" href="#" title="Add a note referencing line 507">507</a><span class="code">        // 19% of raise (+ 19% of carve) → alignment vault. The send is isolated: a reverting vault (cut</span></span>
+<span class="row"><a class="ln" data-n="508" href="#" title="Add a note referencing line 508">508</a><span class="code">        // below MIN_CONTRIBUTION, vault at MAX_CONVERSION_PARTICIPANTS, a broken upgrade) must not</span></span>
+<span class="row"><a class="ln" data-n="509" href="#" title="Add a note referencing line 509">509</a><span class="code">        // brick graduation. On failure the r.vaultCut ETH stays in this module, stashed as</span></span>
+<span class="row"><a class="ln" data-n="510" href="#" title="Add a note referencing line 510">510</a><span class="code">        // pendingVaultCut[p.instance] for delivery via flushPendingVaultCut.</span></span>
+<span class="row"><a class="ln" data-n="511" href="#" title="Add a note referencing line 511">511</a><span class="code">        if (r.vaultCut &gt; 0 &amp;&amp; p.vault != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="512" href="#" title="Add a note referencing line 512">512</a><span class="code">            // De-curation gate: if the alignment target was revoked (`isVaultRegistered` false), the</span></span>
+<span class="row"><a class="ln" data-n="513" href="#" title="Add a note referencing line 513">513</a><span class="code">            // community cut folds into the creator leg instead of feeding the de-curated vault.</span></span>
+<span class="row"><a class="ln" data-n="514" href="#" title="Add a note referencing line 514">514</a><span class="code">            // INVARIANT: de-curation may destroy value; it may not transfer value to the protocol, so</span></span>
+<span class="row"><a class="ln" data-n="515" href="#" title="Add a note referencing line 515">515</a><span class="code">            // this branch never routes to `protocolTreasury`. The fold moves whatever `vaultCut`</span></span>
+<span class="row"><a class="ln" data-n="516" href="#" title="Add a note referencing line 516">516</a><span class="code">            // resolved to, and the creator leg below force-transfers so the fold cannot brick it.</span></span>
+<span class="row"><a class="ln" data-n="517" href="#" title="Add a note referencing line 517">517</a><span class="code">            if (!masterRegistry.isVaultRegistered(p.vault)) {</span></span>
+<span class="row"><a class="ln" data-n="518" href="#" title="Add a note referencing line 518">518</a><span class="code">                r.creatorCut += r.vaultCut;</span></span>
+<span class="row"><a class="ln" data-n="519" href="#" title="Add a note referencing line 519">519</a><span class="code">                emit VaultCutReturnedToCreator(p.vault, p.creator, r.vaultCut);</span></span>
+<span class="row"><a class="ln" data-n="520" href="#" title="Add a note referencing line 520">520</a><span class="code">            } else {</span></span>
+<span class="row"><a class="ln" data-n="521" href="#" title="Add a note referencing line 521">521</a><span class="code">                try IAlignmentVault(payable(p.vault)).receiveContribution{ value: r.vaultCut }(</span></span>
+<span class="row"><a class="ln" data-n="522" href="#" title="Add a note referencing line 522">522</a><span class="code">                    Currency.wrap(address(0)), r.vaultCut, p.instance</span></span>
+<span class="row"><a class="ln" data-n="523" href="#" title="Add a note referencing line 523">523</a><span class="code">                ) {</span></span>
+<span class="row"><a class="ln" data-n="524" href="#" title="Add a note referencing line 524">524</a><span class="code">                    emit GraduationVaultContribution(p.vault, r.vaultCut);</span></span>
+<span class="row"><a class="ln" data-n="525" href="#" title="Add a note referencing line 525">525</a><span class="code">                } catch {</span></span>
+<span class="row"><a class="ln" data-n="526" href="#" title="Add a note referencing line 526">526</a><span class="code">                    PendingCut storage pc = pendingVaultCut[p.instance];</span></span>
+<span class="row"><a class="ln" data-n="527" href="#" title="Add a note referencing line 527">527</a><span class="code">                    pc.vault = p.vault;</span></span>
+<span class="row"><a class="ln" data-n="528" href="#" title="Add a note referencing line 528">528</a><span class="code">                    pc.amount += r.vaultCut;</span></span>
+<span class="row"><a class="ln" data-n="529" href="#" title="Add a note referencing line 529">529</a><span class="code">                    emit VaultContributionFailed(p.vault, p.instance, r.vaultCut);</span></span>
+<span class="row"><a class="ln" data-n="530" href="#" title="Add a note referencing line 530">530</a><span class="code">                }</span></span>
+<span class="row"><a class="ln" data-n="531" href="#" title="Add a note referencing line 531">531</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="532" href="#" title="Add a note referencing line 532">532</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="533" href="#" title="Add a note referencing line 533">533</a><span class="code">        // 80% of carve → creator, plus any community cut folded in by the de-curation gate above.</span></span>
+<span class="row"><a class="ln" data-n="534" href="#" title="Add a note referencing line 534">534</a><span class="code">        // Force-transfer: a creator contract that rejects ETH cannot brick graduation.</span></span>
+<span class="row"><a class="ln" data-n="535" href="#" title="Add a note referencing line 535">535</a><span class="code">        if (r.creatorCut &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="536" href="#" title="Add a note referencing line 536">536</a><span class="code">            SafeTransferLib.forceSafeTransferETH(p.creator, r.creatorCut);</span></span>
+<span class="row"><a class="ln" data-n="537" href="#" title="Add a note referencing line 537">537</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="538" href="#" title="Add a note referencing line 538">538</a><span class="code">        // The diverted legs, reported apart. `r.carvePaid` is the post-clamp figure for their sum;</span></span>
+<span class="row"><a class="ln" data-n="539" href="#" title="Add a note referencing line 539">539</a><span class="code">        // attribution is carve-first (the creator's request is met first and the clamp residue absorbs</span></span>
+<span class="row"><a class="ln" data-n="540" href="#" title="Add a note referencing line 540">540</a><span class="code">        // any squeeze), so the emitted figures sum to `r.carvePaid` exactly. A squeeze cannot arise on</span></span>
+<span class="row"><a class="ln" data-n="541" href="#" title="Add a note referencing line 541">541</a><span class="code">        // the ERC404 graduation path (the instance sizes the legs so their sum is `lp - ethForPool`,</span></span>
+<span class="row"><a class="ln" data-n="542" href="#" title="Add a note referencing line 542">542</a><span class="code">        // inside `splitGraduation`'s headroom).</span></span>
+<span class="row"><a class="ln" data-n="543" href="#" title="Add a note referencing line 543">543</a><span class="code">        if (p.carveEth &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="544" href="#" title="Add a note referencing line 544">544</a><span class="code">            emit CreatorCarvePaid(</span></span>
+<span class="row"><a class="ln" data-n="545" href="#" title="Add a note referencing line 545">545</a><span class="code">                p.instance, p.creator, p.carveEth, r.carvePaid &lt; p.carveEth ? r.carvePaid : p.carveEth</span></span>
+<span class="row"><a class="ln" data-n="546" href="#" title="Add a note referencing line 546">546</a><span class="code">            );</span></span>
+<span class="row"><a class="ln" data-n="547" href="#" title="Add a note referencing line 547">547</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="548" href="#" title="Add a note referencing line 548">548</a><span class="code">        // The caller's clamp residue: `r.carvePaid` less the carve and less the residue this module</span></span>
+<span class="row"><a class="ln" data-n="549" href="#" title="Add a note referencing line 549">549</a><span class="code">        // found itself. Three legs ride the rail and each event reports the one its layer can see;</span></span>
+<span class="row"><a class="ln" data-n="550" href="#" title="Add a note referencing line 550">550</a><span class="code">        // `GraduationResidueReturned` carries the venue-declined leg, so the three sum to</span></span>
+<span class="row"><a class="ln" data-n="551" href="#" title="Add a note referencing line 551">551</a><span class="code">        // `r.carvePaid` with no double-count. Guarded rather than subtracted blind: with</span></span>
+<span class="row"><a class="ln" data-n="552" href="#" title="Add a note referencing line 552">552</a><span class="code">        // `p.creator == address(0)` the split zeroes the carve while `p.carveEth` still carries the</span></span>
+<span class="row"><a class="ln" data-n="553" href="#" title="Add a note referencing line 553">553</a><span class="code">        // request (pinned by `test_deployLiquidity_carve_zeroCreatorZeroesCarve`).</span></span>
+<span class="row"><a class="ln" data-n="554" href="#" title="Add a note referencing line 554">554</a><span class="code">        uint256 diverted = p.carveEth + r.residueTithed;</span></span>
+<span class="row"><a class="ln" data-n="555" href="#" title="Add a note referencing line 555">555</a><span class="code">        if (r.carvePaid &gt; diverted) {</span></span>
+<span class="row"><a class="ln" data-n="556" href="#" title="Add a note referencing line 556">556</a><span class="code">            emit GraduationExcessTithed(p.instance, r.carvePaid - diverted);</span></span>
+<span class="row"><a class="ln" data-n="557" href="#" title="Add a note referencing line 557">557</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="558" href="#" title="Add a note referencing line 558">558</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="559" href="#" title="Add a note referencing line 559">559</a><span class="code">        emit LiquidityDeployed(address(v4PoolManager), r.tokensForPool, r.ethForPool);</span></span>
+<span class="row"><a class="ln" data-n="560" href="#" title="Add a note referencing line 560">560</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="561" href="#" title="Add a note referencing line 561">561</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="562" href="#" title="Add a note referencing line 562">562</a><span class="code">    /// @dev Funds a POL position from this graduation's protocol fee leg: a single-sided ETH-only</span></span>
+<span class="row"><a class="ln" data-n="563" href="#" title="Add a note referencing line 563">563</a><span class="code">    ///      deposit, staged strictly above the pool's live price so `amount1` (the coin leg) is</span></span>
+<span class="row"><a class="ln" data-n="564" href="#" title="Add a note referencing line 564">564</a><span class="code">    ///      correctly zero. Nothing is diverted from the LP, vault or creator legs — this leg is the</span></span>
+<span class="row"><a class="ln" data-n="565" href="#" title="Add a note referencing line 565">565</a><span class="code">    ///      protocol's own 1% cut, which otherwise goes to `protocolTreasury` in cash; here it goes</span></span>
+<span class="row"><a class="ln" data-n="566" href="#" title="Add a note referencing line 566">566</a><span class="code">    ///      to work as liquidity in the same pool instead. Reads the live price itself rather than</span></span>
+<span class="row"><a class="ln" data-n="567" href="#" title="Add a note referencing line 567">567</a><span class="code">    ///      trusting a stale one, since this deposit opens in a second `getSlot0` read after the</span></span>
+<span class="row"><a class="ln" data-n="568" href="#" title="Add a note referencing line 568">568</a><span class="code">    ///      graduation add above may have moved it.</span></span>
+<span class="row"><a class="ln" data-n="569" href="#" title="Add a note referencing line 569">569</a><span class="code">    /// @dev Falls back to `treasury` (this leg's original destination) when the live price leaves no</span></span>
+<span class="row"><a class="ln" data-n="570" href="#" title="Add a note referencing line 570">570</a><span class="code">    ///      usable tick range above it to stage the position in — an edge this module declines to</span></span>
+<span class="row"><a class="ln" data-n="571" href="#" title="Add a note referencing line 571">571</a><span class="code">    ///      brick graduation over.</span></span>
+<span class="row"><a class="ln" data-n="572" href="#" title="Add a note referencing line 572">572</a><span class="code">    function _fundProtocolOwnedLiquidity(PoolKey memory poolKey, address instance, uint256 ethAmount, address treasury)</span></span>
+<span class="row"><a class="ln" data-n="573" href="#" title="Add a note referencing line 573">573</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="574" href="#" title="Add a note referencing line 574">574</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="575" href="#" title="Add a note referencing line 575">575</a><span class="code">        PoolId poolId = poolKey.toId();</span></span>
+<span class="row"><a class="ln" data-n="576" href="#" title="Add a note referencing line 576">576</a><span class="code">        (, int24 currentTick,,) = v4PoolManager.getSlot0(poolId);</span></span>
+<span class="row"><a class="ln" data-n="577" href="#" title="Add a note referencing line 577">577</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="578" href="#" title="Add a note referencing line 578">578</a><span class="code">        // Next tick-spacing boundary strictly above the live tick. Solidity's `/` truncates toward</span></span>
+<span class="row"><a class="ln" data-n="579" href="#" title="Add a note referencing line 579">579</a><span class="code">        // zero rather than flooring, so a negative tick that isn't already a multiple needs an</span></span>
+<span class="row"><a class="ln" data-n="580" href="#" title="Add a note referencing line 580">580</a><span class="code">        // explicit floor correction before the `+1`.</span></span>
+<span class="row"><a class="ln" data-n="581" href="#" title="Add a note referencing line 581">581</a><span class="code">        int24 compressed = currentTick / tickSpacing;</span></span>
+<span class="row"><a class="ln" data-n="582" href="#" title="Add a note referencing line 582">582</a><span class="code">        if (currentTick &lt; 0 &amp;&amp; currentTick % tickSpacing != 0) compressed -= 1;</span></span>
+<span class="row"><a class="ln" data-n="583" href="#" title="Add a note referencing line 583">583</a><span class="code">        int24 polTickLower = (compressed + 1) * tickSpacing;</span></span>
+<span class="row"><a class="ln" data-n="584" href="#" title="Add a note referencing line 584">584</a><span class="code">        int24 polTickUpper = TickMath.maxUsableTick(tickSpacing);</span></span>
+<span class="row"><a class="ln" data-n="585" href="#" title="Add a note referencing line 585">585</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="586" href="#" title="Add a note referencing line 586">586</a><span class="code">        if (polTickLower &gt;= polTickUpper) {</span></span>
+<span class="row"><a class="ln" data-n="587" href="#" title="Add a note referencing line 587">587</a><span class="code">            if (treasury != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="588" href="#" title="Add a note referencing line 588">588</a><span class="code">                SafeTransferLib.safeTransferETH(treasury, ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="589" href="#" title="Add a note referencing line 589">589</a><span class="code">                emit GraduationFeePaid(treasury, ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="590" href="#" title="Add a note referencing line 590">590</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="591" href="#" title="Add a note referencing line 591">591</a><span class="code">            emit ProtocolOwnedLiquidityFundingSkipped(instance, ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="592" href="#" title="Add a note referencing line 592">592</a><span class="code">            return;</span></span>
+<span class="row"><a class="ln" data-n="593" href="#" title="Add a note referencing line 593">593</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="594" href="#" title="Add a note referencing line 594">594</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="595" href="#" title="Add a note referencing line 595">595</a><span class="code">        bool ethIsCurrency0 = poolKey.currency0.isAddressZero();</span></span>
+<span class="row"><a class="ln" data-n="596" href="#" title="Add a note referencing line 596">596</a><span class="code">        uint256 amount0 = ethIsCurrency0 ? ethAmount : 0;</span></span>
+<span class="row"><a class="ln" data-n="597" href="#" title="Add a note referencing line 597">597</a><span class="code">        uint256 amount1 = ethIsCurrency0 ? 0 : ethAmount;</span></span>
+<span class="row"><a class="ln" data-n="598" href="#" title="Add a note referencing line 598">598</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="599" href="#" title="Add a note referencing line 599">599</a><span class="code">        IProtocolOwnedLiquidity(protocolOwnedLiquidity).receivePOL{ value: ethAmount }(</span></span>
+<span class="row"><a class="ln" data-n="600" href="#" title="Add a note referencing line 600">600</a><span class="code">            instance, poolKey, polTickLower, polTickUpper, amount0, amount1</span></span>
+<span class="row"><a class="ln" data-n="601" href="#" title="Add a note referencing line 601">601</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="602" href="#" title="Add a note referencing line 602">602</a><span class="code">        emit ProtocolOwnedLiquidityFunded(instance, ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="603" href="#" title="Add a note referencing line 603">603</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="604" href="#" title="Add a note referencing line 604">604</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="605" href="#" title="Add a note referencing line 605">605</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="606" href="#" title="Add a note referencing line 606">606</a><span class="code">     * @notice V4 unlock callback — only callable by the pool manager stored in context.</span></span>
+<span class="row"><a class="ln" data-n="607" href="#" title="Add a note referencing line 607">607</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="608" href="#" title="Add a note referencing line 608">608</a><span class="code">    // slither-disable-next-line timestamp,unused-return</span></span>
+<span class="row"><a class="ln" data-n="609" href="#" title="Add a note referencing line 609">609</a><span class="code">    function unlockCallback(bytes calldata data) external returns (bytes memory) {</span></span>
+<span class="row"><a class="ln" data-n="610" href="#" title="Add a note referencing line 610">610</a><span class="code">        if (msg.sender != address(v4PoolManager)) revert NotPoolManager();</span></span>
+<span class="row"><a class="ln" data-n="611" href="#" title="Add a note referencing line 611">611</a><span class="code">        if (abi.decode(data, (uint8)) == 1) return _collectCallback(data);</span></span>
+<span class="row"><a class="ln" data-n="612" href="#" title="Add a note referencing line 612">612</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="613" href="#" title="Add a note referencing line 613">613</a><span class="code">        CallbackContext memory ctx = _ctx;</span></span>
+<span class="row"><a class="ln" data-n="614" href="#" title="Add a note referencing line 614">614</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="615" href="#" title="Add a note referencing line 615">615</a><span class="code">        PoolId poolId = ctx.poolKey.toId();</span></span>
+<span class="row"><a class="ln" data-n="616" href="#" title="Add a note referencing line 616">616</a><span class="code">        (uint160 sqrtPriceX96,,,) = ctx.poolManager.getSlot0(poolId);</span></span>
+<span class="row"><a class="ln" data-n="617" href="#" title="Add a note referencing line 617">617</a><span class="code">        uint160 sqrtPriceAX96 = TickMath.getSqrtPriceAtTick(ctx.tickLower);</span></span>
+<span class="row"><a class="ln" data-n="618" href="#" title="Add a note referencing line 618">618</a><span class="code">        uint160 sqrtPriceBX96 = TickMath.getSqrtPriceAtTick(ctx.tickUpper);</span></span>
+<span class="row"><a class="ln" data-n="619" href="#" title="Add a note referencing line 619">619</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="620" href="#" title="Add a note referencing line 620">620</a><span class="code">        uint128 liq = LiquidityAmounts.getLiquidityForAmounts(</span></span>
+<span class="row"><a class="ln" data-n="621" href="#" title="Add a note referencing line 621">621</a><span class="code">            sqrtPriceX96, sqrtPriceAX96, sqrtPriceBX96, ctx.amount0, ctx.amount1</span></span>
+<span class="row"><a class="ln" data-n="622" href="#" title="Add a note referencing line 622">622</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="623" href="#" title="Add a note referencing line 623">623</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="624" href="#" title="Add a note referencing line 624">624</a><span class="code">        IPoolManager.ModifyLiquidityParams memory modifyParams = IPoolManager.ModifyLiquidityParams({</span></span>
+<span class="row"><a class="ln" data-n="625" href="#" title="Add a note referencing line 625">625</a><span class="code">            tickLower: ctx.tickLower,</span></span>
+<span class="row"><a class="ln" data-n="626" href="#" title="Add a note referencing line 626">626</a><span class="code">            tickUpper: ctx.tickUpper,</span></span>
+<span class="row"><a class="ln" data-n="627" href="#" title="Add a note referencing line 627">627</a><span class="code">            liquidityDelta: int256(uint256(liq)),</span></span>
+<span class="row"><a class="ln" data-n="628" href="#" title="Add a note referencing line 628">628</a><span class="code">            salt: _positionSalt(ctx.instance)</span></span>
+<span class="row"><a class="ln" data-n="629" href="#" title="Add a note referencing line 629">629</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="630" href="#" title="Add a note referencing line 630">630</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="631" href="#" title="Add a note referencing line 631">631</a><span class="code">        (BalanceDelta delta,) = ctx.poolManager.modifyLiquidity(ctx.poolKey, modifyParams, "");</span></span>
+<span class="row"><a class="ln" data-n="632" href="#" title="Add a note referencing line 632">632</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="633" href="#" title="Add a note referencing line 633">633</a><span class="code">        int256 delta0 = delta.amount0();</span></span>
+<span class="row"><a class="ln" data-n="634" href="#" title="Add a note referencing line 634">634</a><span class="code">        int256 delta1 = delta.amount1();</span></span>
+<span class="row"><a class="ln" data-n="635" href="#" title="Add a note referencing line 635">635</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="636" href="#" title="Add a note referencing line 636">636</a><span class="code">        // What the pool charges per side, before anything is paid. `getLiquidityForAmounts` fits one</span></span>
+<span class="row"><a class="ln" data-n="637" href="#" title="Add a note referencing line 637">637</a><span class="code">        // liquidity figure to both legs by taking `min(L0, L1)` at the live price, so on a pool</span></span>
+<span class="row"><a class="ln" data-n="638" href="#" title="Add a note referencing line 638">638</a><span class="code">        // initialized away from the graduation price one leg binds and the other is over-supplied. A</span></span>
+<span class="row"><a class="ln" data-n="639" href="#" title="Add a note referencing line 639">639</a><span class="code">        // negative delta is a debt about to be settled (the consumption); a positive delta is credit</span></span>
+<span class="row"><a class="ln" data-n="640" href="#" title="Add a note referencing line 640">640</a><span class="code">        // handed back and is not consumed.</span></span>
+<span class="row"><a class="ln" data-n="641" href="#" title="Add a note referencing line 641">641</a><span class="code">        uint256 used0 = delta0 &lt; 0 ? uint256(-delta0) : 0;</span></span>
+<span class="row"><a class="ln" data-n="642" href="#" title="Add a note referencing line 642">642</a><span class="code">        uint256 used1 = delta1 &lt; 0 ? uint256(-delta1) : 0;</span></span>
+<span class="row"><a class="ln" data-n="643" href="#" title="Add a note referencing line 643">643</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="644" href="#" title="Add a note referencing line 644">644</a><span class="code">        // Slippage floor: v4 has no min-amount parameter, and ZAMM passes `amount * 99 / 100` mins to</span></span>
+<span class="row"><a class="ln" data-n="645" href="#" title="Add a note referencing line 645">645</a><span class="code">        // its venue, so the same floor is asserted directly on the delta.</span></span>
+<span class="row"><a class="ln" data-n="646" href="#" title="Add a note referencing line 646">646</a><span class="code">        if (used0 * 10_000 &lt; ctx.amount0 * MIN_LP_CONSUMED_BPS || used1 * 10_000 &lt; ctx.amount1 * MIN_LP_CONSUMED_BPS) {</span></span>
+<span class="row"><a class="ln" data-n="647" href="#" title="Add a note referencing line 647">647</a><span class="code">            revert InsufficientLiquidityConsumed();</span></span>
+<span class="row"><a class="ln" data-n="648" href="#" title="Add a note referencing line 648">648</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="649" href="#" title="Add a note referencing line 649">649</a><span class="code">        // Ceiling: the sibling modules' venues pull through an approval or `msg.value`, so they cannot</span></span>
+<span class="row"><a class="ln" data-n="650" href="#" title="Add a note referencing line 650">650</a><span class="code">        // be charged past the leg offered. This module settles by direct transfer out of a balance that</span></span>
+<span class="row"><a class="ln" data-n="651" href="#" title="Add a note referencing line 651">651</a><span class="code">        // also holds the fee legs and the `pendingVaultCut` stash, so an overcharge would be paid out of</span></span>
+<span class="row"><a class="ln" data-n="652" href="#" title="Add a note referencing line 652">652</a><span class="code">        // other money. `getLiquidityForAmounts` floors the liquidity, so a correct pool cannot reach</span></span>
+<span class="row"><a class="ln" data-n="653" href="#" title="Add a note referencing line 653">653</a><span class="code">        // this; the explicit revert replaces an arithmetic panic.</span></span>
+<span class="row"><a class="ln" data-n="654" href="#" title="Add a note referencing line 654">654</a><span class="code">        if (used0 &gt; ctx.amount0 || used1 &gt; ctx.amount1) revert LiquidityConsumedExceedsLeg();</span></span>
+<span class="row"><a class="ln" data-n="655" href="#" title="Add a note referencing line 655">655</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="656" href="#" title="Add a note referencing line 656">656</a><span class="code">        // Both checks precede the settle: they are conditions on the trade, and a module that has</span></span>
+<span class="row"><a class="ln" data-n="657" href="#" title="Add a note referencing line 657">657</a><span class="code">        // already paid an overcharge has nothing left to refuse with.</span></span>
+<span class="row"><a class="ln" data-n="658" href="#" title="Add a note referencing line 658">658</a><span class="code">        //</span></span>
+<span class="row"><a class="ln" data-n="659" href="#" title="Add a note referencing line 659">659</a><span class="code">        // Settle/take against this module: the instance transfers the LP tokens to the module</span></span>
+<span class="row"><a class="ln" data-n="660" href="#" title="Add a note referencing line 660">660</a><span class="code">        // (ERC404BondingInstance.deployLiquidity) and the ETH arrives as msg.value, so the module, not</span></span>
+<span class="row"><a class="ln" data-n="661" href="#" title="Add a note referencing line 661">661</a><span class="code">        // ctx.instance, holds both currencies. Using address(this) makes CurrencySettler.settle pay</span></span>
+<span class="row"><a class="ln" data-n="662" href="#" title="Add a note referencing line 662">662</a><span class="code">        // via ERC20 `transfer` instead of a `transferFrom` from an instance that no longer holds the</span></span>
+<span class="row"><a class="ln" data-n="663" href="#" title="Add a note referencing line 663">663</a><span class="code">        // funds.</span></span>
+<span class="row"><a class="ln" data-n="664" href="#" title="Add a note referencing line 664">664</a><span class="code">        // Settle debts (negative delta = we owe tokens)</span></span>
+<span class="row"><a class="ln" data-n="665" href="#" title="Add a note referencing line 665">665</a><span class="code">        if (delta0 &lt; 0) ctx.poolKey.currency0.settle(ctx.poolManager, address(this), used0, false);</span></span>
+<span class="row"><a class="ln" data-n="666" href="#" title="Add a note referencing line 666">666</a><span class="code">        if (delta1 &lt; 0) ctx.poolKey.currency1.settle(ctx.poolManager, address(this), used1, false);</span></span>
+<span class="row"><a class="ln" data-n="667" href="#" title="Add a note referencing line 667">667</a><span class="code">        // Take credits (positive delta = pool owes us dust)</span></span>
+<span class="row"><a class="ln" data-n="668" href="#" title="Add a note referencing line 668">668</a><span class="code">        if (delta0 &gt; 0) ctx.poolKey.currency0.take(ctx.poolManager, address(this), uint256(delta0), false);</span></span>
+<span class="row"><a class="ln" data-n="669" href="#" title="Add a note referencing line 669">669</a><span class="code">        if (delta1 &gt; 0) ctx.poolKey.currency1.take(ctx.poolManager, address(this), uint256(delta1), false);</span></span>
+<span class="row"><a class="ln" data-n="670" href="#" title="Add a note referencing line 670">670</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="671" href="#" title="Add a note referencing line 671">671</a><span class="code">        return abi.encode(liq, used0, used1);</span></span>
+<span class="row"><a class="ln" data-n="672" href="#" title="Add a note referencing line 672">672</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="673" href="#" title="Add a note referencing line 673">673</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="674" href="#" title="Add a note referencing line 674">674</a><span class="code">    /// @dev Pokes the graduation position with a zero liquidity delta and takes the fees it credits.</span></span>
+<span class="row"><a class="ln" data-n="675" href="#" title="Add a note referencing line 675">675</a><span class="code">    ///      The alignment hook holds no liquidity permissions, so the poke's delta is the fees alone.</span></span>
+<span class="row"><a class="ln" data-n="676" href="#" title="Add a note referencing line 676">676</a><span class="code">    function _collectCallback(bytes calldata data) private returns (bytes memory) {</span></span>
+<span class="row"><a class="ln" data-n="677" href="#" title="Add a note referencing line 677">677</a><span class="code">        (, PoolKey memory key, bytes32 salt) = abi.decode(data, (uint8, PoolKey, bytes32));</span></span>
+<span class="row"><a class="ln" data-n="678" href="#" title="Add a note referencing line 678">678</a><span class="code">        (BalanceDelta delta,) = v4PoolManager.modifyLiquidity(</span></span>
+<span class="row"><a class="ln" data-n="679" href="#" title="Add a note referencing line 679">679</a><span class="code">            key,</span></span>
+<span class="row"><a class="ln" data-n="680" href="#" title="Add a note referencing line 680">680</a><span class="code">            IPoolManager.ModifyLiquidityParams({</span></span>
+<span class="row"><a class="ln" data-n="681" href="#" title="Add a note referencing line 681">681</a><span class="code">                tickLower: TickMath.minUsableTick(tickSpacing),</span></span>
+<span class="row"><a class="ln" data-n="682" href="#" title="Add a note referencing line 682">682</a><span class="code">                tickUpper: TickMath.maxUsableTick(tickSpacing),</span></span>
+<span class="row"><a class="ln" data-n="683" href="#" title="Add a note referencing line 683">683</a><span class="code">                liquidityDelta: 0,</span></span>
+<span class="row"><a class="ln" data-n="684" href="#" title="Add a note referencing line 684">684</a><span class="code">                salt: salt</span></span>
+<span class="row"><a class="ln" data-n="685" href="#" title="Add a note referencing line 685">685</a><span class="code">            }),</span></span>
+<span class="row"><a class="ln" data-n="686" href="#" title="Add a note referencing line 686">686</a><span class="code">            ""</span></span>
+<span class="row"><a class="ln" data-n="687" href="#" title="Add a note referencing line 687">687</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="688" href="#" title="Add a note referencing line 688">688</a><span class="code">        uint256 fee0 = uint256(uint128(delta.amount0()));</span></span>
+<span class="row"><a class="ln" data-n="689" href="#" title="Add a note referencing line 689">689</a><span class="code">        uint256 fee1 = uint256(uint128(delta.amount1()));</span></span>
+<span class="row"><a class="ln" data-n="690" href="#" title="Add a note referencing line 690">690</a><span class="code">        if (fee0 &gt; 0) key.currency0.take(v4PoolManager, address(this), fee0, false);</span></span>
+<span class="row"><a class="ln" data-n="691" href="#" title="Add a note referencing line 691">691</a><span class="code">        if (fee1 &gt; 0) key.currency1.take(v4PoolManager, address(this), fee1, false);</span></span>
+<span class="row"><a class="ln" data-n="692" href="#" title="Add a note referencing line 692">692</a><span class="code">        return abi.encode(fee0, fee1);</span></span>
+<span class="row"><a class="ln" data-n="693" href="#" title="Add a note referencing line 693">693</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="694" href="#" title="Add a note referencing line 694">694</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="695" href="#" title="Add a note referencing line 695">695</a><span class="code">    // -------------------------------------------------------------------------</span></span>
+<span class="row"><a class="ln" data-n="696" href="#" title="Add a note referencing line 696">696</a><span class="code">    // Internal helpers</span></span>
+<span class="row"><a class="ln" data-n="697" href="#" title="Add a note referencing line 697">697</a><span class="code">    // -------------------------------------------------------------------------</span></span>
+<span class="row"><a class="ln" data-n="698" href="#" title="Add a note referencing line 698">698</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="699" href="#" title="Add a note referencing line 699">699</a><span class="code">    /// @dev The graduation position's salt. One position per instance, so the instance names it, and</span></span>
+<span class="row"><a class="ln" data-n="700" href="#" title="Add a note referencing line 700">700</a><span class="code">    ///      `collectLpFees` can find it without storing it.</span></span>
+<span class="row"><a class="ln" data-n="701" href="#" title="Add a note referencing line 701">701</a><span class="code">    function _positionSalt(address instance) private pure returns (bytes32) {</span></span>
+<span class="row"><a class="ln" data-n="702" href="#" title="Add a note referencing line 702">702</a><span class="code">        return bytes32(uint256(uint160(instance)));</span></span>
+<span class="row"><a class="ln" data-n="703" href="#" title="Add a note referencing line 703">703</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="704" href="#" title="Add a note referencing line 704">704</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="705" href="#" title="Add a note referencing line 705">705</a><span class="code">    function _computeAmounts(ILiquidityDeployerModule.DeployParams calldata p)</span></span>
+<span class="row"><a class="ln" data-n="706" href="#" title="Add a note referencing line 706">706</a><span class="code">        internal</span></span>
+<span class="row"><a class="ln" data-n="707" href="#" title="Add a note referencing line 707">707</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="708" href="#" title="Add a note referencing line 708">708</a><span class="code">        returns (AmountsResult memory r)</span></span>
+<span class="row"><a class="ln" data-n="709" href="#" title="Add a note referencing line 709">709</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="710" href="#" title="Add a note referencing line 710">710</a><span class="code">        // 1/19/80 split of the raise + the tithed diversions (80/19/1) out of the LP 80. Both diverted</span></span>
+<span class="row"><a class="ln" data-n="711" href="#" title="Add a note referencing line 711">711</a><span class="code">        // legs ride the same rail, so the split's input is their sum and every downstream figure is</span></span>
+<span class="row"><a class="ln" data-n="712" href="#" title="Add a note referencing line 712">712</a><span class="code">        // independent of how the caller apportioned them. The instance resolves the effective carve</span></span>
+<span class="row"><a class="ln" data-n="713" href="#" title="Add a note referencing line 713">713</a><span class="code">        // (allowance × declaredMax, pool-floor clamp); splitGraduation defensively re-clamps to the LP</span></span>
+<span class="row"><a class="ln" data-n="714" href="#" title="Add a note referencing line 714">714</a><span class="code">        // share (minPoolEth = 0 here — the floor is instance policy, the module only guarantees the</span></span>
+<span class="row"><a class="ln" data-n="715" href="#" title="Add a note referencing line 715">715</a><span class="code">        // pool never goes negative).</span></span>
+<span class="row"><a class="ln" data-n="716" href="#" title="Add a note referencing line 716">716</a><span class="code">        uint256 carve = p.creator == address(0) ? 0 : p.carveEth + p.excessEth;</span></span>
+<span class="row"><a class="ln" data-n="717" href="#" title="Add a note referencing line 717">717</a><span class="code">        RevenueSplitLib.GraduationSplit memory g = RevenueSplitLib.splitGraduation(p.ethReserve, carve, 0);</span></span>
+<span class="row"><a class="ln" data-n="718" href="#" title="Add a note referencing line 718">718</a><span class="code">        r.protocolFee = g.protocolCut;</span></span>
+<span class="row"><a class="ln" data-n="719" href="#" title="Add a note referencing line 719">719</a><span class="code">        r.vaultCut = g.vaultCut;</span></span>
+<span class="row"><a class="ln" data-n="720" href="#" title="Add a note referencing line 720">720</a><span class="code">        r.creatorCut = g.creatorCut;</span></span>
+<span class="row"><a class="ln" data-n="721" href="#" title="Add a note referencing line 721">721</a><span class="code">        r.carvePaid = g.carveApplied;</span></span>
+<span class="row"><a class="ln" data-n="722" href="#" title="Add a note referencing line 722">722</a><span class="code">        r.ethForPool = g.ethForPool;</span></span>
+<span class="row"><a class="ln" data-n="723" href="#" title="Add a note referencing line 723">723</a><span class="code">        r.tokensForPool = p.tokenReserve;</span></span>
+<span class="row"><a class="ln" data-n="724" href="#" title="Add a note referencing line 724">724</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="725" href="#" title="Add a note referencing line 725">725</a><span class="code">        if (r.ethForPool == 0) revert NoETHForPool();</span></span>
+<span class="row"><a class="ln" data-n="726" href="#" title="Add a note referencing line 726">726</a><span class="code">        if (r.tokensForPool == 0) revert NoTokensForPool();</span></span>
+<span class="row"><a class="ln" data-n="727" href="#" title="Add a note referencing line 727">727</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="728" href="#" title="Add a note referencing line 728">728</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="729" href="#" title="Add a note referencing line 729">729</a><span class="code">    function _computeSqrtPrice(uint256 ethForPool, uint256 tokensForPool, bool token0IsThis)</span></span>
+<span class="row"><a class="ln" data-n="730" href="#" title="Add a note referencing line 730">730</a><span class="code">        internal</span></span>
+<span class="row"><a class="ln" data-n="731" href="#" title="Add a note referencing line 731">731</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="732" href="#" title="Add a note referencing line 732">732</a><span class="code">        returns (uint160 sqrtPriceX96)</span></span>
+<span class="row"><a class="ln" data-n="733" href="#" title="Add a note referencing line 733">733</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="734" href="#" title="Add a note referencing line 734">734</a><span class="code">        uint256 numerator = token0IsThis ? ethForPool : tokensForPool;</span></span>
+<span class="row"><a class="ln" data-n="735" href="#" title="Add a note referencing line 735">735</a><span class="code">        uint256 denominator = token0IsThis ? tokensForPool : ethForPool;</span></span>
+<span class="row"><a class="ln" data-n="736" href="#" title="Add a note referencing line 736">736</a><span class="code">        uint256 priceX192 = FixedPointMathLib.fullMulDiv(numerator, 1 &lt;&lt; 192, denominator);</span></span>
+<span class="row"><a class="ln" data-n="737" href="#" title="Add a note referencing line 737">737</a><span class="code">        uint256 sqrtRaw = FixedPointMathLib.sqrt(priceX192);</span></span>
+<span class="row"><a class="ln" data-n="738" href="#" title="Add a note referencing line 738">738</a><span class="code">        if (sqrtRaw &gt; type(uint160).max) sqrtRaw = type(uint160).max;</span></span>
+<span class="row"><a class="ln" data-n="739" href="#" title="Add a note referencing line 739">739</a><span class="code">        sqrtPriceX96 = uint160(sqrtRaw);</span></span>
+<span class="row"><a class="ln" data-n="740" href="#" title="Add a note referencing line 740">740</a><span class="code">        if (sqrtPriceX96 &lt; TickMath.MIN_SQRT_PRICE + 1) sqrtPriceX96 = TickMath.MIN_SQRT_PRICE + 1;</span></span>
+<span class="row"><a class="ln" data-n="741" href="#" title="Add a note referencing line 741">741</a><span class="code">        if (sqrtPriceX96 &gt; TickMath.MAX_SQRT_PRICE - 1) sqrtPriceX96 = TickMath.MAX_SQRT_PRICE - 1;</span></span>
+<span class="row"><a class="ln" data-n="742" href="#" title="Add a note referencing line 742">742</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="743" href="#" title="Add a note referencing line 743">743</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="744" href="#" title="Add a note referencing line 744">744</a><span class="code">    /// @dev Front-run-safe pool init. A fresh pool (sqrtPriceX96 == 0) is initialized at the intended</span></span>
+<span class="row"><a class="ln" data-n="745" href="#" title="Add a note referencing line 745">745</a><span class="code">    ///      graduation price. A pool already initialized by someone else is accepted only if its price</span></span>
+<span class="row"><a class="ln" data-n="746" href="#" title="Add a note referencing line 746">746</a><span class="code">    ///      is within MAX_INIT_PRICE_DEVIATION_BPS of intended; otherwise revert PoolPriceMismatch so</span></span>
+<span class="row"><a class="ln" data-n="747" href="#" title="Add a note referencing line 747">747</a><span class="code">    ///      we never seed liquidity at an attacker-chosen price. V4 `initialize` reverts on an</span></span>
+<span class="row"><a class="ln" data-n="748" href="#" title="Add a note referencing line 748">748</a><span class="code">    ///      already-initialized pool, so an unconditional call would be a permanent-DoS vector.</span></span>
+<span class="row"><a class="ln" data-n="749" href="#" title="Add a note referencing line 749">749</a><span class="code">    function _initOrValidatePool(PoolKey memory poolKey, uint160 intendedSqrtPriceX96) internal {</span></span>
+<span class="row"><a class="ln" data-n="750" href="#" title="Add a note referencing line 750">750</a><span class="code">        PoolId poolId = poolKey.toId();</span></span>
+<span class="row"><a class="ln" data-n="751" href="#" title="Add a note referencing line 751">751</a><span class="code">        (uint160 existingSqrtPriceX96,,,) = v4PoolManager.getSlot0(poolId);</span></span>
+<span class="row"><a class="ln" data-n="752" href="#" title="Add a note referencing line 752">752</a><span class="code">        if (existingSqrtPriceX96 == 0) {</span></span>
+<span class="row"><a class="ln" data-n="753" href="#" title="Add a note referencing line 753">753</a><span class="code">            v4PoolManager.initialize(poolKey, intendedSqrtPriceX96);</span></span>
+<span class="row"><a class="ln" data-n="754" href="#" title="Add a note referencing line 754">754</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="755" href="#" title="Add a note referencing line 755">755</a><span class="code">            _requireSqrtPriceWithinTolerance(existingSqrtPriceX96, intendedSqrtPriceX96);</span></span>
+<span class="row"><a class="ln" data-n="756" href="#" title="Add a note referencing line 756">756</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="757" href="#" title="Add a note referencing line 757">757</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="758" href="#" title="Add a note referencing line 758">758</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="759" href="#" title="Add a note referencing line 759">759</a><span class="code">    /// @dev Reverts unless the existing pool's PRICE is within MAX_INIT_PRICE_DEVIATION_BPS of the</span></span>
+<span class="row"><a class="ln" data-n="760" href="#" title="Add a note referencing line 760">760</a><span class="code">    ///      intended graduation price.</span></span>
+<span class="row"><a class="ln" data-n="761" href="#" title="Add a note referencing line 761">761</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="762" href="#" title="Add a note referencing line 762">762</a><span class="code">    ///      Measured on price, not on `sqrtPriceX96`: price decides how much of each side the pool</span></span>
+<span class="row"><a class="ln" data-n="763" href="#" title="Add a note referencing line 763">763</a><span class="code">    ///      takes, and a band applied to the root would be about twice as wide as its label. The</span></span>
+<span class="row"><a class="ln" data-n="764" href="#" title="Add a note referencing line 764">764</a><span class="code">    ///      unconsumed side is `d/(1+d)` of its leg.</span></span>
+<span class="row"><a class="ln" data-n="765" href="#" title="Add a note referencing line 765">765</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="766" href="#" title="Add a note referencing line 766">766</a><span class="code">    ///      The deviation on price is `|e² − i²| / i² = diff·sum / i²`, and both `diff·sum` and `i²`</span></span>
+<span class="row"><a class="ln" data-n="767" href="#" title="Add a note referencing line 767">767</a><span class="code">    ///      overflow `uint256` at the top of the `uint160` range, so the comparison is taken one</span></span>
+<span class="row"><a class="ln" data-n="768" href="#" title="Add a note referencing line 768">768</a><span class="code">    ///      division early: `(diff·sum / i)·10000 &lt;= i·bps`. `fullMulDiv` carries the intermediate at</span></span>
+<span class="row"><a class="ln" data-n="769" href="#" title="Add a note referencing line 769">769</a><span class="code">    ///      512 bits, so the only rounding is that single floor — worth at most one wei of</span></span>
+<span class="row"><a class="ln" data-n="770" href="#" title="Add a note referencing line 770">770</a><span class="code">    ///      `sqrtPriceX96` on the accepting side of a band measured in whole basis points.</span></span>
+<span class="row"><a class="ln" data-n="771" href="#" title="Add a note referencing line 771">771</a><span class="code">    function _requireSqrtPriceWithinTolerance(uint160 existingSqrtPriceX96, uint160 intendedSqrtPriceX96)</span></span>
+<span class="row"><a class="ln" data-n="772" href="#" title="Add a note referencing line 772">772</a><span class="code">        internal</span></span>
+<span class="row"><a class="ln" data-n="773" href="#" title="Add a note referencing line 773">773</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="774" href="#" title="Add a note referencing line 774">774</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="775" href="#" title="Add a note referencing line 775">775</a><span class="code">        uint256 diff = existingSqrtPriceX96 &gt; intendedSqrtPriceX96</span></span>
+<span class="row"><a class="ln" data-n="776" href="#" title="Add a note referencing line 776">776</a><span class="code">            ? existingSqrtPriceX96 - intendedSqrtPriceX96</span></span>
+<span class="row"><a class="ln" data-n="777" href="#" title="Add a note referencing line 777">777</a><span class="code">            : intendedSqrtPriceX96 - existingSqrtPriceX96;</span></span>
+<span class="row"><a class="ln" data-n="778" href="#" title="Add a note referencing line 778">778</a><span class="code">        uint256 sum = uint256(existingSqrtPriceX96) + intendedSqrtPriceX96;</span></span>
+<span class="row"><a class="ln" data-n="779" href="#" title="Add a note referencing line 779">779</a><span class="code">        uint256 deviation = FixedPointMathLib.fullMulDiv(diff, sum, intendedSqrtPriceX96);</span></span>
+<span class="row"><a class="ln" data-n="780" href="#" title="Add a note referencing line 780">780</a><span class="code">        if (deviation * 10_000 &gt; uint256(intendedSqrtPriceX96) * MAX_INIT_PRICE_DEVIATION_BPS) {</span></span>
+<span class="row"><a class="ln" data-n="781" href="#" title="Add a note referencing line 781">781</a><span class="code">            revert PoolPriceMismatch();</span></span>
+<span class="row"><a class="ln" data-n="782" href="#" title="Add a note referencing line 782">782</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="783" href="#" title="Add a note referencing line 783">783</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="784" href="#" title="Add a note referencing line 784">784</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="785" href="#" title="Add a note referencing line 785">785</a><span class="code">    /// @notice Retry delivering a graduation vault cut that a reverting vault rejected.</span></span>
+<span class="row"><a class="ln" data-n="786" href="#" title="Add a note referencing line 786">786</a><span class="code">    /// @dev Permissionless. The ETH goes to the vault bound at stash time unless that target has been</span></span>
+<span class="row"><a class="ln" data-n="787" href="#" title="Add a note referencing line 787">787</a><span class="code">    ///      de-curated, in which case the cut returns to the instance's creator, as on the primary send.</span></span>
+<span class="row"><a class="ln" data-n="788" href="#" title="Add a note referencing line 788">788</a><span class="code">    ///      The pending amount is zeroed before the external call (checks-effects-interactions); if the</span></span>
+<span class="row"><a class="ln" data-n="789" href="#" title="Add a note referencing line 789">789</a><span class="code">    ///      active vault still reverts the whole transaction reverts and the stash is restored.</span></span>
+<span class="row"><a class="ln" data-n="790" href="#" title="Add a note referencing line 790">790</a><span class="code">    /// @param instance The graduated instance whose stashed cut should be flushed.</span></span>
+<span class="row"><a class="ln" data-n="791" href="#" title="Add a note referencing line 791">791</a><span class="code">    function flushPendingVaultCut(address instance) external {</span></span>
+<span class="row"><a class="ln" data-n="792" href="#" title="Add a note referencing line 792">792</a><span class="code">        PendingCut memory pc = pendingVaultCut[instance];</span></span>
+<span class="row"><a class="ln" data-n="793" href="#" title="Add a note referencing line 793">793</a><span class="code">        if (pc.amount == 0) revert NoPendingVaultCut();</span></span>
+<span class="row"><a class="ln" data-n="794" href="#" title="Add a note referencing line 794">794</a><span class="code">        delete pendingVaultCut[instance];</span></span>
+<span class="row"><a class="ln" data-n="795" href="#" title="Add a note referencing line 795">795</a><span class="code">        if (!masterRegistry.isVaultRegistered(pc.vault)) {</span></span>
+<span class="row"><a class="ln" data-n="796" href="#" title="Add a note referencing line 796">796</a><span class="code">            // Target de-curated while stashed: the cut returns to the instance's creator, never to the</span></span>
+<span class="row"><a class="ln" data-n="797" href="#" title="Add a note referencing line 797">797</a><span class="code">            // treasury. The creator is the instance's `owner()`, the address the primary graduation</span></span>
+<span class="row"><a class="ln" data-n="798" href="#" title="Add a note referencing line 798">798</a><span class="code">            // leg pays as `DeployParams.creator`, so `PendingCut` needs no creator field.</span></span>
+<span class="row"><a class="ln" data-n="799" href="#" title="Add a note referencing line 799">799</a><span class="code">            // forceSafeTransferETH keeps a creator that rejects ETH from stranding the retry.</span></span>
+<span class="row"><a class="ln" data-n="800" href="#" title="Add a note referencing line 800">800</a><span class="code">            address creator = IFactoryInstance(instance).owner();</span></span>
+<span class="row"><a class="ln" data-n="801" href="#" title="Add a note referencing line 801">801</a><span class="code">            SafeTransferLib.forceSafeTransferETH(creator, pc.amount);</span></span>
+<span class="row"><a class="ln" data-n="802" href="#" title="Add a note referencing line 802">802</a><span class="code">            emit PendingVaultCutReturnedToCreator(pc.vault, creator, pc.amount);</span></span>
+<span class="row"><a class="ln" data-n="803" href="#" title="Add a note referencing line 803">803</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="804" href="#" title="Add a note referencing line 804">804</a><span class="code">            IAlignmentVault(payable(pc.vault)).receiveContribution{ value: pc.amount }(</span></span>
+<span class="row"><a class="ln" data-n="805" href="#" title="Add a note referencing line 805">805</a><span class="code">                Currency.wrap(address(0)), pc.amount, instance</span></span>
+<span class="row"><a class="ln" data-n="806" href="#" title="Add a note referencing line 806">806</a><span class="code">            );</span></span>
+<span class="row"><a class="ln" data-n="807" href="#" title="Add a note referencing line 807">807</a><span class="code">            emit VaultContributionRetried(pc.vault, instance, pc.amount);</span></span>
+<span class="row"><a class="ln" data-n="808" href="#" title="Add a note referencing line 808">808</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="809" href="#" title="Add a note referencing line 809">809</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="810" href="#" title="Add a note referencing line 810">810</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="811" href="#" title="Add a note referencing line 811">811</a><span class="code">    /// @notice Send an instance's coin sitting in this module back to that instance.</span></span>
+<span class="row"><a class="ln" data-n="812" href="#" title="Add a note referencing line 812">812</a><span class="code">    /// @dev Backstop behind `_returnResidue` for coin a venue leaves here by a route the in-transaction</span></span>
+<span class="row"><a class="ln" data-n="813" href="#" title="Add a note referencing line 813">813</a><span class="code">    ///      return does not see. Coin only, with no destination parameter:</span></span>
+<span class="row"><a class="ln" data-n="814" href="#" title="Add a note referencing line 814">814</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="815" href="#" title="Add a note referencing line 815">815</a><span class="code">    ///        * Permissionless and undirected. For ERC404 the instance is the token, so `instance`'s</span></span>
+<span class="row"><a class="ln" data-n="816" href="#" title="Add a note referencing line 816">816</a><span class="code">    ///          coin can only go to `instance`; a caller chooses nothing, so no owner is trusted.</span></span>
+<span class="row"><a class="ln" data-n="817" href="#" title="Add a note referencing line 817">817</a><span class="code">    ///        * No ETH. The module custodies live graduation ETH and the `pendingVaultCut` stash,</span></span>
+<span class="row"><a class="ln" data-n="818" href="#" title="Add a note referencing line 818">818</a><span class="code">    ///          whose invariant is that the sum of every pending amount is covered by this balance.</span></span>
+<span class="row"><a class="ln" data-n="819" href="#" title="Add a note referencing line 819">819</a><span class="code">    ///          ETH residue is routed in transaction instead.</span></span>
+<span class="row"><a class="ln" data-n="820" href="#" title="Add a note referencing line 820">820</a><span class="code">    ///        * Not a removal path. The graduation LP position lives in the pool manager, not as a</span></span>
+<span class="row"><a class="ln" data-n="821" href="#" title="Add a note referencing line 821">821</a><span class="code">    ///          coin balance here. Pinned by `LpLockInvariant.t.sol`.</span></span>
+<span class="row"><a class="ln" data-n="822" href="#" title="Add a note referencing line 822">822</a><span class="code">    /// @param instance The graduated ERC404 instance, which is also its own token.</span></span>
+<span class="row"><a class="ln" data-n="823" href="#" title="Add a note referencing line 823">823</a><span class="code">    function sweepUnconsumedCoin(address instance) external {</span></span>
+<span class="row"><a class="ln" data-n="824" href="#" title="Add a note referencing line 824">824</a><span class="code">        uint256 amount = SafeTransferLib.balanceOf(instance, address(this));</span></span>
+<span class="row"><a class="ln" data-n="825" href="#" title="Add a note referencing line 825">825</a><span class="code">        if (amount == 0) revert NoUnconsumedCoin();</span></span>
+<span class="row"><a class="ln" data-n="826" href="#" title="Add a note referencing line 826">826</a><span class="code">        SafeTransferLib.safeTransfer(instance, instance, amount);</span></span>
+<span class="row"><a class="ln" data-n="827" href="#" title="Add a note referencing line 827">827</a><span class="code">        emit UnconsumedCoinSwept(instance, amount);</span></span>
+<span class="row"><a class="ln" data-n="828" href="#" title="Add a note referencing line 828">828</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="829" href="#" title="Add a note referencing line 829">829</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="830" href="#" title="Add a note referencing line 830">830</a><span class="code">    /// @notice Collect the LP fees an instance's graduation position has earned and route them: the ETH</span></span>
+<span class="row"><a class="ln" data-n="831" href="#" title="Add a note referencing line 831">831</a><span class="code">    ///         side to the instance's active alignment vault, the coin side to the instance's creator.</span></span>
+<span class="row"><a class="ln" data-n="832" href="#" title="Add a note referencing line 832">832</a><span class="code">    /// @dev Permissionless, with no destination parameter. Not a removal path: the poke's liquidity</span></span>
+<span class="row"><a class="ln" data-n="833" href="#" title="Add a note referencing line 833">833</a><span class="code">    ///      delta is zero, so the position's liquidity is unchanged (pinned by `LpLockInvariant.t.sol`).</span></span>
+<span class="row"><a class="ln" data-n="834" href="#" title="Add a note referencing line 834">834</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="835" href="#" title="Add a note referencing line 835">835</a><span class="code">    ///      The ETH side follows the graduation vault cut's rules: a de-curated (or absent) vault sends</span></span>
+<span class="row"><a class="ln" data-n="836" href="#" title="Add a note referencing line 836">836</a><span class="code">    ///      it to the instance's creator, never to the protocol, and a vault that reverts (for example</span></span>
+<span class="row"><a class="ln" data-n="837" href="#" title="Add a note referencing line 837">837</a><span class="code">    ///      on a contribution below its minimum) leaves it stashed in `pendingVaultCut`, where later</span></span>
+<span class="row"><a class="ln" data-n="838" href="#" title="Add a note referencing line 838">838</a><span class="code">    ///      collections add to it until `flushPendingVaultCut` delivers the sum.</span></span>
+<span class="row"><a class="ln" data-n="839" href="#" title="Add a note referencing line 839">839</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="840" href="#" title="Add a note referencing line 840">840</a><span class="code">    ///      The coin side is sent to the instance's creator with a plain ERC20 transfer; the coin</span></span>
+<span class="row"><a class="ln" data-n="841" href="#" title="Add a note referencing line 841">841</a><span class="code">    ///      receives no mint-on-transfer NFTs (DN404 mints without a receiver hook), so no creator</span></span>
+<span class="row"><a class="ln" data-n="842" href="#" title="Add a note referencing line 842">842</a><span class="code">    ///      address can block it by reverting. A renounced launch has no creator to pay, and this</span></span>
+<span class="row"><a class="ln" data-n="843" href="#" title="Add a note referencing line 843">843</a><span class="code">    ///      follows the residue convention (`_returnResidue`): with `owner() == address(0)` the coin</span></span>
+<span class="row"><a class="ln" data-n="844" href="#" title="Add a note referencing line 844">844</a><span class="code">    ///      goes to the instance instead, the only address a renounced launch still names.</span></span>
+<span class="row"><a class="ln" data-n="845" href="#" title="Add a note referencing line 845">845</a><span class="code">    /// @param instance The graduated instance whose position's fees are collected.</span></span>
+<span class="row"><a class="ln" data-n="846" href="#" title="Add a note referencing line 846">846</a><span class="code">    /// @return ethAmount The ETH-side fee collected.</span></span>
+<span class="row"><a class="ln" data-n="847" href="#" title="Add a note referencing line 847">847</a><span class="code">    /// @return coinAmount The coin-side fee collected.</span></span>
+<span class="row"><a class="ln" data-n="848" href="#" title="Add a note referencing line 848">848</a><span class="code">    // slither-disable-next-line reentrancy-events,reentrancy-benign</span></span>
+<span class="row"><a class="ln" data-n="849" href="#" title="Add a note referencing line 849">849</a><span class="code">    function collectLpFees(address instance) external returns (uint256 ethAmount, uint256 coinAmount) {</span></span>
+<span class="row"><a class="ln" data-n="850" href="#" title="Add a note referencing line 850">850</a><span class="code">        GraduationLp memory g = graduationLp[instance];</span></span>
+<span class="row"><a class="ln" data-n="851" href="#" title="Add a note referencing line 851">851</a><span class="code">        if (g.token == address(0)) revert NoGraduationPosition();</span></span>
+<span class="row"><a class="ln" data-n="852" href="#" title="Add a note referencing line 852">852</a><span class="code">        address hook = graduationHook[instance];</span></span>
+<span class="row"><a class="ln" data-n="853" href="#" title="Add a note referencing line 853">853</a><span class="code">        PoolKey memory key = PoolKey({</span></span>
+<span class="row"><a class="ln" data-n="854" href="#" title="Add a note referencing line 854">854</a><span class="code">            currency0: Currency.wrap(address(0)),</span></span>
+<span class="row"><a class="ln" data-n="855" href="#" title="Add a note referencing line 855">855</a><span class="code">            currency1: Currency.wrap(g.token),</span></span>
+<span class="row"><a class="ln" data-n="856" href="#" title="Add a note referencing line 856">856</a><span class="code">            fee: hook == address(0) ? poolFee : LPFeeLibrary.DYNAMIC_FEE_FLAG,</span></span>
+<span class="row"><a class="ln" data-n="857" href="#" title="Add a note referencing line 857">857</a><span class="code">            tickSpacing: tickSpacing,</span></span>
+<span class="row"><a class="ln" data-n="858" href="#" title="Add a note referencing line 858">858</a><span class="code">            hooks: IHooks(hook)</span></span>
+<span class="row"><a class="ln" data-n="859" href="#" title="Add a note referencing line 859">859</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="860" href="#" title="Add a note referencing line 860">860</a><span class="code">        (ethAmount, coinAmount) =</span></span>
+<span class="row"><a class="ln" data-n="861" href="#" title="Add a note referencing line 861">861</a><span class="code">            abi.decode(v4PoolManager.unlock(abi.encode(uint8(1), key, _positionSalt(instance))), (uint256, uint256));</span></span>
+<span class="row"><a class="ln" data-n="862" href="#" title="Add a note referencing line 862">862</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="863" href="#" title="Add a note referencing line 863">863</a><span class="code">        address creator = IFactoryInstance(instance).owner();</span></span>
+<span class="row"><a class="ln" data-n="864" href="#" title="Add a note referencing line 864">864</a><span class="code">        if (coinAmount &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="865" href="#" title="Add a note referencing line 865">865</a><span class="code">            if (creator == address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="866" href="#" title="Add a note referencing line 866">866</a><span class="code">                SafeTransferLib.safeTransfer(g.token, instance, coinAmount);</span></span>
+<span class="row"><a class="ln" data-n="867" href="#" title="Add a note referencing line 867">867</a><span class="code">                emit LpFeeCoinReturnedToInstance(instance, coinAmount);</span></span>
+<span class="row"><a class="ln" data-n="868" href="#" title="Add a note referencing line 868">868</a><span class="code">            } else {</span></span>
+<span class="row"><a class="ln" data-n="869" href="#" title="Add a note referencing line 869">869</a><span class="code">                SafeTransferLib.safeTransfer(g.token, creator, coinAmount);</span></span>
+<span class="row"><a class="ln" data-n="870" href="#" title="Add a note referencing line 870">870</a><span class="code">                emit LpFeeCoinPaidToCreator(instance, creator, coinAmount);</span></span>
+<span class="row"><a class="ln" data-n="871" href="#" title="Add a note referencing line 871">871</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="872" href="#" title="Add a note referencing line 872">872</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="873" href="#" title="Add a note referencing line 873">873</a><span class="code">        if (ethAmount &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="874" href="#" title="Add a note referencing line 874">874</a><span class="code">            // The instance's vault can be migrated after graduation, and this runs for the life of the</span></span>
+<span class="row"><a class="ln" data-n="875" href="#" title="Add a note referencing line 875">875</a><span class="code">            // pool, so the fee follows the registry's active vault rather than the one graduated with.</span></span>
+<span class="row"><a class="ln" data-n="876" href="#" title="Add a note referencing line 876">876</a><span class="code">            try masterRegistry.getActiveVault(instance) returns (address active) {</span></span>
+<span class="row"><a class="ln" data-n="877" href="#" title="Add a note referencing line 877">877</a><span class="code">                if (active != address(0)) g.vault = active;</span></span>
+<span class="row"><a class="ln" data-n="878" href="#" title="Add a note referencing line 878">878</a><span class="code">            } catch { }</span></span>
+<span class="row"><a class="ln" data-n="879" href="#" title="Add a note referencing line 879">879</a><span class="code">            if (g.vault == address(0) || !masterRegistry.isVaultRegistered(g.vault)) {</span></span>
+<span class="row"><a class="ln" data-n="880" href="#" title="Add a note referencing line 880">880</a><span class="code">                SafeTransferLib.forceSafeTransferETH(creator, ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="881" href="#" title="Add a note referencing line 881">881</a><span class="code">                emit LpFeeReturnedToCreator(g.vault, creator, ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="882" href="#" title="Add a note referencing line 882">882</a><span class="code">            } else {</span></span>
+<span class="row"><a class="ln" data-n="883" href="#" title="Add a note referencing line 883">883</a><span class="code">                try IAlignmentVault(payable(g.vault)).receiveContribution{ value: ethAmount }(</span></span>
+<span class="row"><a class="ln" data-n="884" href="#" title="Add a note referencing line 884">884</a><span class="code">                    Currency.wrap(address(0)), ethAmount, instance</span></span>
+<span class="row"><a class="ln" data-n="885" href="#" title="Add a note referencing line 885">885</a><span class="code">                ) {</span></span>
+<span class="row"><a class="ln" data-n="886" href="#" title="Add a note referencing line 886">886</a><span class="code">                    emit LpFeeVaultContribution(g.vault, instance, ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="887" href="#" title="Add a note referencing line 887">887</a><span class="code">                } catch {</span></span>
+<span class="row"><a class="ln" data-n="888" href="#" title="Add a note referencing line 888">888</a><span class="code">                    PendingCut storage pc = pendingVaultCut[instance];</span></span>
+<span class="row"><a class="ln" data-n="889" href="#" title="Add a note referencing line 889">889</a><span class="code">                    pc.vault = g.vault;</span></span>
+<span class="row"><a class="ln" data-n="890" href="#" title="Add a note referencing line 890">890</a><span class="code">                    pc.amount += ethAmount;</span></span>
+<span class="row"><a class="ln" data-n="891" href="#" title="Add a note referencing line 891">891</a><span class="code">                    emit VaultContributionFailed(g.vault, instance, ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="892" href="#" title="Add a note referencing line 892">892</a><span class="code">                }</span></span>
+<span class="row"><a class="ln" data-n="893" href="#" title="Add a note referencing line 893">893</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="894" href="#" title="Add a note referencing line 894">894</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="895" href="#" title="Add a note referencing line 895">895</a><span class="code">        emit LpFeesCollected(instance, ethAmount, coinAmount);</span></span>
+<span class="row"><a class="ln" data-n="896" href="#" title="Add a note referencing line 896">896</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="897" href="#" title="Add a note referencing line 897">897</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="898" href="#" title="Add a note referencing line 898">898</a><span class="code">    /// @notice Accept ETH.</span></span>
+<span class="row"><a class="ln" data-n="899" href="#" title="Add a note referencing line 899">899</a><span class="code">    receive() external payable { }</span></span>
+<span class="row"><a class="ln" data-n="900" href="#" title="Add a note referencing line 900">900</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="901" href="#" title="Add a note referencing line 901">901</a><span class="code">    // ── IComponentModule ───────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="902" href="#" title="Add a note referencing line 902">902</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="903" href="#" title="Add a note referencing line 903">903</a><span class="code">    function metadataURI() external view override returns (string memory) {</span></span>
+<span class="row"><a class="ln" data-n="904" href="#" title="Add a note referencing line 904">904</a><span class="code">        return _metadataURI;</span></span>
+<span class="row"><a class="ln" data-n="905" href="#" title="Add a note referencing line 905">905</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="906" href="#" title="Add a note referencing line 906">906</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="907" href="#" title="Add a note referencing line 907">907</a><span class="code">    function setMetadataURI(string calldata uri) external override onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="908" href="#" title="Add a note referencing line 908">908</a><span class="code">        _metadataURI = uri;</span></span>
+<span class="row"><a class="ln" data-n="909" href="#" title="Add a note referencing line 909">909</a><span class="code">        emit MetadataURIUpdated(uri);</span></span>
+<span class="row"><a class="ln" data-n="910" href="#" title="Add a note referencing line 910">910</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="911" href="#" title="Add a note referencing line 911">911</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="912" href="#" title="Add a note referencing line 912">912</a><span class="code">    // ── Alignment-hook type selection setters (owner-only) ───────────────────</span></span>
+<span class="row"><a class="ln" data-n="913" href="#" title="Add a note referencing line 913">913</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="914" href="#" title="Add a note referencing line 914">914</a><span class="code">    /// @notice Select the alignment-hook type factory used at graduation. `address(0)` = off (an</span></span>
+<span class="row"><a class="ln" data-n="915" href="#" title="Add a note referencing line 915">915</a><span class="code">    ///         untaxed static-fee pool). A non-zero factory makes every later graduation a dynamic-fee</span></span>
+<span class="row"><a class="ln" data-n="916" href="#" title="Add a note referencing line 916">916</a><span class="code">    ///         pool carrying that type's freshly-deployed hook, enabling the perpetual swap tithe.</span></span>
+<span class="row"><a class="ln" data-n="917" href="#" title="Add a note referencing line 917">917</a><span class="code">    /// @param factory A factory registered under `FeatureUtils.ALIGNMENT_HOOK`, or `address(0)` to disable.</span></span>
+<span class="row"><a class="ln" data-n="918" href="#" title="Add a note referencing line 918">918</a><span class="code">    function setAlignmentHookFactory(address factory) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="919" href="#" title="Add a note referencing line 919">919</a><span class="code">        alignmentHookFactory = factory;</span></span>
+<span class="row"><a class="ln" data-n="920" href="#" title="Add a note referencing line 920">920</a><span class="code">        emit AlignmentHookFactoryUpdated(factory);</span></span>
+<span class="row"><a class="ln" data-n="921" href="#" title="Add a note referencing line 921">921</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="922" href="#" title="Add a note referencing line 922">922</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="923" href="#" title="Add a note referencing line 923">923</a><span class="code">    /// @notice Set the hook fee (bips) forwarded to newly-deployed graduation hooks. Does not affect hooks</span></span>
+<span class="row"><a class="ln" data-n="924" href="#" title="Add a note referencing line 924">924</a><span class="code">    ///         already deployed (each hook's fee is immutable at deploy). Max 10000 (100%).</span></span>
+<span class="row"><a class="ln" data-n="925" href="#" title="Add a note referencing line 925">925</a><span class="code">    function setHookFeeBips(uint256 bips) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="926" href="#" title="Add a note referencing line 926">926</a><span class="code">        if (bips &gt; 10_000) revert HookFeeTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="927" href="#" title="Add a note referencing line 927">927</a><span class="code">        hookFeeBips = bips;</span></span>
+<span class="row"><a class="ln" data-n="928" href="#" title="Add a note referencing line 928">928</a><span class="code">        emit HookFeeBipsUpdated(bips);</span></span>
+<span class="row"><a class="ln" data-n="929" href="#" title="Add a note referencing line 929">929</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="930" href="#" title="Add a note referencing line 930">930</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="931" href="#" title="Add a note referencing line 931">931</a><span class="code">    /// @notice Set the initial dynamic LP-fee rate forwarded to newly-deployed graduation hooks.</span></span>
+<span class="row"><a class="ln" data-n="932" href="#" title="Add a note referencing line 932">932</a><span class="code">    /// @dev Bounded by {MAX_LP_FEE_RATE}, the same ceiling `UniAlignmentV4Hook` enforces on itself, and</span></span>
+<span class="row"><a class="ln" data-n="933" href="#" title="Add a note referencing line 933">933</a><span class="code">    ///      NOT by the v4 dynamic-fee ceiling `LPFeeLibrary.MAX_LP_FEE`. The hook's constructor refuses a</span></span>
+<span class="row"><a class="ln" data-n="934" href="#" title="Add a note referencing line 934">934</a><span class="code">    ///      higher initial rate, so without this guard a rate above the ceiling would revert</span></span>
+<span class="row"><a class="ln" data-n="935" href="#" title="Add a note referencing line 935">935</a><span class="code">    ///      `deployHook`, and with it every graduation.</span></span>
+<span class="row"><a class="ln" data-n="936" href="#" title="Add a note referencing line 936">936</a><span class="code">    function setLpFeeRate(uint24 rate) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="937" href="#" title="Add a note referencing line 937">937</a><span class="code">        if (rate &gt; MAX_LP_FEE_RATE) revert LpFeeRateTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="938" href="#" title="Add a note referencing line 938">938</a><span class="code">        lpFeeRate = rate;</span></span>
+<span class="row"><a class="ln" data-n="939" href="#" title="Add a note referencing line 939">939</a><span class="code">        emit LpFeeRateUpdated(rate);</span></span>
+<span class="row"><a class="ln" data-n="940" href="#" title="Add a note referencing line 940">940</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="941" href="#" title="Add a note referencing line 941">941</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="942" href="#" title="Add a note referencing line 942">942</a><span class="code">    /// @notice Select the `ProtocolOwnedLiquidityV1` funded from the protocol fee leg at graduation.</span></span>
+<span class="row"><a class="ln" data-n="943" href="#" title="Add a note referencing line 943">943</a><span class="code">    ///         `address(0)` turns the diversion off: the whole protocol fee leg goes to</span></span>
+<span class="row"><a class="ln" data-n="944" href="#" title="Add a note referencing line 944">944</a><span class="code">    ///         `protocolTreasury`, as before this was wired. Setting this has no effect until that</span></span>
+<span class="row"><a class="ln" data-n="945" href="#" title="Add a note referencing line 945">945</a><span class="code">    ///         contract's own `approvedDeployer` also names this module.</span></span>
+<span class="row"><a class="ln" data-n="946" href="#" title="Add a note referencing line 946">946</a><span class="code">    function setProtocolOwnedLiquidity(address pol) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="947" href="#" title="Add a note referencing line 947">947</a><span class="code">        protocolOwnedLiquidity = pol;</span></span>
+<span class="row"><a class="ln" data-n="948" href="#" title="Add a note referencing line 948">948</a><span class="code">        emit ProtocolOwnedLiquidityUpdated(pol);</span></span>
+<span class="row"><a class="ln" data-n="949" href="#" title="Add a note referencing line 949">949</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="950" href="#" title="Add a note referencing line 950">950</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="951" href="#" title="Add a note referencing line 951">951</a><span class="code">    /// @notice Set the fraction (bps) of the protocol fee leg redirected to `protocolOwnedLiquidity`.</span></span>
+<span class="row"><a class="ln" data-n="952" href="#" title="Add a note referencing line 952">952</a><span class="code">    ///         Inert while `protocolOwnedLiquidity` is `address(0)`.</span></span>
+<span class="row"><a class="ln" data-n="953" href="#" title="Add a note referencing line 953">953</a><span class="code">    function setPolFeeBps(uint16 bps) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="954" href="#" title="Add a note referencing line 954">954</a><span class="code">        if (bps &gt; 10_000) revert PolFeeBpsTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="955" href="#" title="Add a note referencing line 955">955</a><span class="code">        polFeeBps = bps;</span></span>
+<span class="row"><a class="ln" data-n="956" href="#" title="Add a note referencing line 956">956</a><span class="code">        emit PolFeeBpsUpdated(bps);</span></span>
+<span class="row"><a class="ln" data-n="957" href="#" title="Add a note referencing line 957">957</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="958" href="#" title="Add a note referencing line 958">958</a><span class="code">}</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on src/factories/erc404/LiquidityDeployerModule.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>src/factories/erc404/ERC404Factory.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 34 of 53 — ERC404 — the bonding-curve collection factory</div>
+  <header class="top">
+    <h1>src/factories/erc404/ERC404Factory.sol</h1>
+    <p class="desc">Creates a new bonding-curve collection and wires its modules.</p>
+  </header>
+  
+  <section class="item" data-item="src/factories/erc404/ERC404Factory.sol">
+    <div class="item-meta">787 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.20;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import { DN404Mirror } from "dn404/src/DN404Mirror.sol";</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">import { OwnableRoles } from "solady/auth/OwnableRoles.sol";</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">import { ReentrancyGuard } from "solady/utils/ReentrancyGuard.sol";</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">import { FeatureUtils } from "../../master/libraries/FeatureUtils.sol";</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">import { IFactory } from "../../interfaces/IFactory.sol";</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">import { BondingCurveMath } from "./libraries/BondingCurveMath.sol";</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">import { ERC404BondingInstance } from "./ERC404BondingInstance.sol";</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">import { ERC404BondingStorage, InvalidBand, BandIdOverflow } from "./ERC404BondingStorage.sol";</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">import { LaunchManager } from "./LaunchManager.sol";</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">import { IComponentRegistry } from "../../registry/interfaces/IComponentRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">import { FreeMintParams } from "../../interfaces/IFactoryTypes.sol";</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">import { GatingScope } from "../../gating/IGatingModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">import { CreateXSalt, ICreateX, CREATEX } from "../../shared/CreateXConstants.sol";</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code">import { RevenueSplitLib } from "../../shared/libraries/RevenueSplitLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code">import { MetadataResolverRouter } from "../../metadata/MetadataResolverRouter.sol";</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">import { TokenTierBandResolver } from "../../metadata/TokenTierBandResolver.sol";</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">import { MetadataOverlayModule } from "../../metadata/MetadataOverlayModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">/// @dev Minimal surface of the deploy-bond escrow the factory drives at create. The escrow is a</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">///      separate contract (it holds the ETH) so the factory holds no ETH.</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">interface IDeployBondEscrow {</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">    function bondAmount() external view returns (uint256);</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code">    function postBond(address instance, address creator) external payable;</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code">/// @dev The curve-span calling convention this factory drives. `preset.curveComputer` is registry-gated</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code">///      under the `curve_computer` tag; the factory scales the curve to a bonding span it computes here</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code">///      — full supply, less the liquidity reserve, less the free-mint allocation — so the span the curve</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code">///      is designed against and the cap the instance enforces are one value. Declared locally (as with</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code">///      IDeployBondEscrow) to keep the shared ICurveComputer surface untouched.</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code">interface ICurveSpanComputer {</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">    function computeCurveParamsFromBondingSupply(</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code">        uint256 maxBondingSupply,</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code">        uint256 targetETH,</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code">        uint256 liquidityReserveBps</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code">    ) external view returns (BondingCurveMath.Params memory);</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code">/**</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code"> * @title ERC404Factory</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code"> * @notice Deploys and registers ERC404 bonding token instances.</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code"> *         Single responsibility: validate → deploy via CREATE3 → register.</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code"> *         Protocol fees flow directly to treasury — no custody.</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code"> *         Bonding curve params are derived from LaunchManager presets.</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code"> */</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">    uint256 public constant PROTOCOL_ROLE = _ROLE_0; // 1 &lt;&lt; 0 = 1</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">    /// @dev Infrastructure only — no AMM-specific addresses.</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">    struct CoreConfig {</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">        address implementation;</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">        address masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">        address protocol;</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">        address weth;</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">    /// @dev Module addresses.</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">    struct ModuleConfig {</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">        address globalMessageRegistry;</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">        address componentRegistry;</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">        address launchManager;</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">    /// @notice Parameters for instance creation.</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">    struct CreateParams {</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">        bytes32 salt;</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">        string name;</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">        string symbol;</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">        string styleUri;</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">        string tokenBaseURI; // NFT base URI for tokenURI(tokenId); independent of the project metadataURI</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">        address owner;</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">        address vault;</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">        uint256 nftCount;</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">        uint8 presetId;</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">        address stakingModule; // address(0) = staking not available for this instance</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">        // Fraction (bps, &lt;= 10000) of the protocol carve allowance this creator may ever take at</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">        // graduation. IMMUTABLE per instance — a disclosure buyers can price in before the first buy.</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">        uint16 declaredMaxAllowanceBps;</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">    /// @notice Metadata-resolution stack config (ADR-0006/0007). Empty (resolver == address(0)) = feature off.</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">    /// @dev `resolver` is what the instance's METADATA_RESOLVER slot points at — a MetadataResolverRouter</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">    ///      (then `childResolvers` is its ordered list) or a single resolver module (then childResolvers</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">    ///      empty). `overlay`/`tier` are the concrete module addresses to seal per-instance config on</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">    ///      (address(0) = skip that module). Everything is registry-validated, wired once, then frozen.</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">    /// @dev `tiers` is the single source of truth for Token Tiers. The creator supplies the economic</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">    ///      ladder once and the factory derives every id range from it, sealing the instance's ladder</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">    ///      (`initTierBands`) and the resolver's art table (`initBands`) from the same derived ranges,</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">    ///      so the two tables cannot describe different ids. Non-empty is required whenever `tier` is</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">    ///      set: a tier module wired with no ladder is an instance whose tier ops are permanent no-ops.</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">    struct MetadataConfig {</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">        address resolver; // instance modules[METADATA_RESOLVER] target</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">        address[] childResolvers; // router's ordered children (empty if no router)</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">        address overlay; // overlay module to initConfig (address(0) = skip)</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">        address tier; // tier module to initBands (address(0) = skip)</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">        TierSpec[] tiers; // the economic ladder; id ranges are DERIVED from it (sealed at create)</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">        bool autoLatest; // overlay initial policy</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">        MetadataOverlayModule.Payout defaultPayout;</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">    /// @notice One rung of the Token Tiers ladder, as the creator supplies it. Id ranges are never</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">    ///         hand-typed — `_wireMetadata` packs them contiguously above the instance's id ceiling.</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">    struct TierSpec {</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">        /// @dev Denomination: this tier's NFT is worth `weight` coin units. Must be &gt;= 2 and strictly</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">        ///      increasing across the list (enforced by the instance's `initTierBands` seal).</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">        uint32 weight;</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code">        /// @dev How many ids this tier has. 0 =&gt; the maximum, `idLimit / weight`. A value above that</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code">        ///      maximum is clamped to it, not rejected. Below it the tier is scarce:</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code">        ///      it can sell out (`BandExhausted`) while coin remains, and reopens on `mintDown`.</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">        uint32 count;</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">        /// @dev Band art prefix; resolves to `baseURI + id`. "" =&gt; fall through to the collection base.</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">        string baseURI;</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">    bytes32 internal constant METADATA_RESOLVER = keccak256("metadata.resolver");</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">    // slither-disable-next-line immutable-states</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">    IMasterRegistry public masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">    address public immutable globalMessageRegistry;</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">    // slither-disable-next-line immutable-states</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">    address public implementation;</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">    address public protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">    address public weth;</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">    uint256 public bondingFeeBps = 100; // 1% default</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">    /// @notice Refundable deploy-bond escrow. address(0) or `bondAmount() == 0` means no bond is</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">    ///         taken at create.</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">    address public deployBondEscrow;</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">    // ── Graduation-carve params ───────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">    // These are the terms a create is made under. An instance is sealed onto the values standing at its</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">    // own create (`_carveTermsOf`, written in `createInstance`), and `effectiveCarveEth` resolves</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">    // against that seal rather than the live values. The pair below is the current regime: what the</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">    // next create is sealed onto and what the wizard previews, never a term a deployed collection is</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">    // exposed to.</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">    /// @notice Minimum ETH the LP pool must keep at graduation. A carve clamp, never a</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">    ///         graduation gate: thin raises still graduate, the floor only eats carve headroom.</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">    uint256 public minPoolEth = 1 ether;</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">    /// @dev Progressive carve-allowance brackets: 50% of first 4 ETH, 25% of next 16, 10% beyond 20.</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">    RevenueSplitLib.BracketParams internal _carveBrackets =</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">        RevenueSplitLib.BracketParams({ b1: 4 ether, b2: 20 ether, r1: 5000, r2: 2500, r3: 1000 });</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">    /// @notice Hard ceiling on `setMinPoolEth`, 4× the 1 ETH default.</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">    /// @dev    The floor eats carve headroom out of the LP's 80% share, so a floor of F leaves nothing</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">    ///         to carve until a raise clears `F / 0.8`. At this ceiling that dead band ends at 5 ETH;</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">    ///         with an unbounded floor there is no raise size at which every carve stops being zero.</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">    ///         The seal protects collections that already exist; this bounds what the protocol may</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">    ///         offer the next one.</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">    uint256 public constant MAX_MIN_POOL_ETH = 4 ether;</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">    /// @dev The carve terms one instance was created under. Flattened rather than holding a nested</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">    ///      `BracketParams` so `recorded` packs into the rate slot: four slots written once at create.</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">    struct CarveTerms {</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">        uint256 minPoolEth;</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">        uint256 b1;</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">        uint256 b2;</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">        uint16 r1;</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">        uint16 r2;</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">        uint16 r3;</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">        bool recorded;</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">    /// @dev instance =&gt; the terms sealed at its create. Absent (`recorded` false) for any address this</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">    ///      factory did not create, which is the pre-create case the wizard previews.</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">    mapping(address =&gt; CarveTerms) internal _carveTermsOf;</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code">    LaunchManager public immutable launchManager;</span></span>
+<span class="row"><a class="ln" data-n="176" href="#" title="Add a note referencing line 176">176</a><span class="code">    IComponentRegistry public immutable componentRegistry;</span></span>
+<span class="row"><a class="ln" data-n="177" href="#" title="Add a note referencing line 177">177</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="178" href="#" title="Add a note referencing line 178">178</a><span class="code">    bytes32[] internal _features = [FeatureUtils.GATING, FeatureUtils.LIQUIDITY_DEPLOYER, FeatureUtils.STAKING];</span></span>
+<span class="row"><a class="ln" data-n="179" href="#" title="Add a note referencing line 179">179</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="180" href="#" title="Add a note referencing line 180">180</a><span class="code">    event InstanceCreated(</span></span>
+<span class="row"><a class="ln" data-n="181" href="#" title="Add a note referencing line 181">181</a><span class="code">        address indexed instance, address indexed creator, string name, string symbol, address indexed vault</span></span>
+<span class="row"><a class="ln" data-n="182" href="#" title="Add a note referencing line 182">182</a><span class="code">    );</span></span>
+<span class="row"><a class="ln" data-n="183" href="#" title="Add a note referencing line 183">183</a><span class="code">    event VaultCapabilityWarning(address indexed vault, bytes32 indexed capability);</span></span>
+<span class="row"><a class="ln" data-n="184" href="#" title="Add a note referencing line 184">184</a><span class="code">    error ProtocolRoleNotTransferable();</span></span>
+<span class="row"><a class="ln" data-n="185" href="#" title="Add a note referencing line 185">185</a><span class="code">    error InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="186" href="#" title="Add a note referencing line 186">186</a><span class="code">    error InvalidImplementation();</span></span>
+<span class="row"><a class="ln" data-n="187" href="#" title="Add a note referencing line 187">187</a><span class="code">    error InvalidGlobalMessageRegistry();</span></span>
+<span class="row"><a class="ln" data-n="188" href="#" title="Add a note referencing line 188">188</a><span class="code">    error InvalidLaunchManager();</span></span>
+<span class="row"><a class="ln" data-n="189" href="#" title="Add a note referencing line 189">189</a><span class="code">    error InvalidComponentRegistry();</span></span>
+<span class="row"><a class="ln" data-n="190" href="#" title="Add a note referencing line 190">190</a><span class="code">    error InvalidNftCount();</span></span>
+<span class="row"><a class="ln" data-n="191" href="#" title="Add a note referencing line 191">191</a><span class="code">    error InvalidName();</span></span>
+<span class="row"><a class="ln" data-n="192" href="#" title="Add a note referencing line 192">192</a><span class="code">    error InvalidSymbol();</span></span>
+<span class="row"><a class="ln" data-n="193" href="#" title="Add a note referencing line 193">193</a><span class="code">    error InvalidOwner();</span></span>
+<span class="row"><a class="ln" data-n="194" href="#" title="Add a note referencing line 194">194</a><span class="code">    error VaultRequired();</span></span>
+<span class="row"><a class="ln" data-n="195" href="#" title="Add a note referencing line 195">195</a><span class="code">    error VaultMustBeContract();</span></span>
+<span class="row"><a class="ln" data-n="196" href="#" title="Add a note referencing line 196">196</a><span class="code">    error UnapprovedVault();</span></span>
+<span class="row"><a class="ln" data-n="197" href="#" title="Add a note referencing line 197">197</a><span class="code">    error NameAlreadyTaken();</span></span>
+<span class="row"><a class="ln" data-n="198" href="#" title="Add a note referencing line 198">198</a><span class="code">    error FreeMintAllocationExceedsNftCount();</span></span>
+<span class="row"><a class="ln" data-n="199" href="#" title="Add a note referencing line 199">199</a><span class="code">    /// @notice The free-mint allocation, in tokens, exceeds the supply left after the liquidity reserve,</span></span>
+<span class="row"><a class="ln" data-n="200" href="#" title="Add a note referencing line 200">200</a><span class="code">    ///         so the bonding cap `maxSupply - liquidityReserve - allocation·unit` would be negative.</span></span>
+<span class="row"><a class="ln" data-n="201" href="#" title="Add a note referencing line 201">201</a><span class="code">    ///         Stricter than `FreeMintAllocationExceedsNftCount` (`allocation &gt;= nftCount`): it refuses</span></span>
+<span class="row"><a class="ln" data-n="202" href="#" title="Add a note referencing line 202">202</a><span class="code">    ///         every allocation that could produce an underflowing cap at the first buy or sell.</span></span>
+<span class="row"><a class="ln" data-n="203" href="#" title="Add a note referencing line 203">203</a><span class="code">    error FreeMintAllocationExceedsBondingCap();</span></span>
+<span class="row"><a class="ln" data-n="204" href="#" title="Add a note referencing line 204">204</a><span class="code">    error UnapprovedLiquidityDeployer();</span></span>
+<span class="row"><a class="ln" data-n="205" href="#" title="Add a note referencing line 205">205</a><span class="code">    error UnapprovedGatingModule();</span></span>
+<span class="row"><a class="ln" data-n="206" href="#" title="Add a note referencing line 206">206</a><span class="code">    error UnapprovedStakingModule();</span></span>
+<span class="row"><a class="ln" data-n="207" href="#" title="Add a note referencing line 207">207</a><span class="code">    error UnapprovedCurveComputer();</span></span>
+<span class="row"><a class="ln" data-n="208" href="#" title="Add a note referencing line 208">208</a><span class="code">    error UnapprovedResolver();</span></span>
+<span class="row"><a class="ln" data-n="209" href="#" title="Add a note referencing line 209">209</a><span class="code">    error MaxBondingFeeExceeded();</span></span>
+<span class="row"><a class="ln" data-n="210" href="#" title="Add a note referencing line 210">210</a><span class="code">    error NotAuthorizedAgent();</span></span>
+<span class="row"><a class="ln" data-n="211" href="#" title="Add a note referencing line 211">211</a><span class="code">    error InvalidDeclaredMaxAllowance();</span></span>
+<span class="row"><a class="ln" data-n="212" href="#" title="Add a note referencing line 212">212</a><span class="code">    error InvalidBracketParams();</span></span>
+<span class="row"><a class="ln" data-n="213" href="#" title="Add a note referencing line 213">213</a><span class="code">    error MinPoolEthTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="214" href="#" title="Add a note referencing line 214">214</a><span class="code">    error InsufficientBond();</span></span>
+<span class="row"><a class="ln" data-n="215" href="#" title="Add a note referencing line 215">215</a><span class="code">    event ProtocolTreasuryUpdated(address indexed oldTreasury, address indexed newTreasury);</span></span>
+<span class="row"><a class="ln" data-n="216" href="#" title="Add a note referencing line 216">216</a><span class="code">    event DeployBondEscrowUpdated(address indexed oldEscrow, address indexed newEscrow);</span></span>
+<span class="row"><a class="ln" data-n="217" href="#" title="Add a note referencing line 217">217</a><span class="code">    event BondingFeeUpdated(uint256 newBps);</span></span>
+<span class="row"><a class="ln" data-n="218" href="#" title="Add a note referencing line 218">218</a><span class="code">    event MinPoolEthUpdated(uint256 newMinPoolEth);</span></span>
+<span class="row"><a class="ln" data-n="219" href="#" title="Add a note referencing line 219">219</a><span class="code">    event CarveBracketsUpdated(uint256 b1, uint256 b2, uint16 r1, uint16 r2, uint16 r3);</span></span>
+<span class="row"><a class="ln" data-n="220" href="#" title="Add a note referencing line 220">220</a><span class="code">    event DeclaredMaxAllowance(address indexed instance, uint16 declaredMaxAllowanceBps);</span></span>
+<span class="row"><a class="ln" data-n="221" href="#" title="Add a note referencing line 221">221</a><span class="code">    /// @notice The carve terms `instance` was created under, and is bound to for the rest of its life.</span></span>
+<span class="row"><a class="ln" data-n="222" href="#" title="Add a note referencing line 222">222</a><span class="code">    event CarveTermsSealed(</span></span>
+<span class="row"><a class="ln" data-n="223" href="#" title="Add a note referencing line 223">223</a><span class="code">        address indexed instance, uint256 minPoolEth, uint256 b1, uint256 b2, uint16 r1, uint16 r2, uint16 r3</span></span>
+<span class="row"><a class="ln" data-n="224" href="#" title="Add a note referencing line 224">224</a><span class="code">    );</span></span>
+<span class="row"><a class="ln" data-n="225" href="#" title="Add a note referencing line 225">225</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="226" href="#" title="Add a note referencing line 226">226</a><span class="code">    constructor(CoreConfig memory core, ModuleConfig memory modules) {</span></span>
+<span class="row"><a class="ln" data-n="227" href="#" title="Add a note referencing line 227">227</a><span class="code">        if (core.implementation == address(0)) revert InvalidImplementation();</span></span>
+<span class="row"><a class="ln" data-n="228" href="#" title="Add a note referencing line 228">228</a><span class="code">        if (core.protocol == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="229" href="#" title="Add a note referencing line 229">229</a><span class="code">        if (core.weth == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="230" href="#" title="Add a note referencing line 230">230</a><span class="code">        if (modules.globalMessageRegistry == address(0)) revert InvalidGlobalMessageRegistry();</span></span>
+<span class="row"><a class="ln" data-n="231" href="#" title="Add a note referencing line 231">231</a><span class="code">        if (modules.launchManager == address(0)) revert InvalidLaunchManager();</span></span>
+<span class="row"><a class="ln" data-n="232" href="#" title="Add a note referencing line 232">232</a><span class="code">        if (modules.componentRegistry == address(0)) revert InvalidComponentRegistry();</span></span>
+<span class="row"><a class="ln" data-n="233" href="#" title="Add a note referencing line 233">233</a><span class="code">        _initializeOwner(core.protocol);</span></span>
+<span class="row"><a class="ln" data-n="234" href="#" title="Add a note referencing line 234">234</a><span class="code">        _grantRoles(core.protocol, PROTOCOL_ROLE);</span></span>
+<span class="row"><a class="ln" data-n="235" href="#" title="Add a note referencing line 235">235</a><span class="code">        implementation = core.implementation;</span></span>
+<span class="row"><a class="ln" data-n="236" href="#" title="Add a note referencing line 236">236</a><span class="code">        masterRegistry = IMasterRegistry(core.masterRegistry);</span></span>
+<span class="row"><a class="ln" data-n="237" href="#" title="Add a note referencing line 237">237</a><span class="code">        weth = core.weth;</span></span>
+<span class="row"><a class="ln" data-n="238" href="#" title="Add a note referencing line 238">238</a><span class="code">        globalMessageRegistry = modules.globalMessageRegistry;</span></span>
+<span class="row"><a class="ln" data-n="239" href="#" title="Add a note referencing line 239">239</a><span class="code">        launchManager = LaunchManager(modules.launchManager);</span></span>
+<span class="row"><a class="ln" data-n="240" href="#" title="Add a note referencing line 240">240</a><span class="code">        componentRegistry = IComponentRegistry(modules.componentRegistry);</span></span>
+<span class="row"><a class="ln" data-n="241" href="#" title="Add a note referencing line 241">241</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="242" href="#" title="Add a note referencing line 242">242</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="243" href="#" title="Add a note referencing line 243">243</a><span class="code">    /// @notice Transfer PROTOCOL_ROLE to a new address.</span></span>
+<span class="row"><a class="ln" data-n="244" href="#" title="Add a note referencing line 244">244</a><span class="code">    function transferProtocolRole(address newProtocol) external onlyRoles(PROTOCOL_ROLE) {</span></span>
+<span class="row"><a class="ln" data-n="245" href="#" title="Add a note referencing line 245">245</a><span class="code">        if (newProtocol == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="246" href="#" title="Add a note referencing line 246">246</a><span class="code">        _removeRoles(msg.sender, PROTOCOL_ROLE);</span></span>
+<span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">        _grantRoles(newProtocol, PROTOCOL_ROLE);</span></span>
+<span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">    /// @dev Prevent owner from granting/revoking PROTOCOL_ROLE via base OwnableRoles.</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">    function grantRoles(address user, uint256 roles) public payable override onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">        if (roles &amp; PROTOCOL_ROLE != 0) revert ProtocolRoleNotTransferable();</span></span>
+<span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">        super.grantRoles(user, roles);</span></span>
+<span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="255" href="#" title="Add a note referencing line 255">255</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="256" href="#" title="Add a note referencing line 256">256</a><span class="code">    /// @dev Prevent owner from granting/revoking PROTOCOL_ROLE via base OwnableRoles.</span></span>
+<span class="row"><a class="ln" data-n="257" href="#" title="Add a note referencing line 257">257</a><span class="code">    function revokeRoles(address user, uint256 roles) public payable override onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="258" href="#" title="Add a note referencing line 258">258</a><span class="code">        if (roles &amp; PROTOCOL_ROLE != 0) revert ProtocolRoleNotTransferable();</span></span>
+<span class="row"><a class="ln" data-n="259" href="#" title="Add a note referencing line 259">259</a><span class="code">        super.revokeRoles(user, roles);</span></span>
+<span class="row"><a class="ln" data-n="260" href="#" title="Add a note referencing line 260">260</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="261" href="#" title="Add a note referencing line 261">261</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="262" href="#" title="Add a note referencing line 262">262</a><span class="code">    /// @dev Same invariant from the holder's side. `grantRoles` refuses to grant PROTOCOL_ROLE, so</span></span>
+<span class="row"><a class="ln" data-n="263" href="#" title="Add a note referencing line 263">263</a><span class="code">    ///      renouncing it would destroy every protocol lever — treasury, escrow, WETH, fee, pool floor</span></span>
+<span class="row"><a class="ln" data-n="264" href="#" title="Add a note referencing line 264">264</a><span class="code">    ///      and carve bracket — for every address including the owner, with no way back. The role moves</span></span>
+<span class="row"><a class="ln" data-n="265" href="#" title="Add a note referencing line 265">265</a><span class="code">    ///      only via `transferProtocolRole`, which hands it on rather than dropping it.</span></span>
+<span class="row"><a class="ln" data-n="266" href="#" title="Add a note referencing line 266">266</a><span class="code">    function renounceRoles(uint256 roles) public payable override {</span></span>
+<span class="row"><a class="ln" data-n="267" href="#" title="Add a note referencing line 267">267</a><span class="code">        if (roles &amp; PROTOCOL_ROLE != 0) revert ProtocolRoleNotTransferable();</span></span>
+<span class="row"><a class="ln" data-n="268" href="#" title="Add a note referencing line 268">268</a><span class="code">        super.renounceRoles(roles);</span></span>
+<span class="row"><a class="ln" data-n="269" href="#" title="Add a note referencing line 269">269</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="270" href="#" title="Add a note referencing line 270">270</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="271" href="#" title="Add a note referencing line 271">271</a><span class="code">    /// @notice Create an instance with a caller-supplied liquidity deployer and optional gating module.</span></span>
+<span class="row"><a class="ln" data-n="272" href="#" title="Add a note referencing line 272">272</a><span class="code">    ///         Any ETH forwarded goes directly to treasury — factory holds no ETH.</span></span>
+<span class="row"><a class="ln" data-n="273" href="#" title="Add a note referencing line 273">273</a><span class="code">    /// @dev The gating module is attached (address(0) = open); its config is authored post-create by the</span></span>
+<span class="row"><a class="ln" data-n="274" href="#" title="Add a note referencing line 274">274</a><span class="code">    ///      owner via the module's own typed setter — the factory does not thread module config at create.</span></span>
+<span class="row"><a class="ln" data-n="275" href="#" title="Add a note referencing line 275">275</a><span class="code">    function createInstance(</span></span>
+<span class="row"><a class="ln" data-n="276" href="#" title="Add a note referencing line 276">276</a><span class="code">        CreateParams calldata params,</span></span>
+<span class="row"><a class="ln" data-n="277" href="#" title="Add a note referencing line 277">277</a><span class="code">        string calldata metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="278" href="#" title="Add a note referencing line 278">278</a><span class="code">        address liquidityDeployer,</span></span>
+<span class="row"><a class="ln" data-n="279" href="#" title="Add a note referencing line 279">279</a><span class="code">        address gatingModule,</span></span>
+<span class="row"><a class="ln" data-n="280" href="#" title="Add a note referencing line 280">280</a><span class="code">        FreeMintParams calldata freeMint</span></span>
+<span class="row"><a class="ln" data-n="281" href="#" title="Add a note referencing line 281">281</a><span class="code">    ) external payable nonReentrant returns (address instance) {</span></span>
+<span class="row"><a class="ln" data-n="282" href="#" title="Add a note referencing line 282">282</a><span class="code">        MetadataConfig memory emptyMeta;</span></span>
+<span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">        return _createInstance(params, metadataURI, liquidityDeployer, gatingModule, freeMint, emptyMeta);</span></span>
+<span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">    /// @notice Create an instance and wire a metadata-resolution stack (ADR-0006/0007) in the same tx.</span></span>
+<span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">    /// @param metadataConfig Resolver pointer + router children + sealed band/overlay config.</span></span>
+<span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">    ///        Empty (resolver == address(0)) leaves the instance with no metadata augmentation.</span></span>
+<span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">    function createInstance(</span></span>
+<span class="row"><a class="ln" data-n="290" href="#" title="Add a note referencing line 290">290</a><span class="code">        CreateParams calldata params,</span></span>
+<span class="row"><a class="ln" data-n="291" href="#" title="Add a note referencing line 291">291</a><span class="code">        string calldata metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="292" href="#" title="Add a note referencing line 292">292</a><span class="code">        address liquidityDeployer,</span></span>
+<span class="row"><a class="ln" data-n="293" href="#" title="Add a note referencing line 293">293</a><span class="code">        address gatingModule,</span></span>
+<span class="row"><a class="ln" data-n="294" href="#" title="Add a note referencing line 294">294</a><span class="code">        FreeMintParams calldata freeMint,</span></span>
+<span class="row"><a class="ln" data-n="295" href="#" title="Add a note referencing line 295">295</a><span class="code">        MetadataConfig calldata metadataConfig</span></span>
+<span class="row"><a class="ln" data-n="296" href="#" title="Add a note referencing line 296">296</a><span class="code">    ) external payable nonReentrant returns (address instance) {</span></span>
+<span class="row"><a class="ln" data-n="297" href="#" title="Add a note referencing line 297">297</a><span class="code">        return _createInstance(params, metadataURI, liquidityDeployer, gatingModule, freeMint, metadataConfig);</span></span>
+<span class="row"><a class="ln" data-n="298" href="#" title="Add a note referencing line 298">298</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="299" href="#" title="Add a note referencing line 299">299</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="300" href="#" title="Add a note referencing line 300">300</a><span class="code">    function _createInstance(</span></span>
+<span class="row"><a class="ln" data-n="301" href="#" title="Add a note referencing line 301">301</a><span class="code">        CreateParams calldata params,</span></span>
+<span class="row"><a class="ln" data-n="302" href="#" title="Add a note referencing line 302">302</a><span class="code">        string calldata metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="303" href="#" title="Add a note referencing line 303">303</a><span class="code">        address liquidityDeployer,</span></span>
+<span class="row"><a class="ln" data-n="304" href="#" title="Add a note referencing line 304">304</a><span class="code">        address gatingModule,</span></span>
+<span class="row"><a class="ln" data-n="305" href="#" title="Add a note referencing line 305">305</a><span class="code">        FreeMintParams calldata freeMint,</span></span>
+<span class="row"><a class="ln" data-n="306" href="#" title="Add a note referencing line 306">306</a><span class="code">        MetadataConfig memory metadataConfig</span></span>
+<span class="row"><a class="ln" data-n="307" href="#" title="Add a note referencing line 307">307</a><span class="code">    ) private returns (address instance) {</span></span>
+<span class="row"><a class="ln" data-n="308" href="#" title="Add a note referencing line 308">308</a><span class="code">        if (gatingModule != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="309" href="#" title="Add a note referencing line 309">309</a><span class="code">            if (!componentRegistry.isApprovedForTag(gatingModule, FeatureUtils.GATING)) {</span></span>
+<span class="row"><a class="ln" data-n="310" href="#" title="Add a note referencing line 310">310</a><span class="code">                revert UnapprovedGatingModule();</span></span>
+<span class="row"><a class="ln" data-n="311" href="#" title="Add a note referencing line 311">311</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="312" href="#" title="Add a note referencing line 312">312</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="313" href="#" title="Add a note referencing line 313">313</a><span class="code">        if (params.stakingModule != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="314" href="#" title="Add a note referencing line 314">314</a><span class="code">            if (!componentRegistry.isApprovedForTag(params.stakingModule, FeatureUtils.STAKING)) {</span></span>
+<span class="row"><a class="ln" data-n="315" href="#" title="Add a note referencing line 315">315</a><span class="code">                revert UnapprovedStakingModule();</span></span>
+<span class="row"><a class="ln" data-n="316" href="#" title="Add a note referencing line 316">316</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="317" href="#" title="Add a note referencing line 317">317</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="318" href="#" title="Add a note referencing line 318">318</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="319" href="#" title="Add a note referencing line 319">319</a><span class="code">        // Route creation ETH. With no escrow wired, or a zero bondAmount, everything goes to treasury</span></span>
+<span class="row"><a class="ln" data-n="320" href="#" title="Add a note referencing line 320">320</a><span class="code">        // (the factory holds no ETH). Otherwise hold the bond, forward only the excess now, and</span></span>
+<span class="row"><a class="ln" data-n="321" href="#" title="Add a note referencing line 321">321</a><span class="code">        // escrow the bond after the instance address is known (the instance is the bond key).</span></span>
+<span class="row"><a class="ln" data-n="322" href="#" title="Add a note referencing line 322">322</a><span class="code">        uint256 bondAmt = deployBondEscrow == address(0) ? 0 : IDeployBondEscrow(deployBondEscrow).bondAmount();</span></span>
+<span class="row"><a class="ln" data-n="323" href="#" title="Add a note referencing line 323">323</a><span class="code">        if (bondAmt == 0) {</span></span>
+<span class="row"><a class="ln" data-n="324" href="#" title="Add a note referencing line 324">324</a><span class="code">            if (msg.value &gt; 0 &amp;&amp; protocolTreasury != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="325" href="#" title="Add a note referencing line 325">325</a><span class="code">                SafeTransferLib.safeTransferETH(protocolTreasury, msg.value);</span></span>
+<span class="row"><a class="ln" data-n="326" href="#" title="Add a note referencing line 326">326</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="327" href="#" title="Add a note referencing line 327">327</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="328" href="#" title="Add a note referencing line 328">328</a><span class="code">            if (msg.value &lt; bondAmt) revert InsufficientBond();</span></span>
+<span class="row"><a class="ln" data-n="329" href="#" title="Add a note referencing line 329">329</a><span class="code">            uint256 excess = msg.value - bondAmt;</span></span>
+<span class="row"><a class="ln" data-n="330" href="#" title="Add a note referencing line 330">330</a><span class="code">            if (excess &gt; 0 &amp;&amp; protocolTreasury != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="331" href="#" title="Add a note referencing line 331">331</a><span class="code">                SafeTransferLib.safeTransferETH(protocolTreasury, excess);</span></span>
+<span class="row"><a class="ln" data-n="332" href="#" title="Add a note referencing line 332">332</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="333" href="#" title="Add a note referencing line 333">333</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="334" href="#" title="Add a note referencing line 334">334</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="335" href="#" title="Add a note referencing line 335">335</a><span class="code">        // Validate params</span></span>
+<span class="row"><a class="ln" data-n="336" href="#" title="Add a note referencing line 336">336</a><span class="code">        if (params.nftCount == 0) revert InvalidNftCount();</span></span>
+<span class="row"><a class="ln" data-n="337" href="#" title="Add a note referencing line 337">337</a><span class="code">        if (bytes(params.name).length == 0) revert InvalidName();</span></span>
+<span class="row"><a class="ln" data-n="338" href="#" title="Add a note referencing line 338">338</a><span class="code">        if (bytes(params.symbol).length == 0) revert InvalidSymbol();</span></span>
+<span class="row"><a class="ln" data-n="339" href="#" title="Add a note referencing line 339">339</a><span class="code">        if (params.owner == address(0)) revert InvalidOwner();</span></span>
+<span class="row"><a class="ln" data-n="340" href="#" title="Add a note referencing line 340">340</a><span class="code">        if (params.vault == address(0)) revert VaultRequired();</span></span>
+<span class="row"><a class="ln" data-n="341" href="#" title="Add a note referencing line 341">341</a><span class="code">        if (params.vault.code.length == 0) revert VaultMustBeContract();</span></span>
+<span class="row"><a class="ln" data-n="342" href="#" title="Add a note referencing line 342">342</a><span class="code">        // Registry-gate the alignment vault at create. The 19% graduation vaultCut (the</span></span>
+<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">        // CULT-alignment tithe) must only flow to a vault the master registry has</span></span>
+<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">        // registered/alignment-validated — a code.length check alone lets the tithe be redirected</span></span>
+<span class="row"><a class="ln" data-n="345" href="#" title="Add a note referencing line 345">345</a><span class="code">        // to an unregistered contract. Vaults are not componentRegistry components; the authority</span></span>
+<span class="row"><a class="ln" data-n="346" href="#" title="Add a note referencing line 346">346</a><span class="code">        // is masterRegistry.isVaultRegistered (as in migrateVault's registry gate).</span></span>
+<span class="row"><a class="ln" data-n="347" href="#" title="Add a note referencing line 347">347</a><span class="code">        if (!masterRegistry.isVaultRegistered(params.vault)) revert UnapprovedVault();</span></span>
+<span class="row"><a class="ln" data-n="348" href="#" title="Add a note referencing line 348">348</a><span class="code">        if (params.declaredMaxAllowanceBps &gt; 10000) revert InvalidDeclaredMaxAllowance();</span></span>
+<span class="row"><a class="ln" data-n="349" href="#" title="Add a note referencing line 349">349</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="350" href="#" title="Add a note referencing line 350">350</a><span class="code">        // Agent-on-behalf-of check</span></span>
+<span class="row"><a class="ln" data-n="351" href="#" title="Add a note referencing line 351">351</a><span class="code">        bool agentCreated = false;</span></span>
+<span class="row"><a class="ln" data-n="352" href="#" title="Add a note referencing line 352">352</a><span class="code">        if (msg.sender != params.owner) {</span></span>
+<span class="row"><a class="ln" data-n="353" href="#" title="Add a note referencing line 353">353</a><span class="code">            if (!masterRegistry.isAgent(msg.sender)) revert NotAuthorizedAgent();</span></span>
+<span class="row"><a class="ln" data-n="354" href="#" title="Add a note referencing line 354">354</a><span class="code">            agentCreated = true;</span></span>
+<span class="row"><a class="ln" data-n="355" href="#" title="Add a note referencing line 355">355</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="356" href="#" title="Add a note referencing line 356">356</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="357" href="#" title="Add a note referencing line 357">357</a><span class="code">        if (masterRegistry.isNameTaken(params.name)) revert NameAlreadyTaken();</span></span>
+<span class="row"><a class="ln" data-n="358" href="#" title="Add a note referencing line 358">358</a><span class="code">        if (freeMint.allocation &gt;= params.nftCount) revert FreeMintAllocationExceedsNftCount();</span></span>
+<span class="row"><a class="ln" data-n="359" href="#" title="Add a note referencing line 359">359</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="360" href="#" title="Add a note referencing line 360">360</a><span class="code">        // Validate liquidity deployer</span></span>
+<span class="row"><a class="ln" data-n="361" href="#" title="Add a note referencing line 361">361</a><span class="code">        if (!componentRegistry.isApprovedForTag(liquidityDeployer, FeatureUtils.LIQUIDITY_DEPLOYER)) {</span></span>
+<span class="row"><a class="ln" data-n="362" href="#" title="Add a note referencing line 362">362</a><span class="code">            revert UnapprovedLiquidityDeployer();</span></span>
+<span class="row"><a class="ln" data-n="363" href="#" title="Add a note referencing line 363">363</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="364" href="#" title="Add a note referencing line 364">364</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="365" href="#" title="Add a note referencing line 365">365</a><span class="code">        // Soft vault capability check — YIELD_GENERATION is expected for ERC404 staking rewards</span></span>
+<span class="row"><a class="ln" data-n="366" href="#" title="Add a note referencing line 366">366</a><span class="code">        try IAlignmentVault(payable(params.vault)).supportsCapability(keccak256("YIELD_GENERATION")) returns (</span></span>
+<span class="row"><a class="ln" data-n="367" href="#" title="Add a note referencing line 367">367</a><span class="code">            bool supported</span></span>
+<span class="row"><a class="ln" data-n="368" href="#" title="Add a note referencing line 368">368</a><span class="code">        ) {</span></span>
+<span class="row"><a class="ln" data-n="369" href="#" title="Add a note referencing line 369">369</a><span class="code">            if (!supported) emit VaultCapabilityWarning(params.vault, keccak256("YIELD_GENERATION"));</span></span>
+<span class="row"><a class="ln" data-n="370" href="#" title="Add a note referencing line 370">370</a><span class="code">        } catch {</span></span>
+<span class="row"><a class="ln" data-n="371" href="#" title="Add a note referencing line 371">371</a><span class="code">            emit VaultCapabilityWarning(params.vault, keccak256("YIELD_GENERATION"));</span></span>
+<span class="row"><a class="ln" data-n="372" href="#" title="Add a note referencing line 372">372</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="373" href="#" title="Add a note referencing line 373">373</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="374" href="#" title="Add a note referencing line 374">374</a><span class="code">        instance = _deployAndInitialize(params, metadataURI, liquidityDeployer, gatingModule, freeMint, agentCreated);</span></span>
+<span class="row"><a class="ln" data-n="375" href="#" title="Add a note referencing line 375">375</a><span class="code">        // Escrow the held bond now that the instance address (the bond key) exists.</span></span>
+<span class="row"><a class="ln" data-n="376" href="#" title="Add a note referencing line 376">376</a><span class="code">        if (bondAmt &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="377" href="#" title="Add a note referencing line 377">377</a><span class="code">            IDeployBondEscrow(deployBondEscrow).postBond{ value: bondAmt }(instance, params.owner);</span></span>
+<span class="row"><a class="ln" data-n="378" href="#" title="Add a note referencing line 378">378</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="379" href="#" title="Add a note referencing line 379">379</a><span class="code">        masterRegistry.registerInstance(instance, address(this), params.owner, params.name, metadataURI, params.vault);</span></span>
+<span class="row"><a class="ln" data-n="380" href="#" title="Add a note referencing line 380">380</a><span class="code">        // Staking wired after registration — module's enableStaking checks isRegisteredInstance</span></span>
+<span class="row"><a class="ln" data-n="381" href="#" title="Add a note referencing line 381">381</a><span class="code">        if (params.stakingModule != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="382" href="#" title="Add a note referencing line 382">382</a><span class="code">            ERC404BondingInstance(payable(instance)).initializeStaking(params.stakingModule);</span></span>
+<span class="row"><a class="ln" data-n="383" href="#" title="Add a note referencing line 383">383</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="384" href="#" title="Add a note referencing line 384">384</a><span class="code">        // Gating module is attached at create (see _deployAndInitialize); its config is authored</span></span>
+<span class="row"><a class="ln" data-n="385" href="#" title="Add a note referencing line 385">385</a><span class="code">        // post-create by the owner via the module's own typed setter. The factory threads no gating</span></span>
+<span class="row"><a class="ln" data-n="386" href="#" title="Add a note referencing line 386">386</a><span class="code">        // config at create — the generic gating slot must not bake in any one module's config shape.</span></span>
+<span class="row"><a class="ln" data-n="387" href="#" title="Add a note referencing line 387">387</a><span class="code">        // The metadata-resolution stack has its own wiring path, separate from gatingModule.</span></span>
+<span class="row"><a class="ln" data-n="388" href="#" title="Add a note referencing line 388">388</a><span class="code">        // Empty config (resolver == address(0)) = feature off.</span></span>
+<span class="row"><a class="ln" data-n="389" href="#" title="Add a note referencing line 389">389</a><span class="code">        _wireMetadata(instance, metadataConfig);</span></span>
+<span class="row"><a class="ln" data-n="390" href="#" title="Add a note referencing line 390">390</a><span class="code">        // Seal the carve terms this collection is created under. `declaredMaxAllowanceBps` is written</span></span>
+<span class="row"><a class="ln" data-n="391" href="#" title="Add a note referencing line 391">391</a><span class="code">        // once with no setter, so the creator's ceiling is immutable; the seal fixes the two inputs</span></span>
+<span class="row"><a class="ln" data-n="392" href="#" title="Add a note referencing line 392">392</a><span class="code">        // the ceiling is measured against, so a later `setMinPoolEth` cannot move the economics of a</span></span>
+<span class="row"><a class="ln" data-n="393" href="#" title="Add a note referencing line 393">393</a><span class="code">        // collection already on chain.</span></span>
+<span class="row"><a class="ln" data-n="394" href="#" title="Add a note referencing line 394">394</a><span class="code">        _sealCarveTerms(instance);</span></span>
+<span class="row"><a class="ln" data-n="395" href="#" title="Add a note referencing line 395">395</a><span class="code">        emit DeclaredMaxAllowance(instance, params.declaredMaxAllowanceBps);</span></span>
+<span class="row"><a class="ln" data-n="396" href="#" title="Add a note referencing line 396">396</a><span class="code">        emit InstanceCreated(instance, params.owner, params.name, params.symbol, params.vault);</span></span>
+<span class="row"><a class="ln" data-n="397" href="#" title="Add a note referencing line 397">397</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="398" href="#" title="Add a note referencing line 398">398</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="399" href="#" title="Add a note referencing line 399">399</a><span class="code">    /// @dev Validate (registry) and seal the metadata-resolution stack onto `instance`. All pointers</span></span>
+<span class="row"><a class="ln" data-n="400" href="#" title="Add a note referencing line 400">400</a><span class="code">    ///      are registry-validated; the instance slot + router list + band table + overlay config are</span></span>
+<span class="row"><a class="ln" data-n="401" href="#" title="Add a note referencing line 401">401</a><span class="code">    ///      each wired exactly once here, then frozen (sealed mechanism — no owner setter).</span></span>
+<span class="row"><a class="ln" data-n="402" href="#" title="Add a note referencing line 402">402</a><span class="code">    function _wireMetadata(address instance, MetadataConfig memory cfg) private {</span></span>
+<span class="row"><a class="ln" data-n="403" href="#" title="Add a note referencing line 403">403</a><span class="code">        // A ladder is only consumed under a wired `cfg.tier`, and only when the metadata feature is</span></span>
+<span class="row"><a class="ln" data-n="404" href="#" title="Add a note referencing line 404">404</a><span class="code">        // on — so a non-empty `tiers` with either pointer unset would be silently discarded: the</span></span>
+<span class="row"><a class="ln" data-n="405" href="#" title="Add a note referencing line 405">405</a><span class="code">        // create succeeds, the creator's ladder never reaches an instance, and the seal is create-only.</span></span>
+<span class="row"><a class="ln" data-n="406" href="#" title="Add a note referencing line 406">406</a><span class="code">        // Checked above the feature-off return, because `resolver == address(0)` is one of the two</span></span>
+<span class="row"><a class="ln" data-n="407" href="#" title="Add a note referencing line 407">407</a><span class="code">        // ways to drop it.</span></span>
+<span class="row"><a class="ln" data-n="408" href="#" title="Add a note referencing line 408">408</a><span class="code">        if (cfg.tiers.length != 0 &amp;&amp; (cfg.resolver == address(0) || cfg.tier == address(0))) revert InvalidBand();</span></span>
+<span class="row"><a class="ln" data-n="409" href="#" title="Add a note referencing line 409">409</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="410" href="#" title="Add a note referencing line 410">410</a><span class="code">        if (cfg.resolver == address(0)) return; // feature off</span></span>
+<span class="row"><a class="ln" data-n="411" href="#" title="Add a note referencing line 411">411</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="412" href="#" title="Add a note referencing line 412">412</a><span class="code">        // Mirror of the empty-ladder rejection below. A TIER-tagged module is resolver-family, so it can</span></span>
+<span class="row"><a class="ln" data-n="413" href="#" title="Add a note referencing line 413">413</a><span class="code">        // reach the metadata chain through the resolver slot or a router child with `cfg.tier` unset —</span></span>
+<span class="row"><a class="ln" data-n="414" href="#" title="Add a note referencing line 414">414</a><span class="code">        // and on that path neither `initTierBands` nor `initBands` runs. The instance then carries a</span></span>
+<span class="row"><a class="ln" data-n="415" href="#" title="Add a note referencing line 415">415</a><span class="code">        // tier resolver over an empty `tierBands`, which the instance's gas short-circuit reads as "opted</span></span>
+<span class="row"><a class="ln" data-n="416" href="#" title="Add a note referencing line 416">416</a><span class="code">        // out of tiers": every tier op is a permanent no-op, and the create-only seal cannot repair it.</span></span>
+<span class="row"><a class="ln" data-n="417" href="#" title="Add a note referencing line 417">417</a><span class="code">        // Component tags are exclusive (one tag per component), so this rejects exactly the TIER family</span></span>
+<span class="row"><a class="ln" data-n="418" href="#" title="Add a note referencing line 418">418</a><span class="code">        // members: a router, a resolver or an overlay in either position is unaffected, and a TIER module</span></span>
+<span class="row"><a class="ln" data-n="419" href="#" title="Add a note referencing line 419">419</a><span class="code">        // with `cfg.tier` set is the ordinary tiered path. `InvalidBand` for the same reason as below —</span></span>
+<span class="row"><a class="ln" data-n="420" href="#" title="Add a note referencing line 420">420</a><span class="code">        // the module is approved; what is invalid is wiring it with no band ladder behind it.</span></span>
+<span class="row"><a class="ln" data-n="421" href="#" title="Add a note referencing line 421">421</a><span class="code">        bool untiered = cfg.tier == address(0);</span></span>
+<span class="row"><a class="ln" data-n="422" href="#" title="Add a note referencing line 422">422</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="423" href="#" title="Add a note referencing line 423">423</a><span class="code">        // Resolver slot accepts any resolver-family module (a MetadataResolverRouter or a single</span></span>
+<span class="row"><a class="ln" data-n="424" href="#" title="Add a note referencing line 424">424</a><span class="code">        // resolver/overlay/tier module used directly), matching the MetadataConfig docstring. The</span></span>
+<span class="row"><a class="ln" data-n="425" href="#" title="Add a note referencing line 425">425</a><span class="code">        // family check rejects a gating/staking/liquidity module in the slot.</span></span>
+<span class="row"><a class="ln" data-n="426" href="#" title="Add a note referencing line 426">426</a><span class="code">        if (!_isApprovedResolverFamily(cfg.resolver)) revert UnapprovedResolver();</span></span>
+<span class="row"><a class="ln" data-n="427" href="#" title="Add a note referencing line 427">427</a><span class="code">        if (untiered &amp;&amp; componentRegistry.isApprovedForTag(cfg.resolver, FeatureUtils.TIER)) revert InvalidBand();</span></span>
+<span class="row"><a class="ln" data-n="428" href="#" title="Add a note referencing line 428">428</a><span class="code">        ERC404BondingInstance(payable(instance)).initModule(METADATA_RESOLVER, cfg.resolver);</span></span>
+<span class="row"><a class="ln" data-n="429" href="#" title="Add a note referencing line 429">429</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="430" href="#" title="Add a note referencing line 430">430</a><span class="code">        // Router children (precedence order), validated + sealed. Empty when resolver is a single module.</span></span>
+<span class="row"><a class="ln" data-n="431" href="#" title="Add a note referencing line 431">431</a><span class="code">        if (cfg.childResolvers.length &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="432" href="#" title="Add a note referencing line 432">432</a><span class="code">            for (uint256 i = 0; i &lt; cfg.childResolvers.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="433" href="#" title="Add a note referencing line 433">433</a><span class="code">                address child = cfg.childResolvers[i];</span></span>
+<span class="row"><a class="ln" data-n="434" href="#" title="Add a note referencing line 434">434</a><span class="code">                if (!_isApprovedResolverFamily(child)) revert UnapprovedResolver();</span></span>
+<span class="row"><a class="ln" data-n="435" href="#" title="Add a note referencing line 435">435</a><span class="code">                if (untiered &amp;&amp; componentRegistry.isApprovedForTag(child, FeatureUtils.TIER)) revert InvalidBand();</span></span>
+<span class="row"><a class="ln" data-n="436" href="#" title="Add a note referencing line 436">436</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="437" href="#" title="Add a note referencing line 437">437</a><span class="code">            MetadataResolverRouter(cfg.resolver).initResolvers(instance, cfg.childResolvers);</span></span>
+<span class="row"><a class="ln" data-n="438" href="#" title="Add a note referencing line 438">438</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="439" href="#" title="Add a note referencing line 439">439</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="440" href="#" title="Add a note referencing line 440">440</a><span class="code">        // Per-module sealed config.</span></span>
+<span class="row"><a class="ln" data-n="441" href="#" title="Add a note referencing line 441">441</a><span class="code">        if (cfg.tier != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="442" href="#" title="Add a note referencing line 442">442</a><span class="code">            if (!componentRegistry.isApprovedForTag(cfg.tier, FeatureUtils.TIER)) revert UnapprovedResolver();</span></span>
+<span class="row"><a class="ln" data-n="443" href="#" title="Add a note referencing line 443">443</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="444" href="#" title="Add a note referencing line 444">444</a><span class="code">            // The tier module must sit in the resolution chain this create is sealing — either as the</span></span>
+<span class="row"><a class="ln" data-n="445" href="#" title="Add a note referencing line 445">445</a><span class="code">            // resolver itself or as one of the router children wired above. `cfg.tier` only names where</span></span>
+<span class="row"><a class="ln" data-n="446" href="#" title="Add a note referencing line 446">446</a><span class="code">            // the band art is sealed; it wires nothing. A tier module outside the chain is sealed with a</span></span>
+<span class="row"><a class="ln" data-n="447" href="#" title="Add a note referencing line 447">447</a><span class="code">            // full art table that no `tokenURI` lookup can reach, while the economic ladder is written</span></span>
+<span class="row"><a class="ln" data-n="448" href="#" title="Add a note referencing line 448">448</a><span class="code">            // onto the instance — so the bands mint, price and burn as tiers but render as ordinary</span></span>
+<span class="row"><a class="ln" data-n="449" href="#" title="Add a note referencing line 449">449</a><span class="code">            // ids. That is the mirror of the empty-ladder state rejected just below, and like it the</span></span>
+<span class="row"><a class="ln" data-n="450" href="#" title="Add a note referencing line 450">450</a><span class="code">            // seal is create-only.</span></span>
+<span class="row"><a class="ln" data-n="451" href="#" title="Add a note referencing line 451">451</a><span class="code">            bool tierInChain = cfg.tier == cfg.resolver;</span></span>
+<span class="row"><a class="ln" data-n="452" href="#" title="Add a note referencing line 452">452</a><span class="code">            for (uint256 i = 0; !tierInChain &amp;&amp; i &lt; cfg.childResolvers.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="453" href="#" title="Add a note referencing line 453">453</a><span class="code">                tierInChain = cfg.childResolvers[i] == cfg.tier;</span></span>
+<span class="row"><a class="ln" data-n="454" href="#" title="Add a note referencing line 454">454</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="455" href="#" title="Add a note referencing line 455">455</a><span class="code">            if (!tierInChain) revert InvalidBand();</span></span>
+<span class="row"><a class="ln" data-n="456" href="#" title="Add a note referencing line 456">456</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="457" href="#" title="Add a note referencing line 457">457</a><span class="code">            // A tier module with no ladder produces an instance whose `tierBands` is empty, which the</span></span>
+<span class="row"><a class="ln" data-n="458" href="#" title="Add a note referencing line 458">458</a><span class="code">            // instance's gas short-circuit reads as "opted out of tiers" — mintUp/mintDown/escrow and</span></span>
+<span class="row"><a class="ln" data-n="459" href="#" title="Add a note referencing line 459">459</a><span class="code">            // the burn-safety hook all become permanent no-ops, and the ladder seal is create-only.</span></span>
+<span class="row"><a class="ln" data-n="460" href="#" title="Add a note referencing line 460">460</a><span class="code">            // That state must not be constructible.</span></span>
+<span class="row"><a class="ln" data-n="461" href="#" title="Add a note referencing line 461">461</a><span class="code">            if (cfg.tiers.length == 0) revert InvalidBand();</span></span>
+<span class="row"><a class="ln" data-n="462" href="#" title="Add a note referencing line 462">462</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="463" href="#" title="Add a note referencing line 463">463</a><span class="code">            // Derive every id range once, then seal the ladder and the art table from the same list.</span></span>
+<span class="row"><a class="ln" data-n="464" href="#" title="Add a note referencing line 464">464</a><span class="code">            (ERC404BondingStorage.TierBand[] memory ladder, TokenTierBandResolver.Band[] memory art) =</span></span>
+<span class="row"><a class="ln" data-n="465" href="#" title="Add a note referencing line 465">465</a><span class="code">                _deriveTierBands(instance, cfg.tiers);</span></span>
+<span class="row"><a class="ln" data-n="466" href="#" title="Add a note referencing line 466">466</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="467" href="#" title="Add a note referencing line 467">467</a><span class="code">            // Ladder first: the economics are what make the art meaningful, and a rejected ladder must</span></span>
+<span class="row"><a class="ln" data-n="468" href="#" title="Add a note referencing line 468">468</a><span class="code">            // not leave a sealed art table behind on a create that reverts anyway.</span></span>
+<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">            ERC404BondingInstance(payable(instance)).initTierBands(ladder);</span></span>
+<span class="row"><a class="ln" data-n="470" href="#" title="Add a note referencing line 470">470</a><span class="code">            // Token Tiers art is static and unconditional, so there is no minBalance threshold to</span></span>
+<span class="row"><a class="ln" data-n="471" href="#" title="Add a note referencing line 471">471</a><span class="code">            // guard. Range sanity (ascending, non-overlapping, idEnd &gt;= idStart) is validated by the</span></span>
+<span class="row"><a class="ln" data-n="472" href="#" title="Add a note referencing line 472">472</a><span class="code">            // resolver at seal.</span></span>
+<span class="row"><a class="ln" data-n="473" href="#" title="Add a note referencing line 473">473</a><span class="code">            TokenTierBandResolver(cfg.tier).initBands(instance, art);</span></span>
+<span class="row"><a class="ln" data-n="474" href="#" title="Add a note referencing line 474">474</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="475" href="#" title="Add a note referencing line 475">475</a><span class="code">        if (cfg.overlay != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="476" href="#" title="Add a note referencing line 476">476</a><span class="code">            if (!componentRegistry.isApprovedForTag(cfg.overlay, FeatureUtils.OVERLAY)) revert UnapprovedResolver();</span></span>
+<span class="row"><a class="ln" data-n="477" href="#" title="Add a note referencing line 477">477</a><span class="code">            MetadataOverlayModule(cfg.overlay).initConfig(instance, cfg.autoLatest, cfg.defaultPayout);</span></span>
+<span class="row"><a class="ln" data-n="478" href="#" title="Add a note referencing line 478">478</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="479" href="#" title="Add a note referencing line 479">479</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="480" href="#" title="Add a note referencing line 480">480</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="481" href="#" title="Add a note referencing line 481">481</a><span class="code">    /// @dev Derive the Token Tiers id ranges from the creator's ladder, and return them in both shapes:</span></span>
+<span class="row"><a class="ln" data-n="482" href="#" title="Add a note referencing line 482">482</a><span class="code">    ///      the instance's economic `TierBand[]` and the resolver's art `Band[]`. One derivation, two</span></span>
+<span class="row"><a class="ln" data-n="483" href="#" title="Add a note referencing line 483">483</a><span class="code">    ///      consumers, so the art table and the ladder cannot disagree.</span></span>
+<span class="row"><a class="ln" data-n="484" href="#" title="Add a note referencing line 484">484</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="485" href="#" title="Add a note referencing line 485">485</a><span class="code">    ///      Geometry: `idLimit = maxSupply / unit` is the ordinary id ceiling (the same value the</span></span>
+<span class="row"><a class="ln" data-n="486" href="#" title="Add a note referencing line 486">486</a><span class="code">    ///      instance's `initTierBands` recomputes for its own bound). Bands pack contiguously ascending</span></span>
+<span class="row"><a class="ln" data-n="487" href="#" title="Add a note referencing line 487">487</a><span class="code">    ///      from `idLimit + 1`, so every band id is above the ordinary space and unreachable by DN404's</span></span>
+<span class="row"><a class="ln" data-n="488" href="#" title="Add a note referencing line 488">488</a><span class="code">    ///      auto-mint. Each tier's size is `min(count, idLimit / weight)`, with `count == 0` meaning</span></span>
+<span class="row"><a class="ln" data-n="489" href="#" title="Add a note referencing line 489">489</a><span class="code">    ///      the maximum — a caller asking for more than the coin supply could back is clamped, not</span></span>
+<span class="row"><a class="ln" data-n="490" href="#" title="Add a note referencing line 490">490</a><span class="code">    ///      rejected, while a smaller `count` is an intentional scarce tier.</span></span>
+<span class="row"><a class="ln" data-n="491" href="#" title="Add a note referencing line 491">491</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="492" href="#" title="Add a note referencing line 492">492</a><span class="code">    ///      All arithmetic is `uint256` and every range is rejected before narrowing. Bands pack above</span></span>
+<span class="row"><a class="ln" data-n="493" href="#" title="Add a note referencing line 493">493</a><span class="code">    ///      `idLimit`, and DN404 permits an `idLimit` as high as `0xfffffffe`, so a derived `idEnd` can</span></span>
+<span class="row"><a class="ln" data-n="494" href="#" title="Add a note referencing line 494">494</a><span class="code">    ///      exceed `uint32` on a large supply. A bare `uint32(...)` cast would truncate silently and</span></span>
+<span class="row"><a class="ln" data-n="495" href="#" title="Add a note referencing line 495">495</a><span class="code">    ///      wrap the band back down into the ordinary id space — handing auto-mintable ids to the tier</span></span>
+<span class="row"><a class="ln" data-n="496" href="#" title="Add a note referencing line 496">496</a><span class="code">    ///      path and sealing a band other than the one derived here. So `idEnd &gt; type(uint32).max`</span></span>
+<span class="row"><a class="ln" data-n="497" href="#" title="Add a note referencing line 497">497</a><span class="code">    ///      reverts `BandIdOverflow` before any assignment into `TierBand`'s `uint32` fields. This is</span></span>
+<span class="row"><a class="ln" data-n="498" href="#" title="Add a note referencing line 498">498</a><span class="code">    ///      the only uint32 rejection in the system: at the seal the bound is structural (the `idEnd`</span></span>
+<span class="row"><a class="ln" data-n="499" href="#" title="Add a note referencing line 499">499</a><span class="code">    ///      field is itself `uint32`). `idEnd &gt;= idStart` always, so checking `idEnd` alone covers the</span></span>
+<span class="row"><a class="ln" data-n="500" href="#" title="Add a note referencing line 500">500</a><span class="code">    ///      whole range.</span></span>
+<span class="row"><a class="ln" data-n="501" href="#" title="Add a note referencing line 501">501</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="502" href="#" title="Add a note referencing line 502">502</a><span class="code">    ///      `weight == 0` is caught by the zero-size rule rather than by a bare division: `idLimit / 0`</span></span>
+<span class="row"><a class="ln" data-n="503" href="#" title="Add a note referencing line 503">503</a><span class="code">    ///      would panic (0x12) before the seal could raise `InvalidBand`. The `weight &gt;= 2` and</span></span>
+<span class="row"><a class="ln" data-n="504" href="#" title="Add a note referencing line 504">504</a><span class="code">    ///      strictly-increasing rules live only in the seal; a second copy of a money-code invariant</span></span>
+<span class="row"><a class="ln" data-n="505" href="#" title="Add a note referencing line 505">505</a><span class="code">    ///      can drift.</span></span>
+<span class="row"><a class="ln" data-n="506" href="#" title="Add a note referencing line 506">506</a><span class="code">    function _deriveTierBands(address instance, TierSpec[] memory tiers)</span></span>
+<span class="row"><a class="ln" data-n="507" href="#" title="Add a note referencing line 507">507</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="508" href="#" title="Add a note referencing line 508">508</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="509" href="#" title="Add a note referencing line 509">509</a><span class="code">        returns (ERC404BondingStorage.TierBand[] memory ladder, TokenTierBandResolver.Band[] memory art)</span></span>
+<span class="row"><a class="ln" data-n="510" href="#" title="Add a note referencing line 510">510</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="511" href="#" title="Add a note referencing line 511">511</a><span class="code">        ERC404BondingInstance inst = ERC404BondingInstance(payable(instance));</span></span>
+<span class="row"><a class="ln" data-n="512" href="#" title="Add a note referencing line 512">512</a><span class="code">        uint256 idLimit = inst.maxSupply() / inst.unit();</span></span>
+<span class="row"><a class="ln" data-n="513" href="#" title="Add a note referencing line 513">513</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="514" href="#" title="Add a note referencing line 514">514</a><span class="code">        uint256 n = tiers.length;</span></span>
+<span class="row"><a class="ln" data-n="515" href="#" title="Add a note referencing line 515">515</a><span class="code">        ladder = new ERC404BondingStorage.TierBand[](n);</span></span>
+<span class="row"><a class="ln" data-n="516" href="#" title="Add a note referencing line 516">516</a><span class="code">        art = new TokenTierBandResolver.Band[](n);</span></span>
+<span class="row"><a class="ln" data-n="517" href="#" title="Add a note referencing line 517">517</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="518" href="#" title="Add a note referencing line 518">518</a><span class="code">        uint256 prevEnd = idLimit; // bands start strictly above the ordinary id space</span></span>
+<span class="row"><a class="ln" data-n="519" href="#" title="Add a note referencing line 519">519</a><span class="code">        for (uint256 i = 0; i &lt; n; i++) {</span></span>
+<span class="row"><a class="ln" data-n="520" href="#" title="Add a note referencing line 520">520</a><span class="code">            uint32 weight = tiers[i].weight;</span></span>
+<span class="row"><a class="ln" data-n="521" href="#" title="Add a note referencing line 521">521</a><span class="code">            uint256 maxSize = weight == 0 ? 0 : idLimit / uint256(weight);</span></span>
+<span class="row"><a class="ln" data-n="522" href="#" title="Add a note referencing line 522">522</a><span class="code">            uint256 count = tiers[i].count;</span></span>
+<span class="row"><a class="ln" data-n="523" href="#" title="Add a note referencing line 523">523</a><span class="code">            uint256 size = count == 0 || count &gt; maxSize ? maxSize : count;</span></span>
+<span class="row"><a class="ln" data-n="524" href="#" title="Add a note referencing line 524">524</a><span class="code">            if (size == 0) revert InvalidBand();</span></span>
+<span class="row"><a class="ln" data-n="525" href="#" title="Add a note referencing line 525">525</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="526" href="#" title="Add a note referencing line 526">526</a><span class="code">            uint256 idStart = prevEnd + 1;</span></span>
+<span class="row"><a class="ln" data-n="527" href="#" title="Add a note referencing line 527">527</a><span class="code">            uint256 idEnd = idStart + size - 1;</span></span>
+<span class="row"><a class="ln" data-n="528" href="#" title="Add a note referencing line 528">528</a><span class="code">            // Reject before narrowing. `idEnd &gt;= idStart`, so bounding `idEnd` bounds the whole range.</span></span>
+<span class="row"><a class="ln" data-n="529" href="#" title="Add a note referencing line 529">529</a><span class="code">            if (idEnd &gt; type(uint32).max) revert BandIdOverflow();</span></span>
+<span class="row"><a class="ln" data-n="530" href="#" title="Add a note referencing line 530">530</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="531" href="#" title="Add a note referencing line 531">531</a><span class="code">            ladder[i] =</span></span>
+<span class="row"><a class="ln" data-n="532" href="#" title="Add a note referencing line 532">532</a><span class="code">                ERC404BondingStorage.TierBand({ idStart: uint32(idStart), idEnd: uint32(idEnd), weight: weight });</span></span>
+<span class="row"><a class="ln" data-n="533" href="#" title="Add a note referencing line 533">533</a><span class="code">            art[i] = TokenTierBandResolver.Band({ idStart: idStart, idEnd: idEnd, baseURI: tiers[i].baseURI });</span></span>
+<span class="row"><a class="ln" data-n="534" href="#" title="Add a note referencing line 534">534</a><span class="code">            prevEnd = idEnd;</span></span>
+<span class="row"><a class="ln" data-n="535" href="#" title="Add a note referencing line 535">535</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="536" href="#" title="Add a note referencing line 536">536</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="537" href="#" title="Add a note referencing line 537">537</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="538" href="#" title="Add a note referencing line 538">538</a><span class="code">    /// @dev Resolver-family membership: an approved component tagged RESOLVER, OVERLAY, or TIER.</span></span>
+<span class="row"><a class="ln" data-n="539" href="#" title="Add a note referencing line 539">539</a><span class="code">    ///      The resolver slot and its child resolvers accept any of these (a router or a single</span></span>
+<span class="row"><a class="ln" data-n="540" href="#" title="Add a note referencing line 540">540</a><span class="code">    ///      resolver/overlay/tier module used directly). Membership is composed here in the factory</span></span>
+<span class="row"><a class="ln" data-n="541" href="#" title="Add a note referencing line 541">541</a><span class="code">    ///      (over three tag-scoped registry reads) so the registry stays type-agnostic.</span></span>
+<span class="row"><a class="ln" data-n="542" href="#" title="Add a note referencing line 542">542</a><span class="code">    function _isApprovedResolverFamily(address component) private view returns (bool) {</span></span>
+<span class="row"><a class="ln" data-n="543" href="#" title="Add a note referencing line 543">543</a><span class="code">        return componentRegistry.isApprovedForTag(component, FeatureUtils.RESOLVER)</span></span>
+<span class="row"><a class="ln" data-n="544" href="#" title="Add a note referencing line 544">544</a><span class="code">            || componentRegistry.isApprovedForTag(component, FeatureUtils.OVERLAY)</span></span>
+<span class="row"><a class="ln" data-n="545" href="#" title="Add a note referencing line 545">545</a><span class="code">            || componentRegistry.isApprovedForTag(component, FeatureUtils.TIER);</span></span>
+<span class="row"><a class="ln" data-n="546" href="#" title="Add a note referencing line 546">546</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="547" href="#" title="Add a note referencing line 547">547</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="548" href="#" title="Add a note referencing line 548">548</a><span class="code">    function _deployAndInitialize(</span></span>
+<span class="row"><a class="ln" data-n="549" href="#" title="Add a note referencing line 549">549</a><span class="code">        CreateParams calldata params,</span></span>
+<span class="row"><a class="ln" data-n="550" href="#" title="Add a note referencing line 550">550</a><span class="code">        string calldata metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="551" href="#" title="Add a note referencing line 551">551</a><span class="code">        address liquidityDeployer,</span></span>
+<span class="row"><a class="ln" data-n="552" href="#" title="Add a note referencing line 552">552</a><span class="code">        address gatingModule,</span></span>
+<span class="row"><a class="ln" data-n="553" href="#" title="Add a note referencing line 553">553</a><span class="code">        FreeMintParams calldata freeMint,</span></span>
+<span class="row"><a class="ln" data-n="554" href="#" title="Add a note referencing line 554">554</a><span class="code">        bool agentCreated</span></span>
+<span class="row"><a class="ln" data-n="555" href="#" title="Add a note referencing line 555">555</a><span class="code">    ) private returns (address instance) {</span></span>
+<span class="row"><a class="ln" data-n="556" href="#" title="Add a note referencing line 556">556</a><span class="code">        // Fetch preset and validate its curve computer</span></span>
+<span class="row"><a class="ln" data-n="557" href="#" title="Add a note referencing line 557">557</a><span class="code">        LaunchManager.Preset memory preset = launchManager.getPreset(params.presetId);</span></span>
+<span class="row"><a class="ln" data-n="558" href="#" title="Add a note referencing line 558">558</a><span class="code">        // DeployCore approves the curve computer under the raw literal tag bytes32("curve_computer")</span></span>
+<span class="row"><a class="ln" data-n="559" href="#" title="Add a note referencing line 559">559</a><span class="code">        // (NOT keccak256) — mirror that exactly so the real deploy path still passes.</span></span>
+<span class="row"><a class="ln" data-n="560" href="#" title="Add a note referencing line 560">560</a><span class="code">        if (!componentRegistry.isApprovedForTag(preset.curveComputer, bytes32("curve_computer"))) {</span></span>
+<span class="row"><a class="ln" data-n="561" href="#" title="Add a note referencing line 561">561</a><span class="code">            revert UnapprovedCurveComputer();</span></span>
+<span class="row"><a class="ln" data-n="562" href="#" title="Add a note referencing line 562">562</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="563" href="#" title="Add a note referencing line 563">563</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="564" href="#" title="Add a note referencing line 564">564</a><span class="code">        uint256 unit = preset.unitPerNFT * 1e18;</span></span>
+<span class="row"><a class="ln" data-n="565" href="#" title="Add a note referencing line 565">565</a><span class="code">        uint256 maxSupply = params.nftCount * unit;</span></span>
+<span class="row"><a class="ln" data-n="566" href="#" title="Add a note referencing line 566">566</a><span class="code">        // The reserve is computed on the full supply — the basis the instance uses for its stored</span></span>
+<span class="row"><a class="ln" data-n="567" href="#" title="Add a note referencing line 567">567</a><span class="code">        // `liquidityReserve` (ERC404BondingInstance.initialize) and for the graduation reserve — so</span></span>
+<span class="row"><a class="ln" data-n="568" href="#" title="Add a note referencing line 568">568</a><span class="code">        // this value and the instance's are identical.</span></span>
+<span class="row"><a class="ln" data-n="569" href="#" title="Add a note referencing line 569">569</a><span class="code">        uint256 liquidityReserve = (maxSupply * preset.liquidityReserveBps) / 10000;</span></span>
+<span class="row"><a class="ln" data-n="570" href="#" title="Add a note referencing line 570">570</a><span class="code">        uint256 allocationTokens = freeMint.allocation * unit;</span></span>
+<span class="row"><a class="ln" data-n="571" href="#" title="Add a note referencing line 571">571</a><span class="code">        // One bonding cap, defined once. The free-mint allocation is removed once, from the full</span></span>
+<span class="row"><a class="ln" data-n="572" href="#" title="Add a note referencing line 572">572</a><span class="code">        // supply after the reserve — the same expression `buyBonding`/`sellBonding` enforce as their cap.</span></span>
+<span class="row"><a class="ln" data-n="573" href="#" title="Add a note referencing line 573">573</a><span class="code">        // An allocation larger than the post-reserve supply is refused here rather than producing a cap</span></span>
+<span class="row"><a class="ln" data-n="574" href="#" title="Add a note referencing line 574">574</a><span class="code">        // that underflows at the first trade.</span></span>
+<span class="row"><a class="ln" data-n="575" href="#" title="Add a note referencing line 575">575</a><span class="code">        if (allocationTokens &gt; maxSupply - liquidityReserve) revert FreeMintAllocationExceedsBondingCap();</span></span>
+<span class="row"><a class="ln" data-n="576" href="#" title="Add a note referencing line 576">576</a><span class="code">        uint256 maxBondingSupply = maxSupply - liquidityReserve - allocationTokens;</span></span>
+<span class="row"><a class="ln" data-n="577" href="#" title="Add a note referencing line 577">577</a><span class="code">        ERC404BondingInstance.BondingParams memory bonding = ERC404BondingInstance.BondingParams({</span></span>
+<span class="row"><a class="ln" data-n="578" href="#" title="Add a note referencing line 578">578</a><span class="code">            maxSupply: maxSupply,</span></span>
+<span class="row"><a class="ln" data-n="579" href="#" title="Add a note referencing line 579">579</a><span class="code">            unit: unit,</span></span>
+<span class="row"><a class="ln" data-n="580" href="#" title="Add a note referencing line 580">580</a><span class="code">            liquidityReserveBps: preset.liquidityReserveBps,</span></span>
+<span class="row"><a class="ln" data-n="581" href="#" title="Add a note referencing line 581">581</a><span class="code">            declaredMaxAllowanceBps: params.declaredMaxAllowanceBps,</span></span>
+<span class="row"><a class="ln" data-n="582" href="#" title="Add a note referencing line 582">582</a><span class="code">            // The curve raises `targetETH` across exactly the bonding cap the instance enforces, so a</span></span>
+<span class="row"><a class="ln" data-n="583" href="#" title="Add a note referencing line 583">583</a><span class="code">            // fully-sold curve reaches its endpoint. The free-mint allocation is deducted only in</span></span>
+<span class="row"><a class="ln" data-n="584" href="#" title="Add a note referencing line 584">584</a><span class="code">            // `maxBondingSupply` above, so it is not removed a second time on a different basis.</span></span>
+<span class="row"><a class="ln" data-n="585" href="#" title="Add a note referencing line 585">585</a><span class="code">            curve: ICurveSpanComputer(preset.curveComputer)</span></span>
+<span class="row"><a class="ln" data-n="586" href="#" title="Add a note referencing line 586">586</a><span class="code">                .computeCurveParamsFromBondingSupply(maxBondingSupply, preset.targetETH, preset.liquidityReserveBps)</span></span>
+<span class="row"><a class="ln" data-n="587" href="#" title="Add a note referencing line 587">587</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="588" href="#" title="Add a note referencing line 588">588</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="589" href="#" title="Add a note referencing line 589">589</a><span class="code">        // Deploy EIP-1167 minimal proxy via CREATE3.</span></span>
+<span class="row"><a class="ln" data-n="590" href="#" title="Add a note referencing line 590">590</a><span class="code">        bytes memory proxyCreationCode = abi.encodePacked(</span></span>
+<span class="row"><a class="ln" data-n="591" href="#" title="Add a note referencing line 591">591</a><span class="code">            hex"3d602d80600a3d3981f3363d3d373d3d3d363d73", implementation, hex"5af43d82803e903d91602b57fd5bf3"</span></span>
+<span class="row"><a class="ln" data-n="592" href="#" title="Add a note referencing line 592">592</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="593" href="#" title="Add a note referencing line 593">593</a><span class="code">        // CreateX reads its front-run guard off the SHAPE of this salt: first 20 bytes the caller,</span></span>
+<span class="row"><a class="ln" data-n="594" href="#" title="Add a note referencing line 594">594</a><span class="code">        // 21st byte 0x00, and the guard becomes keccak256(msg.sender, salt), which no third party can</span></span>
+<span class="row"><a class="ln" data-n="595" href="#" title="Add a note referencing line 595">595</a><span class="code">        // reproduce. See CreateXSalt.</span></span>
+<span class="row"><a class="ln" data-n="596" href="#" title="Add a note referencing line 596">596</a><span class="code">        bytes32 create3Salt = CreateXSalt.permissioned(address(this), msg.sender, params.salt);</span></span>
+<span class="row"><a class="ln" data-n="597" href="#" title="Add a note referencing line 597">597</a><span class="code">        instance = ICreateX(CREATEX).deployCreate3(create3Salt, proxyCreationCode);</span></span>
+<span class="row"><a class="ln" data-n="598" href="#" title="Add a note referencing line 598">598</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="599" href="#" title="Add a note referencing line 599">599</a><span class="code">        // The DN404 mirror is deployed here, not inside the instance: `new` is a CREATE, so the</span></span>
+<span class="row"><a class="ln" data-n="600" href="#" title="Add a note referencing line 600">600</a><span class="code">        // mirror's ~3.1KB of creation code would otherwise sit inline in the instance's runtime</span></span>
+<span class="row"><a class="ln" data-n="601" href="#" title="Add a note referencing line 601">601</a><span class="code">        // bytecode, and the instance is the contract against the EIP-170 limit. Deployer is</span></span>
+<span class="row"><a class="ln" data-n="602" href="#" title="Add a note referencing line 602">602</a><span class="code">        // `address(this)`, which is what `_initializeDN404` links with (`caller()`). It is constructed</span></span>
+<span class="row"><a class="ln" data-n="603" href="#" title="Add a note referencing line 603">603</a><span class="code">        // inline at the call site: clone + initialize are atomic within this function, so no external</span></span>
+<span class="row"><a class="ln" data-n="604" href="#" title="Add a note referencing line 604">604</a><span class="code">        // caller can supply a clone's mirror.</span></span>
+<span class="row"><a class="ln" data-n="605" href="#" title="Add a note referencing line 605">605</a><span class="code">        ERC404BondingInstance(payable(instance))</span></span>
+<span class="row"><a class="ln" data-n="606" href="#" title="Add a note referencing line 606">606</a><span class="code">            .initialize(</span></span>
+<span class="row"><a class="ln" data-n="607" href="#" title="Add a note referencing line 607">607</a><span class="code">                params.owner,</span></span>
+<span class="row"><a class="ln" data-n="608" href="#" title="Add a note referencing line 608">608</a><span class="code">                params.vault,</span></span>
+<span class="row"><a class="ln" data-n="609" href="#" title="Add a note referencing line 609">609</a><span class="code">                bonding,</span></span>
+<span class="row"><a class="ln" data-n="610" href="#" title="Add a note referencing line 610">610</a><span class="code">                liquidityDeployer,</span></span>
+<span class="row"><a class="ln" data-n="611" href="#" title="Add a note referencing line 611">611</a><span class="code">                gatingModule,</span></span>
+<span class="row"><a class="ln" data-n="612" href="#" title="Add a note referencing line 612">612</a><span class="code">                address(new DN404Mirror(address(this)))</span></span>
+<span class="row"><a class="ln" data-n="613" href="#" title="Add a note referencing line 613">613</a><span class="code">            );</span></span>
+<span class="row"><a class="ln" data-n="614" href="#" title="Add a note referencing line 614">614</a><span class="code">        ERC404BondingInstance(payable(instance))</span></span>
+<span class="row"><a class="ln" data-n="615" href="#" title="Add a note referencing line 615">615</a><span class="code">            .initializeProtocol(</span></span>
+<span class="row"><a class="ln" data-n="616" href="#" title="Add a note referencing line 616">616</a><span class="code">                ERC404BondingInstance.ProtocolParams({</span></span>
+<span class="row"><a class="ln" data-n="617" href="#" title="Add a note referencing line 617">617</a><span class="code">                    globalMessageRegistry: globalMessageRegistry,</span></span>
+<span class="row"><a class="ln" data-n="618" href="#" title="Add a note referencing line 618">618</a><span class="code">                    protocolTreasury: protocolTreasury,</span></span>
+<span class="row"><a class="ln" data-n="619" href="#" title="Add a note referencing line 619">619</a><span class="code">                    masterRegistry: address(masterRegistry),</span></span>
+<span class="row"><a class="ln" data-n="620" href="#" title="Add a note referencing line 620">620</a><span class="code">                    bondingFeeBps: bondingFeeBps,</span></span>
+<span class="row"><a class="ln" data-n="621" href="#" title="Add a note referencing line 621">621</a><span class="code">                    weth: weth</span></span>
+<span class="row"><a class="ln" data-n="622" href="#" title="Add a note referencing line 622">622</a><span class="code">                })</span></span>
+<span class="row"><a class="ln" data-n="623" href="#" title="Add a note referencing line 623">623</a><span class="code">            );</span></span>
+<span class="row"><a class="ln" data-n="624" href="#" title="Add a note referencing line 624">624</a><span class="code">        // `metadataURI` is the create call's collection URI — the string handed to</span></span>
+<span class="row"><a class="ln" data-n="625" href="#" title="Add a note referencing line 625">625</a><span class="code">        // `masterRegistry.registerInstance` in `_createInstance` — and lands in the instance's ERC-7572</span></span>
+<span class="row"><a class="ln" data-n="626" href="#" title="Add a note referencing line 626">626</a><span class="code">        // `contractURI`, so the instance and the registry hold the same copy. `params.tokenBaseURI` is</span></span>
+<span class="row"><a class="ln" data-n="627" href="#" title="Add a note referencing line 627">627</a><span class="code">        // the per-token base for `tokenURI` and goes to the instance's `metadataURI`. Two arguments,</span></span>
+<span class="row"><a class="ln" data-n="628" href="#" title="Add a note referencing line 628">628</a><span class="code">        // two slots, two meanings.</span></span>
+<span class="row"><a class="ln" data-n="629" href="#" title="Add a note referencing line 629">629</a><span class="code">        ERC404BondingInstance(payable(instance))</span></span>
+<span class="row"><a class="ln" data-n="630" href="#" title="Add a note referencing line 630">630</a><span class="code">            .initializeMetadata(params.name, params.symbol, params.styleUri, params.tokenBaseURI, metadataURI);</span></span>
+<span class="row"><a class="ln" data-n="631" href="#" title="Add a note referencing line 631">631</a><span class="code">        ERC404BondingInstance(payable(instance)).initializeFreeMint(freeMint.allocation, freeMint.scope);</span></span>
+<span class="row"><a class="ln" data-n="632" href="#" title="Add a note referencing line 632">632</a><span class="code">        if (agentCreated) {</span></span>
+<span class="row"><a class="ln" data-n="633" href="#" title="Add a note referencing line 633">633</a><span class="code">            ERC404BondingInstance(payable(instance)).setAgentDelegationFromFactory();</span></span>
+<span class="row"><a class="ln" data-n="634" href="#" title="Add a note referencing line 634">634</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="635" href="#" title="Add a note referencing line 635">635</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="636" href="#" title="Add a note referencing line 636">636</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="637" href="#" title="Add a note referencing line 637">637</a><span class="code">    // ── Admin ─────────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="638" href="#" title="Add a note referencing line 638">638</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="639" href="#" title="Add a note referencing line 639">639</a><span class="code">    function setProtocolTreasury(address _treasury) external onlyRoles(PROTOCOL_ROLE) {</span></span>
+<span class="row"><a class="ln" data-n="640" href="#" title="Add a note referencing line 640">640</a><span class="code">        if (_treasury == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="641" href="#" title="Add a note referencing line 641">641</a><span class="code">        address old = protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="642" href="#" title="Add a note referencing line 642">642</a><span class="code">        protocolTreasury = _treasury;</span></span>
+<span class="row"><a class="ln" data-n="643" href="#" title="Add a note referencing line 643">643</a><span class="code">        emit ProtocolTreasuryUpdated(old, _treasury);</span></span>
+<span class="row"><a class="ln" data-n="644" href="#" title="Add a note referencing line 644">644</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="645" href="#" title="Add a note referencing line 645">645</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="646" href="#" title="Add a note referencing line 646">646</a><span class="code">    /// @notice Wire (or unwire) the deploy-bond escrow. address(0) disables the lever. When set, the</span></span>
+<span class="row"><a class="ln" data-n="647" href="#" title="Add a note referencing line 647">647</a><span class="code">    ///         bond is only actually charged once the escrow's `bondAmount` is nonzero.</span></span>
+<span class="row"><a class="ln" data-n="648" href="#" title="Add a note referencing line 648">648</a><span class="code">    function setDeployBondEscrow(address _escrow) external onlyRoles(PROTOCOL_ROLE) {</span></span>
+<span class="row"><a class="ln" data-n="649" href="#" title="Add a note referencing line 649">649</a><span class="code">        address old = deployBondEscrow;</span></span>
+<span class="row"><a class="ln" data-n="650" href="#" title="Add a note referencing line 650">650</a><span class="code">        deployBondEscrow = _escrow;</span></span>
+<span class="row"><a class="ln" data-n="651" href="#" title="Add a note referencing line 651">651</a><span class="code">        emit DeployBondEscrowUpdated(old, _escrow);</span></span>
+<span class="row"><a class="ln" data-n="652" href="#" title="Add a note referencing line 652">652</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="653" href="#" title="Add a note referencing line 653">653</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="654" href="#" title="Add a note referencing line 654">654</a><span class="code">    function setWeth(address _weth) external onlyRoles(PROTOCOL_ROLE) {</span></span>
+<span class="row"><a class="ln" data-n="655" href="#" title="Add a note referencing line 655">655</a><span class="code">        if (_weth == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="656" href="#" title="Add a note referencing line 656">656</a><span class="code">        weth = _weth;</span></span>
+<span class="row"><a class="ln" data-n="657" href="#" title="Add a note referencing line 657">657</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="658" href="#" title="Add a note referencing line 658">658</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="659" href="#" title="Add a note referencing line 659">659</a><span class="code">    function setBondingFeeBps(uint256 _bps) external onlyRoles(PROTOCOL_ROLE) {</span></span>
+<span class="row"><a class="ln" data-n="660" href="#" title="Add a note referencing line 660">660</a><span class="code">        if (_bps &gt; 300) revert MaxBondingFeeExceeded();</span></span>
+<span class="row"><a class="ln" data-n="661" href="#" title="Add a note referencing line 661">661</a><span class="code">        bondingFeeBps = _bps;</span></span>
+<span class="row"><a class="ln" data-n="662" href="#" title="Add a note referencing line 662">662</a><span class="code">        emit BondingFeeUpdated(_bps);</span></span>
+<span class="row"><a class="ln" data-n="663" href="#" title="Add a note referencing line 663">663</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="664" href="#" title="Add a note referencing line 664">664</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="665" href="#" title="Add a note referencing line 665">665</a><span class="code">    /// @notice Set the graduation pool floor for later creates. A carve clamp only — it never blocks</span></span>
+<span class="row"><a class="ln" data-n="666" href="#" title="Add a note referencing line 666">666</a><span class="code">    ///         graduation, and never reaches a collection that already exists.</span></span>
+<span class="row"><a class="ln" data-n="667" href="#" title="Add a note referencing line 667">667</a><span class="code">    /// @dev    Bounded at `MAX_MIN_POOL_ETH`: an unbounded floor is a one-call zeroing of the carve on</span></span>
+<span class="row"><a class="ln" data-n="668" href="#" title="Add a note referencing line 668">668</a><span class="code">    ///         every raise below it.</span></span>
+<span class="row"><a class="ln" data-n="669" href="#" title="Add a note referencing line 669">669</a><span class="code">    function setMinPoolEth(uint256 _minPoolEth) external onlyRoles(PROTOCOL_ROLE) {</span></span>
+<span class="row"><a class="ln" data-n="670" href="#" title="Add a note referencing line 670">670</a><span class="code">        if (_minPoolEth &gt; MAX_MIN_POOL_ETH) revert MinPoolEthTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="671" href="#" title="Add a note referencing line 671">671</a><span class="code">        minPoolEth = _minPoolEth;</span></span>
+<span class="row"><a class="ln" data-n="672" href="#" title="Add a note referencing line 672">672</a><span class="code">        emit MinPoolEthUpdated(_minPoolEth);</span></span>
+<span class="row"><a class="ln" data-n="673" href="#" title="Add a note referencing line 673">673</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="674" href="#" title="Add a note referencing line 674">674</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="675" href="#" title="Add a note referencing line 675">675</a><span class="code">    /// @notice Set the progressive carve-allowance brackets for later creates (market regimes change).</span></span>
+<span class="row"><a class="ln" data-n="676" href="#" title="Add a note referencing line 676">676</a><span class="code">    ///         Collections already deployed keep the brackets sealed at their own create.</span></span>
+<span class="row"><a class="ln" data-n="677" href="#" title="Add a note referencing line 677">677</a><span class="code">    function setCarveBrackets(RevenueSplitLib.BracketParams calldata p) external onlyRoles(PROTOCOL_ROLE) {</span></span>
+<span class="row"><a class="ln" data-n="678" href="#" title="Add a note referencing line 678">678</a><span class="code">        if (p.b1 &gt; p.b2 || p.r1 &gt; 10000 || p.r2 &gt; 10000 || p.r3 &gt; 10000) revert InvalidBracketParams();</span></span>
+<span class="row"><a class="ln" data-n="679" href="#" title="Add a note referencing line 679">679</a><span class="code">        // The first bracket's rate carries every ladder: with the monotonicity guard below, `r1 == 0`</span></span>
+<span class="row"><a class="ln" data-n="680" href="#" title="Add a note referencing line 680">680</a><span class="code">        // forces r2 and r3 to zero too, and an all-zero ladder is an allowance of zero on every raise —</span></span>
+<span class="row"><a class="ln" data-n="681" href="#" title="Add a note referencing line 681">681</a><span class="code">        // the carve switched off wholesale under a setter meant to tune its shape. Turning the carve</span></span>
+<span class="row"><a class="ln" data-n="682" href="#" title="Add a note referencing line 682">682</a><span class="code">        // off is a decision about what the protocol offers creators, so it is not reachable as a</span></span>
+<span class="row"><a class="ln" data-n="683" href="#" title="Add a note referencing line 683">683</a><span class="code">        // bracket tune. r2 and r3 may reach zero: a ladder that tapers to nothing on the largest</span></span>
+<span class="row"><a class="ln" data-n="684" href="#" title="Add a note referencing line 684">684</a><span class="code">        // raises is an ordinary regime.</span></span>
+<span class="row"><a class="ln" data-n="685" href="#" title="Add a note referencing line 685">685</a><span class="code">        if (p.r1 == 0) revert InvalidBracketParams();</span></span>
+<span class="row"><a class="ln" data-n="686" href="#" title="Add a note referencing line 686">686</a><span class="code">        // Marginal rate must fall (or hold) as the raise grows — the income-tax-inverted shape</span></span>
+<span class="row"><a class="ln" data-n="687" href="#" title="Add a note referencing line 687">687</a><span class="code">        // (r1 &gt;= r2 &gt;= r3). Stops a PROTOCOL_ROLE holder inverting it so larger raises carve a</span></span>
+<span class="row"><a class="ln" data-n="688" href="#" title="Add a note referencing line 688">688</a><span class="code">        // higher marginal rate.</span></span>
+<span class="row"><a class="ln" data-n="689" href="#" title="Add a note referencing line 689">689</a><span class="code">        if (p.r1 &lt; p.r2 || p.r2 &lt; p.r3) revert InvalidBracketParams();</span></span>
+<span class="row"><a class="ln" data-n="690" href="#" title="Add a note referencing line 690">690</a><span class="code">        _carveBrackets = p;</span></span>
+<span class="row"><a class="ln" data-n="691" href="#" title="Add a note referencing line 691">691</a><span class="code">        emit CarveBracketsUpdated(p.b1, p.b2, p.r1, p.r2, p.r3);</span></span>
+<span class="row"><a class="ln" data-n="692" href="#" title="Add a note referencing line 692">692</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="693" href="#" title="Add a note referencing line 693">693</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="694" href="#" title="Add a note referencing line 694">694</a><span class="code">    /// @notice Current carve-allowance bracket params (UI reads them for the wizard/admin previews).</span></span>
+<span class="row"><a class="ln" data-n="695" href="#" title="Add a note referencing line 695">695</a><span class="code">    function carveBracketParams() external view returns (RevenueSplitLib.BracketParams memory) {</span></span>
+<span class="row"><a class="ln" data-n="696" href="#" title="Add a note referencing line 696">696</a><span class="code">        return _carveBrackets;</span></span>
+<span class="row"><a class="ln" data-n="697" href="#" title="Add a note referencing line 697">697</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="698" href="#" title="Add a note referencing line 698">698</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="699" href="#" title="Add a note referencing line 699">699</a><span class="code">    /// @notice The carve terms `instance` is bound to: the ones sealed at its create, or — for an</span></span>
+<span class="row"><a class="ln" data-n="700" href="#" title="Add a note referencing line 700">700</a><span class="code">    ///         address this factory did not create — the current ones, which is the pre-create preview</span></span>
+<span class="row"><a class="ln" data-n="701" href="#" title="Add a note referencing line 701">701</a><span class="code">    ///         the wizard wants.</span></span>
+<span class="row"><a class="ln" data-n="702" href="#" title="Add a note referencing line 702">702</a><span class="code">    function carveTermsOf(address instance)</span></span>
+<span class="row"><a class="ln" data-n="703" href="#" title="Add a note referencing line 703">703</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="704" href="#" title="Add a note referencing line 704">704</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="705" href="#" title="Add a note referencing line 705">705</a><span class="code">        returns (uint256 minPoolEth_, RevenueSplitLib.BracketParams memory brackets_)</span></span>
+<span class="row"><a class="ln" data-n="706" href="#" title="Add a note referencing line 706">706</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="707" href="#" title="Add a note referencing line 707">707</a><span class="code">        return _carveTermsFor(instance);</span></span>
+<span class="row"><a class="ln" data-n="708" href="#" title="Add a note referencing line 708">708</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="709" href="#" title="Add a note referencing line 709">709</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="710" href="#" title="Add a note referencing line 710">710</a><span class="code">    /// @notice Effective creator-carve ETH for a graduation. Called by instances at graduation (and by</span></span>
+<span class="row"><a class="ln" data-n="711" href="#" title="Add a note referencing line 711">711</a><span class="code">    ///         their previewCarve view) — the bracket/floor math lives here because the DN404 instance</span></span>
+<span class="row"><a class="ln" data-n="712" href="#" title="Add a note referencing line 712">712</a><span class="code">    ///         has no EIP-170 headroom.</span></span>
+<span class="row"><a class="ln" data-n="713" href="#" title="Add a note referencing line 713">713</a><span class="code">    /// @dev effective = min(request, allowance(raise) × declaredMax / 10000, headroom above the</span></span>
+<span class="row"><a class="ln" data-n="714" href="#" title="Add a note referencing line 714">714</a><span class="code">    ///      pool floor). The floor is a carve clamp, never a graduation gate.</span></span>
+<span class="row"><a class="ln" data-n="715" href="#" title="Add a note referencing line 715">715</a><span class="code">    /// @dev The terms come from `msg.sender`'s own seal, not from the live values. The caller of record</span></span>
+<span class="row"><a class="ln" data-n="716" href="#" title="Add a note referencing line 716">716</a><span class="code">    ///      is the instance itself — both call sites are `ICarveParamsSource(factory).effectiveCarveEth`</span></span>
+<span class="row"><a class="ln" data-n="717" href="#" title="Add a note referencing line 717">717</a><span class="code">    ///      from inside the instance — so the seal needs no argument threaded through the instance and</span></span>
+<span class="row"><a class="ln" data-n="718" href="#" title="Add a note referencing line 718">718</a><span class="code">    ///      costs it no storage, which keeps it under EIP-170. Any other caller (an</span></span>
+<span class="row"><a class="ln" data-n="719" href="#" title="Add a note referencing line 719">719</a><span class="code">    ///      off-chain preview with no `from`, a wizard quote for a collection that does not exist yet)</span></span>
+<span class="row"><a class="ln" data-n="720" href="#" title="Add a note referencing line 720">720</a><span class="code">    ///      has no seal and gets the current terms, which is the right answer for a create that has not</span></span>
+<span class="row"><a class="ln" data-n="721" href="#" title="Add a note referencing line 721">721</a><span class="code">    ///      happened.</span></span>
+<span class="row"><a class="ln" data-n="722" href="#" title="Add a note referencing line 722">722</a><span class="code">    function effectiveCarveEth(uint256 raise, uint256 declaredMaxBps, uint256 carveRequestBps)</span></span>
+<span class="row"><a class="ln" data-n="723" href="#" title="Add a note referencing line 723">723</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="724" href="#" title="Add a note referencing line 724">724</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="725" href="#" title="Add a note referencing line 725">725</a><span class="code">        returns (uint256 carveEth)</span></span>
+<span class="row"><a class="ln" data-n="726" href="#" title="Add a note referencing line 726">726</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="727" href="#" title="Add a note referencing line 727">727</a><span class="code">        if (raise == 0 || declaredMaxBps == 0 || carveRequestBps == 0) return 0;</span></span>
+<span class="row"><a class="ln" data-n="728" href="#" title="Add a note referencing line 728">728</a><span class="code">        (uint256 floor_, RevenueSplitLib.BracketParams memory brackets_) = _carveTermsFor(msg.sender);</span></span>
+<span class="row"><a class="ln" data-n="729" href="#" title="Add a note referencing line 729">729</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="730" href="#" title="Add a note referencing line 730">730</a><span class="code">        uint256 allowanceEth = RevenueSplitLib.carveAllowance(raise, brackets_);</span></span>
+<span class="row"><a class="ln" data-n="731" href="#" title="Add a note referencing line 731">731</a><span class="code">        uint256 effBps = carveRequestBps &lt; declaredMaxBps ? carveRequestBps : declaredMaxBps;</span></span>
+<span class="row"><a class="ln" data-n="732" href="#" title="Add a note referencing line 732">732</a><span class="code">        if (effBps &gt; 10000) effBps = 10000;</span></span>
+<span class="row"><a class="ln" data-n="733" href="#" title="Add a note referencing line 733">733</a><span class="code">        carveEth = (allowanceEth * effBps) / 10000;</span></span>
+<span class="row"><a class="ln" data-n="734" href="#" title="Add a note referencing line 734">734</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="735" href="#" title="Add a note referencing line 735">735</a><span class="code">        // Clamp to the headroom the LP 80 has above the pool floor.</span></span>
+<span class="row"><a class="ln" data-n="736" href="#" title="Add a note referencing line 736">736</a><span class="code">        uint256 lpShare = RevenueSplitLib.split(raise).remainder;</span></span>
+<span class="row"><a class="ln" data-n="737" href="#" title="Add a note referencing line 737">737</a><span class="code">        uint256 headroom = lpShare &gt; floor_ ? lpShare - floor_ : 0;</span></span>
+<span class="row"><a class="ln" data-n="738" href="#" title="Add a note referencing line 738">738</a><span class="code">        if (carveEth &gt; headroom) carveEth = headroom;</span></span>
+<span class="row"><a class="ln" data-n="739" href="#" title="Add a note referencing line 739">739</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="740" href="#" title="Add a note referencing line 740">740</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="741" href="#" title="Add a note referencing line 741">741</a><span class="code">    /// @dev Seal the current carve terms onto a freshly created instance. Called once, from</span></span>
+<span class="row"><a class="ln" data-n="742" href="#" title="Add a note referencing line 742">742</a><span class="code">    ///      `createInstance`, before the instance can reach any path that reads them back.</span></span>
+<span class="row"><a class="ln" data-n="743" href="#" title="Add a note referencing line 743">743</a><span class="code">    function _sealCarveTerms(address instance) internal {</span></span>
+<span class="row"><a class="ln" data-n="744" href="#" title="Add a note referencing line 744">744</a><span class="code">        RevenueSplitLib.BracketParams memory b = _carveBrackets;</span></span>
+<span class="row"><a class="ln" data-n="745" href="#" title="Add a note referencing line 745">745</a><span class="code">        uint256 floor_ = minPoolEth;</span></span>
+<span class="row"><a class="ln" data-n="746" href="#" title="Add a note referencing line 746">746</a><span class="code">        _carveTermsOf[instance] =</span></span>
+<span class="row"><a class="ln" data-n="747" href="#" title="Add a note referencing line 747">747</a><span class="code">            CarveTerms({ minPoolEth: floor_, b1: b.b1, b2: b.b2, r1: b.r1, r2: b.r2, r3: b.r3, recorded: true });</span></span>
+<span class="row"><a class="ln" data-n="748" href="#" title="Add a note referencing line 748">748</a><span class="code">        emit CarveTermsSealed(instance, floor_, b.b1, b.b2, b.r1, b.r2, b.r3);</span></span>
+<span class="row"><a class="ln" data-n="749" href="#" title="Add a note referencing line 749">749</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="750" href="#" title="Add a note referencing line 750">750</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="751" href="#" title="Add a note referencing line 751">751</a><span class="code">    /// @dev The sealed terms, falling back to the current ones when there is no seal.</span></span>
+<span class="row"><a class="ln" data-n="752" href="#" title="Add a note referencing line 752">752</a><span class="code">    function _carveTermsFor(address instance)</span></span>
+<span class="row"><a class="ln" data-n="753" href="#" title="Add a note referencing line 753">753</a><span class="code">        internal</span></span>
+<span class="row"><a class="ln" data-n="754" href="#" title="Add a note referencing line 754">754</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="755" href="#" title="Add a note referencing line 755">755</a><span class="code">        returns (uint256 floor_, RevenueSplitLib.BracketParams memory brackets_)</span></span>
+<span class="row"><a class="ln" data-n="756" href="#" title="Add a note referencing line 756">756</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="757" href="#" title="Add a note referencing line 757">757</a><span class="code">        CarveTerms storage t = _carveTermsOf[instance];</span></span>
+<span class="row"><a class="ln" data-n="758" href="#" title="Add a note referencing line 758">758</a><span class="code">        if (!t.recorded) return (minPoolEth, _carveBrackets);</span></span>
+<span class="row"><a class="ln" data-n="759" href="#" title="Add a note referencing line 759">759</a><span class="code">        return (t.minPoolEth, RevenueSplitLib.BracketParams({ b1: t.b1, b2: t.b2, r1: t.r1, r2: t.r2, r3: t.r3 }));</span></span>
+<span class="row"><a class="ln" data-n="760" href="#" title="Add a note referencing line 760">760</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="761" href="#" title="Add a note referencing line 761">761</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="762" href="#" title="Add a note referencing line 762">762</a><span class="code">    // ── IFactory ─────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="763" href="#" title="Add a note referencing line 763">763</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="764" href="#" title="Add a note referencing line 764">764</a><span class="code">    function protocol() external view returns (address) {</span></span>
+<span class="row"><a class="ln" data-n="765" href="#" title="Add a note referencing line 765">765</a><span class="code">        return owner();</span></span>
+<span class="row"><a class="ln" data-n="766" href="#" title="Add a note referencing line 766">766</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="767" href="#" title="Add a note referencing line 767">767</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="768" href="#" title="Add a note referencing line 768">768</a><span class="code">    function features() external view returns (bytes32[] memory) {</span></span>
+<span class="row"><a class="ln" data-n="769" href="#" title="Add a note referencing line 769">769</a><span class="code">        return _features;</span></span>
+<span class="row"><a class="ln" data-n="770" href="#" title="Add a note referencing line 770">770</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="771" href="#" title="Add a note referencing line 771">771</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="772" href="#" title="Add a note referencing line 772">772</a><span class="code">    function requiredFeatures() external pure returns (bytes32[] memory) {</span></span>
+<span class="row"><a class="ln" data-n="773" href="#" title="Add a note referencing line 773">773</a><span class="code">        bytes32[] memory req = new bytes32[](1);</span></span>
+<span class="row"><a class="ln" data-n="774" href="#" title="Add a note referencing line 774">774</a><span class="code">        req[0] = FeatureUtils.LIQUIDITY_DEPLOYER;</span></span>
+<span class="row"><a class="ln" data-n="775" href="#" title="Add a note referencing line 775">775</a><span class="code">        return req;</span></span>
+<span class="row"><a class="ln" data-n="776" href="#" title="Add a note referencing line 776">776</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="777" href="#" title="Add a note referencing line 777">777</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="778" href="#" title="Add a note referencing line 778">778</a><span class="code">    // ── Utilities ────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="779" href="#" title="Add a note referencing line 779">779</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="780" href="#" title="Add a note referencing line 780">780</a><span class="code">    /// @notice Preview the deterministic address for a given (creator, salt) pair.</span></span>
+<span class="row"><a class="ln" data-n="781" href="#" title="Add a note referencing line 781">781</a><span class="code">    /// @dev Derives the salt through the same `CreateXSalt.permissioned` the deploy uses, so the</span></span>
+<span class="row"><a class="ln" data-n="782" href="#" title="Add a note referencing line 782">782</a><span class="code">    ///      preview and the deploy return the same address.</span></span>
+<span class="row"><a class="ln" data-n="783" href="#" title="Add a note referencing line 783">783</a><span class="code">    function computeInstanceAddress(address creator, bytes32 salt) external view returns (address) {</span></span>
+<span class="row"><a class="ln" data-n="784" href="#" title="Add a note referencing line 784">784</a><span class="code">        bytes32 create3Salt = CreateXSalt.permissioned(address(this), creator, salt);</span></span>
+<span class="row"><a class="ln" data-n="785" href="#" title="Add a note referencing line 785">785</a><span class="code">        return ICreateX(CREATEX).computeCreate3Address(CreateXSalt.guarded(address(this), create3Salt), CREATEX);</span></span>
+<span class="row"><a class="ln" data-n="786" href="#" title="Add a note referencing line 786">786</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="787" href="#" title="Add a note referencing line 787">787</a><span class="code">}</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on src/factories/erc404/ERC404Factory.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>

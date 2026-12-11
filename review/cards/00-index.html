@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launch contract review — index</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+
+  ul { margin: 0 0 18px; padding-left: 18px; font-size: 13px; color: var(--text); }
+  li { margin-bottom: 4px; }
+  li code { color: var(--muted); }
+  h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 22px 0 8px; }
+  .chip { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 12.5px; font-family: ui-monospace, monospace; margin-right: 6px; display: inline-block; margin-bottom: 6px;}
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>What ships to mainnet tonight — 2026-12-11</h1>
+    <p class="desc">
+      53 files, each now its own card on the board so answering one doesn't close out the rest.
+      Five communities launch: CULT, MS2, SPX6900, MOG, ZAMM — each gets both a Uniswap V4 and a ZAMM
+      alignment vault. Read this once for context, then work the numbered cards in any order; nothing
+      here needs a note of its own.
+    </p>
+    <div>
+      <span class="chip">CULT — 0x0000…eCa4</span>
+      <span class="chip">MS2 — 0x98Ed…f820</span>
+      <span class="chip">SPX6900 — 0xE0f6…2c56C</span>
+      <span class="chip">MOG — 0xaaeE…c21C7a</span>
+      <span class="chip">ZAMM — 0xE9b1…1664ED</span>
+      <span class="chip">Safe (sole owner) — 0xBCE7…23d262</span>
+    </div>
+  </header>
+  
+<div class="callout">
+  <h3>A document conflict worth resolving before tonight: is checklist entry 4 actually struck?</h3>
+  <p><strong><code>contracts/docs/PRE-MAINNET-CHECKLIST.md</code>, entry 4, is still open text</strong> —
+  it says the ownership handover is a required step with no post-deploy assertion that the registries
+  end up owned by the Timelock rather than the deploy key, and that this is "the live trap." It has not
+  been marked struck. But <strong><code>docs/MAINNET-DEPLOY-RUNBOOK.md</code> §2, item 3, brought
+  current 2026-12-05, says the opposite</strong>: "A post-deploy assertion that every registry's
+  <code>owner()</code> is the Timelock. Done: <code>MigrateOwnership.s.sol --sig "verify()"</code>
+  (§4.5), and the rehearsal sweeps every contract the deploy created." Worth a minute to either strike
+  entry 4 with today's date, or say why it should stay open.</p>
+</div>
+
+<div class="callout">
+  <h3>The swap tithe is not live the moment <code>DeployMainnet</code> lands</h3>
+  <p><code>DeployMainnet.s.sol</code>'s own header says the 1% tithe "ships LIVE at launch... not
+  deferred to a later <code>EnableAlignmentTithe</code> switch-on," and <code>DeployCore.sol</code> does
+  bake <code>hookFeeBips = 100</code> into the LP deployer module at deploy. But the module's
+  <code>alignmentHookFactory</code> starts at <code>address(0)</code> — the hook itself is not selected
+  until the separate <code>EnableAlignmentTithe</code> governed call, which per the runbook §4.6 can
+  only execute after the handover, and itself waits a second 24h Safe proposal. <strong>Every Uni-V4
+  collection that graduates before that call executes keeps no alignment hook, for good.</strong> Worth
+  confirming that sequencing — and that nothing ERC-404 launches before it lands — is still the plan.</p>
+</div>
+
+<div class="callout">
+  <h3>These five description strings are live app copy, not internal comments</h3>
+  <p>Confirmed by actually reading the app: <code>description</code> is a real field in
+  <code>AlignmentRegistryV1</code>'s on-chain struct, set here at registration and editable later by the
+  owner or an ambassador. The app fetches it (<code>useAlignmentTargets.ts</code>) and renders it as
+  plain text in two places — the vault-creation wizard's community picker, and the per-community page
+  under the title/logo. No markdown, no raw HTML, so no injection risk from the string itself — but
+  whatever is written here for CULT, MS2, SPX6900, MOG and ZAMM is what users actually read.</p>
+  <p style="margin-top:10px">
+  <strong>Rewritten in <code>script/DeployMainnet.s.sol</code>, deferring to each coin's own listed
+  description where one exists:</strong> CULT from coinranking's "about" copy (Milady Cult Coin, Milady
+  Maker's ecosystem token); SPX6900 from CoinGecko's own line ("a cultural memecoin... satirical...
+  challenge to the... S&amp;P 500"); MOG from CoinMarketCap/the project's own framing (community
+  memecoin, fair-launched on Uniswap in 2023). ZAMM has no comparable one-paragraph listed description
+  anywhere checked (CoinGecko, CoinMarketCap, Zerion all came back empty or price-only), so its line
+  stays protocol-technical, sourced from DefiLlama/RootData's write-up of its singleton design. MS2 is
+  this platform's own token, so there is nothing external to defer to; its line is unchanged. Read the
+  new lines in the card above and say if any miss the mark.</p>
+</div>
+
+  <h3>Deploy script — what runs tonight</h3><ul><li><code>01</code> <strong>script/DeployMainnet.s.sol</strong> — The mainnet run itself: the five launch communities (CULT, MS2, SPX6900, MOG, ZAMM), their reference pools, the Safe, the salts, and the live 1% swap tithe.</li><li><code>02</code> <strong>script/DeployCore.sol</strong> — Every contract below is deployed from here, in this order, for every network. Read this to see the actual sequence of what tonight's run does.</li><li><code>03</code> <strong>script/MainnetAddresses.sol</strong> — Every external mainnet address the deploy trusts: WETH, Uniswap, Aave, zRouter, ZAMM, CreateX.</li><li><code>04</code> <strong>script/SepoliaSalts.sol</strong> — The one deployer key and salt set both Sepolia and mainnet share, so the rehearsed addresses carry over. CreateX rejects any other sender.</li><li><code>05</code> <strong>script/DeployTimelock.s.sol</strong> — Stands up the 24h Timelock the Safe governs through, run right after tonight's broadcast.</li><li><code>06</code> <strong>script/MigrateOwnership.s.sol</strong> — The two-phase ownership handover from the deploy key to the Timelock — a 24h Safe proposal, then a deployer-signed execution.</li><li><code>07</code> <strong>script/EnableAlignmentTithe.s.sol</strong> — The second governed call, after the handover, that actually switches the swap tithe on.</li><li><code>08</code> <strong>script/ValidateMainnet.s.sol</strong> — Reads the live deploy back against what this repo says it should be — proxies, owners, presets, vault wiring.</li></ul><h3>Core registries</h3><ul><li><code>09</code> <strong>src/master/MasterRegistry.sol</strong> — The UUPS proxy every registry below deploys behind.</li><li><code>10</code> <strong>src/master/MasterRegistryV1.sol</strong> — The protocol's directory: every factory and vault, registered once, read everywhere.</li><li><code>11</code> <strong>src/treasury/ProtocolTreasuryV1.sol</strong> — Where protocol fees land.</li><li><code>12</code> <strong>src/master/FeaturedQueueManager.sol</strong> — The featured-collections queue, paid in WETH.</li><li><code>13</code> <strong>src/registry/GlobalMessageRegistry.sol</strong> — The platform-wide message feed.</li><li><code>14</code> <strong>src/peripherals/ZAMMReferenceCheckpoint.sol</strong> — Prices a target whose market is a ZAMM pool (ZAMM itself, tonight).</li><li><code>15</code> <strong>src/peripherals/V4PriceCheckpoint.sol</strong> — Prices a target whose market is a hookless V4 pool (MS2, pinned after deploy).</li><li><code>16</code> <strong>src/master/AlignmentRegistryV1.sol</strong> — Names the five alignment targets and their reference prices — the floor every vault's swap checks against. Also where each target's public-facing `description` lives (see the CULT card's note).</li><li><code>17</code> <strong>src/registry/ComponentRegistry.sol</strong> — Approves every wizard-selectable module: gating, LP deployers, staking, metadata.</li><li><code>18</code> <strong>src/registry/ProfileRegistry.sol</strong> — Ownerless account profiles. No proxy, no init, no owner.</li><li><code>19</code> <strong>src/registry/CurationRegistry.sol</strong> — Ownerless curation lists. Anyone publishes one, for nothing.</li><li><code>20</code> <strong>src/master/AlignmentTargetRequestRegistry.sol</strong> — Where a creator requests a new alignment target, with a refundable ETH deposit.</li></ul><h3>Vault infrastructure — the five targets' Uni, ZAMM and Aave vaults</h3><ul><li><code>21</code> <strong>src/peripherals/UniswapVaultPriceValidator.sol</strong> — Guards a vault's swap against a stale or manipulated price.</li><li><code>22</code> <strong>src/shared/RouteAcquirer.sol</strong> — Buys the alignment token through the deepest venue it can find; falls back to each vault's fixed pool.</li><li><code>23</code> <strong>src/vaults/uni/UniAlignmentVaultFactory.sol</strong> — Deploys and owns every Uniswap V4 alignment vault.</li><li><code>24</code> <strong>src/vaults/uni/UniAlignmentVault.sol</strong> — A Uniswap V4 alignment vault for one target — holds the collected fee and converts it to that target's token.</li><li><code>25</code> <strong>src/vaults/zamm/ZAMMAlignmentVaultFactory.sol</strong> — Deploys and owns every ZAMM alignment vault.</li><li><code>26</code> <strong>src/vaults/zamm/ZAMMAlignmentVault.sol</strong> — A ZAMM alignment vault for one target.</li><li><code>27</code> <strong>src/vaults/aave/AlignmentEndowmentVaultFactory.sol</strong> — Deploys the Aave endowment vault for each target — permissionless, user-facing yield vaults.</li><li><code>28</code> <strong>src/vaults/aave/AlignmentEndowmentVault.sol</strong> — Wraps ETH, supplies it to Aave's WETH market, and tracks each depositor's share.</li></ul><h3>ERC404 — the bonding-curve collection factory</h3><ul><li><code>29</code> <strong>src/factories/erc404/ERC404BondingOps.sol</strong> — The bonding-curve math and graduation logic every ERC404 instance delegates into.</li><li><code>30</code> <strong>src/factories/erc404/ERC404BondingInstance.sol</strong> — The clone every bonding-curve collection is — one implementation, cloned per launch.</li><li><code>31</code> <strong>src/factories/erc404/ERC404BondingStorage.sol</strong> — The storage layout the instance and its ops share.</li><li><code>32</code> <strong>src/factories/erc404/LaunchManager.sol</strong> — Holds the NICHE / STANDARD / HYPE launch presets a creator picks from.</li><li><code>33</code> <strong>src/factories/erc404/CurveParamsComputer.sol</strong> — Turns a chosen preset into the curve's actual parameters.</li><li><code>34</code> <strong>src/factories/erc404/ERC404Factory.sol</strong> — Creates a new bonding-curve collection and wires its modules.</li><li><code>35</code> <strong>src/factories/erc404/DeployBondEscrow.sol</strong> — Holds the refundable ETH bond a creator posts to deploy, standalone so the factory itself never holds funds.</li><li><code>36</code> <strong>script/LaunchPresets.sol</strong> — The actual NICHE / STANDARD / HYPE numbers wired into LaunchManager at deploy.</li></ul><h3>ERC1155 — the editions factory</h3><ul><li><code>37</code> <strong>src/factories/erc1155/ERC1155Instance.sol</strong> — The clone every ERC1155 edition collection is.</li><li><code>38</code> <strong>src/factories/erc1155/ERC1155Factory.sol</strong> — Creates a new editions collection.</li><li><code>39</code> <strong>src/factories/erc1155/DynamicPricingModule.sol</strong> — The Dutch/time-based pricing a creator can attach to an edition.</li></ul><h3>Gating and graduation modules</h3><ul><li><code>40</code> <strong>src/gating/MerkleGatingModule.sol</strong> — Per-collection merkle allowlist gating, carrying its own wizard metadata.</li><li><code>41</code> <strong>src/factories/erc404/LiquidityDeployerModule.sol</strong> — Stands up the Uniswap V4 pool a bonding collection graduates into, and seeds the swap-tithe fee config.</li><li><code>42</code> <strong>src/factories/erc404/hooks/UniTitheHookFactory.sol</strong> — Deploys the per-pool hook that takes the live 1% alignment tithe on every swap.</li><li><code>43</code> <strong>src/factories/erc404/hooks/UniAlignmentV4Hook.sol</strong> — The hook itself — immutable fee, baked in at graduation, for good.</li><li><code>44</code> <strong>src/factories/erc404/hooks/HookAddressMiner.sol</strong> — Mines a hook address with the flag bits V4 requires.</li><li><code>45</code> <strong>src/peripherals/AlignmentHookSwapRouter.sol</strong> — The only router that can trade a hooked graduation pool — the canonical aggregator's V4 leg can't name a hook.</li><li><code>46</code> <strong>src/factories/erc404zamm/ZAMMLiquidityDeployerModule.sol</strong> — Stands up the ZAMM pool a bonding collection graduates into, on the networks that have ZAMM.</li><li><code>47</code> <strong>src/factories/erc404/ERC404StakingModule.sol</strong> — Lets holders stake their tokens for a pro-rata share of trading fees.</li></ul><h3>Metadata</h3><ul><li><code>48</code> <strong>src/metadata/MetadataResolverRouter.sol</strong> — Stacks metadata modules behind one resolver — first non-empty wins.</li><li><code>49</code> <strong>src/metadata/MetadataOverlayModule.sol</strong> — Artist-authored overlays: per-id commissions and holder-selectable event waves.</li><li><code>50</code> <strong>src/metadata/TokenTierBandResolver.sol</strong> — Static art for id bands above the mintable supply, frozen at launch.</li></ul><h3>ERC721 and query</h3><ul><li><code>51</code> <strong>src/factories/erc721/ERC721AuctionFactory.sol</strong> — Creates a new ERC721 auction collection.</li><li><code>52</code> <strong>src/factories/erc721/ERC721AuctionInstance.sol</strong> — The clone every auction collection is.</li><li><code>53</code> <strong>src/query/QueryAggregator.sol</strong> — The read-side aggregator the app calls for lists and feeds.</li></ul>
+</main>
+</body>
+</html>

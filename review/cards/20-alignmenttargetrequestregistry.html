@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>src/master/AlignmentTargetRequestRegistry.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 20 of 53 — Core registries</div>
+  <header class="top">
+    <h1>src/master/AlignmentTargetRequestRegistry.sol</h1>
+    <p class="desc">Where a creator requests a new alignment target, with a refundable ETH deposit.</p>
+  </header>
+  
+  <section class="item" data-item="src/master/AlignmentTargetRequestRegistry.sol">
+    <div class="item-meta">312 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.20;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import { Ownable } from "solady/auth/Ownable.sol";</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">import { ReentrancyGuard } from "solady/utils/ReentrancyGuard.sol";</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">import { IAlignmentRegistry } from "./interfaces/IAlignmentRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">/// @dev Minimal read surface for the dup guard. `hasActiveTarget` is AlignmentRegistryV1's exact reverse</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">///      lookup: it scans every target the token is registered under (not just index 0), so the guard is</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">///      precise even when a token has multiple targets and an earlier one is inactive.</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">interface IAlignmentRegistryDup {</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">    function hasActiveTarget(address token) external view returns (bool);</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">/// @title AlignmentTargetRequestRegistry</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">/// @notice Permissionless intake for proposing a new alignment target (a community + its token), with</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">///         admin-only approval. A standalone escrow/queue that sits IN FRONT of AlignmentRegistryV1 —</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">///         it never registers a target itself. On approval the owner reads the request and calls</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code">///         `AlignmentRegistryV1.registerAlignmentTarget` with the proposed data (two transactions; see</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code">///         docs/design/alignment-target-requests.md). Anti-spam is a refundable ETH deposit</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">///         (refunded on approve/expiry, forfeitable to the treasury on spam-reject), mirroring the</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">///         FeaturedQueueManager pay-to-enter idiom.</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">/// @dev Non-upgradeable + Ownable (owner = Safe/Timelock). Deposits are escrowed here while Pending.</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">    // ── Errors ──────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">    error InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">    error InvalidTitle();</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code">    error NoAssets();</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code">    error IncorrectDeposit();</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code">    error QueueFull();</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code">    error NotPending();</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code">    error TokenAlreadyActive();</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code">    error TokenNotInAssets();</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code">    error TargetNotRegistered();</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code">    error TokenNotInTarget();</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code">    error NotExpired();</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">    error NoRefund();</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code">    // ── Types ───────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code">    enum Status {</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code">        None,</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code">        Pending,</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code">        Approved,</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code">        Rejected,</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code">        Expired</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code">    struct Request {</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code">        address requester;</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code">        address token; // primary token — feeds the pool scout + the dup guard</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">        string title;</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">        string description;</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">        string metadataURI;</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">        uint256 deposit; // escrowed while Pending</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">        uint40 submittedAt;</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">        Status status;</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">        uint256 targetId; // set on approval — the target this request was approved against (0 until then)</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">    // ── Storage ─────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">    IAlignmentRegistry public immutable alignmentRegistry;</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">    address public protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">    /// @notice Required ETH deposit to submit (0 disables the deposit). Owner-tuned.</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">    uint256 public requestDeposit;</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">    /// @notice Max simultaneously-Pending requests (anti-DoS bound on the queue).</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">    uint256 public maxPending;</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">    /// @notice A Pending request older than this can be pruned (auto reject + refund). 0 disables.</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">    uint256 public requestTTL;</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">    uint256 public nextRequestId; // 1-based; id 0 is the "none" sentinel</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">    mapping(uint256 =&gt; Request) internal _requests;</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">    mapping(uint256 =&gt; IAlignmentRegistry.AlignmentAsset[]) internal _requestAssets;</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">    /// @notice Pull-payment refund ledger — ETH owed to a requester from an approved / good-faith-</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">    ///         rejected / expired request. Credited by those paths, claimed via `withdrawRefund`, so a</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">    ///         requester that can't receive ETH can never revert an admin action (only its own claim).</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">    mapping(address =&gt; uint256) public refunds;</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">    // Bounded list of Pending ids (swap-and-pop; index is 1-based, 0 = not present).</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">    uint256[] internal _pending;</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">    mapping(uint256 =&gt; uint256) internal _pendingIndex;</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">    // ── Events ──────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">    event RequestSubmitted(</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">        uint256 indexed id, address indexed requester, address indexed token, string title, uint256 deposit</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">    );</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">    event RequestApproved(uint256 indexed id, address indexed requester, uint256 indexed targetId, uint256 refunded);</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">    event RequestRejected(uint256 indexed id, address indexed requester, bool forfeited, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">    event RequestExpired(uint256 indexed id, address indexed requester, uint256 refunded);</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">    event RefundWithdrawn(address indexed to, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">    event RequestDepositUpdated(uint256 newDeposit);</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">    event MaxPendingUpdated(uint256 newMax);</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">    event RequestTTLUpdated(uint256 newTTL);</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">    event ProtocolTreasuryUpdated(address indexed oldTreasury, address indexed newTreasury);</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">    constructor(</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">        address _owner,</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">        IAlignmentRegistry _alignmentRegistry,</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">        address _protocolTreasury,</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">        uint256 _requestDeposit,</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">        uint256 _maxPending,</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">        uint256 _requestTTL</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">    ) {</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">        if (_owner == address(0) || address(_alignmentRegistry) == address(0) || _protocolTreasury == address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">            revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">        _initializeOwner(_owner);</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">        alignmentRegistry = _alignmentRegistry;</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">        protocolTreasury = _protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">        requestDeposit = _requestDeposit;</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code">        maxPending = _maxPending;</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code">        requestTTL = _requestTTL;</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">    // ── Intake (permissionless) ───────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">    /// @notice Propose a new alignment target. Escrows exactly `requestDeposit` ETH.</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">    /// @dev Mirrors AlignmentRegistryV1's own validation (non-empty title, ≥1 asset, nonzero asset</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">    ///      tokens) so registerAlignmentTarget cannot revert on the proposed data at approval.</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">    /// @param token Primary alignment token (used by the admin pool scout + the dup guard)</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">    /// @param title Human title of the community/target</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">    /// @param description Longer description</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">    /// @param metadataURI Off-chain metadata URI</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">    /// @param assets Proposed asset set (≥1; each token nonzero)</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">    /// @return id The new request id</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">    function submitRequest(</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">        address token,</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">        string calldata title,</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">        string calldata description,</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">        string calldata metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">        IAlignmentRegistry.AlignmentAsset[] calldata assets</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">    ) external payable nonReentrant returns (uint256 id) {</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">        if (token == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">        if (bytes(title).length == 0 || bytes(title).length &gt; 256) revert InvalidTitle();</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">        if (assets.length == 0) revert NoAssets();</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">        bool tokenInAssets;</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">        for (uint256 i = 0; i &lt; assets.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">            if (assets[i].token == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">            if (assets[i].token == token) tokenInAssets = true;</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">        // The primary token must be one of the proposed assets, so registering the assets puts THIS</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">        // token in the new target (satisfying approveRequest's token-in-target check) and the</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">        // scout/dup-guard token is a real aligned asset, not arbitrary.</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">        if (!tokenInAssets) revert TokenNotInAssets();</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">        if (msg.value != requestDeposit) revert IncorrectDeposit();</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">        if (_pending.length &gt;= maxPending) revert QueueFull();</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">        if (_tokenHasActiveTarget(token)) revert TokenAlreadyActive();</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">        id = ++nextRequestId;</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">        _requests[id] = Request({</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">            requester: msg.sender,</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">            token: token,</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">            title: title,</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">            description: description,</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">            metadataURI: metadataURI,</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">            deposit: msg.value,</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">            submittedAt: uint40(block.timestamp),</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">            status: Status.Pending,</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">            targetId: 0</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">        for (uint256 i = 0; i &lt; assets.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">            _requestAssets[id].push(assets[i]);</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">        _pending.push(id);</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">        _pendingIndex[id] = _pending.length; // 1-based</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">        emit RequestSubmitted(id, msg.sender, token, title, msg.value);</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">    // ── Admin review (owner) ──────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code">    /// @notice Approve a request against the target that was registered for it, and refund its deposit.</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code">    ///         Does NOT register the target — the owner first calls</span></span>
+<span class="row"><a class="ln" data-n="176" href="#" title="Add a note referencing line 176">176</a><span class="code">    ///         AlignmentRegistryV1.registerAlignmentTarget with this request's data (prefilled by the</span></span>
+<span class="row"><a class="ln" data-n="177" href="#" title="Add a note referencing line 177">177</a><span class="code">    ///         admin UI from getRequest/getRequestAssets), then passes the id it produced here.</span></span>
+<span class="row"><a class="ln" data-n="178" href="#" title="Add a note referencing line 178">178</a><span class="code">    /// @param id The request being approved</span></span>
+<span class="row"><a class="ln" data-n="179" href="#" title="Add a note referencing line 179">179</a><span class="code">    /// @param targetId The alignment target registered for it — recorded on the request and emitted</span></span>
+<span class="row"><a class="ln" data-n="180" href="#" title="Add a note referencing line 180">180</a><span class="code">    /// @dev Approval names the target it was granted for. A token-level check cannot do that: several</span></span>
+<span class="row"><a class="ln" data-n="181" href="#" title="Add a note referencing line 181">181</a><span class="code">    ///      requests may name the same not-yet-active token (`submitRequest` only rejects a token that is</span></span>
+<span class="row"><a class="ln" data-n="182" href="#" title="Add a note referencing line 182">182</a><span class="code">    ///      ALREADY active), so registering one target would make every one of them approvable and the</span></span>
+<span class="row"><a class="ln" data-n="183" href="#" title="Add a note referencing line 183">183</a><span class="code">    ///      receipt would claim a target that the requester's own submission may not have produced.</span></span>
+<span class="row"><a class="ln" data-n="184" href="#" title="Add a note referencing line 184">184</a><span class="code">    function approveRequest(uint256 id, uint256 targetId) external onlyOwner nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="185" href="#" title="Add a note referencing line 185">185</a><span class="code">        Request storage r = _requests[id];</span></span>
+<span class="row"><a class="ln" data-n="186" href="#" title="Add a note referencing line 186">186</a><span class="code">        if (r.status != Status.Pending) revert NotPending();</span></span>
+<span class="row"><a class="ln" data-n="187" href="#" title="Add a note referencing line 187">187</a><span class="code">        // Register-then-approve order: approve means "this became a target, deposit back", so the target</span></span>
+<span class="row"><a class="ln" data-n="188" href="#" title="Add a note referencing line 188">188</a><span class="code">        // must exist first; otherwise an admin could refund and delist a request without registering it.</span></span>
+<span class="row"><a class="ln" data-n="189" href="#" title="Add a note referencing line 189">189</a><span class="code">        // Reject has no such requirement.</span></span>
+<span class="row"><a class="ln" data-n="190" href="#" title="Add a note referencing line 190">190</a><span class="code">        if (!alignmentRegistry.isAlignmentTargetActive(targetId)) revert TargetNotRegistered();</span></span>
+<span class="row"><a class="ln" data-n="191" href="#" title="Add a note referencing line 191">191</a><span class="code">        // The target must be one this request could have produced: its asset set carries the requested token.</span></span>
+<span class="row"><a class="ln" data-n="192" href="#" title="Add a note referencing line 192">192</a><span class="code">        if (!alignmentRegistry.isTokenInTarget(targetId, r.token)) revert TokenNotInTarget();</span></span>
+<span class="row"><a class="ln" data-n="193" href="#" title="Add a note referencing line 193">193</a><span class="code">        r.status = Status.Approved;</span></span>
+<span class="row"><a class="ln" data-n="194" href="#" title="Add a note referencing line 194">194</a><span class="code">        r.targetId = targetId;</span></span>
+<span class="row"><a class="ln" data-n="195" href="#" title="Add a note referencing line 195">195</a><span class="code">        _removePending(id);</span></span>
+<span class="row"><a class="ln" data-n="196" href="#" title="Add a note referencing line 196">196</a><span class="code">        uint256 amount = r.deposit;</span></span>
+<span class="row"><a class="ln" data-n="197" href="#" title="Add a note referencing line 197">197</a><span class="code">        r.deposit = 0;</span></span>
+<span class="row"><a class="ln" data-n="198" href="#" title="Add a note referencing line 198">198</a><span class="code">        if (amount &gt; 0) refunds[r.requester] += amount; // pull-payment (claim via withdrawRefund)</span></span>
+<span class="row"><a class="ln" data-n="199" href="#" title="Add a note referencing line 199">199</a><span class="code">        emit RequestApproved(id, r.requester, targetId, amount);</span></span>
+<span class="row"><a class="ln" data-n="200" href="#" title="Add a note referencing line 200">200</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="201" href="#" title="Add a note referencing line 201">201</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="202" href="#" title="Add a note referencing line 202">202</a><span class="code">    /// @notice Reject a request. `forfeit=true` sends the deposit to the treasury (spam); `forfeit=false`</span></span>
+<span class="row"><a class="ln" data-n="203" href="#" title="Add a note referencing line 203">203</a><span class="code">    ///         refunds the requester (good-faith-but-declined).</span></span>
+<span class="row"><a class="ln" data-n="204" href="#" title="Add a note referencing line 204">204</a><span class="code">    function rejectRequest(uint256 id, bool forfeit) external onlyOwner nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="205" href="#" title="Add a note referencing line 205">205</a><span class="code">        Request storage r = _requests[id];</span></span>
+<span class="row"><a class="ln" data-n="206" href="#" title="Add a note referencing line 206">206</a><span class="code">        if (r.status != Status.Pending) revert NotPending();</span></span>
+<span class="row"><a class="ln" data-n="207" href="#" title="Add a note referencing line 207">207</a><span class="code">        r.status = Status.Rejected;</span></span>
+<span class="row"><a class="ln" data-n="208" href="#" title="Add a note referencing line 208">208</a><span class="code">        _removePending(id);</span></span>
+<span class="row"><a class="ln" data-n="209" href="#" title="Add a note referencing line 209">209</a><span class="code">        uint256 amount = r.deposit;</span></span>
+<span class="row"><a class="ln" data-n="210" href="#" title="Add a note referencing line 210">210</a><span class="code">        r.deposit = 0;</span></span>
+<span class="row"><a class="ln" data-n="211" href="#" title="Add a note referencing line 211">211</a><span class="code">        if (amount &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="212" href="#" title="Add a note referencing line 212">212</a><span class="code">            // Forfeit → straight to the (trusted) treasury; good-faith → pull-payment for the requester.</span></span>
+<span class="row"><a class="ln" data-n="213" href="#" title="Add a note referencing line 213">213</a><span class="code">            // forceSafeTransferETH matches the bond escrow and the overlay module: a treasury that can't</span></span>
+<span class="row"><a class="ln" data-n="214" href="#" title="Add a note referencing line 214">214</a><span class="code">            // take a plain send can never wedge an admin action.</span></span>
+<span class="row"><a class="ln" data-n="215" href="#" title="Add a note referencing line 215">215</a><span class="code">            if (forfeit) SafeTransferLib.forceSafeTransferETH(protocolTreasury, amount);</span></span>
+<span class="row"><a class="ln" data-n="216" href="#" title="Add a note referencing line 216">216</a><span class="code">            else refunds[r.requester] += amount;</span></span>
+<span class="row"><a class="ln" data-n="217" href="#" title="Add a note referencing line 217">217</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="218" href="#" title="Add a note referencing line 218">218</a><span class="code">        emit RequestRejected(id, r.requester, forfeit, amount);</span></span>
+<span class="row"><a class="ln" data-n="219" href="#" title="Add a note referencing line 219">219</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="220" href="#" title="Add a note referencing line 220">220</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="221" href="#" title="Add a note referencing line 221">221</a><span class="code">    // ── Expiry (permissionless anti-DoS) ──────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="222" href="#" title="Add a note referencing line 222">222</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="223" href="#" title="Add a note referencing line 223">223</a><span class="code">    /// @notice Prune a Pending request past its TTL: auto-reject and refund the requester (expiry is not</span></span>
+<span class="row"><a class="ln" data-n="224" href="#" title="Add a note referencing line 224">224</a><span class="code">    ///         spam). Callable by anyone so the queue can't be wedged full by un-acted requests.</span></span>
+<span class="row"><a class="ln" data-n="225" href="#" title="Add a note referencing line 225">225</a><span class="code">    function pruneExpired(uint256 id) external nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="226" href="#" title="Add a note referencing line 226">226</a><span class="code">        Request storage r = _requests[id];</span></span>
+<span class="row"><a class="ln" data-n="227" href="#" title="Add a note referencing line 227">227</a><span class="code">        if (r.status != Status.Pending) revert NotPending();</span></span>
+<span class="row"><a class="ln" data-n="228" href="#" title="Add a note referencing line 228">228</a><span class="code">        if (requestTTL == 0 || block.timestamp &lt;= uint256(r.submittedAt) + requestTTL) revert NotExpired();</span></span>
+<span class="row"><a class="ln" data-n="229" href="#" title="Add a note referencing line 229">229</a><span class="code">        r.status = Status.Expired;</span></span>
+<span class="row"><a class="ln" data-n="230" href="#" title="Add a note referencing line 230">230</a><span class="code">        _removePending(id);</span></span>
+<span class="row"><a class="ln" data-n="231" href="#" title="Add a note referencing line 231">231</a><span class="code">        uint256 amount = r.deposit;</span></span>
+<span class="row"><a class="ln" data-n="232" href="#" title="Add a note referencing line 232">232</a><span class="code">        r.deposit = 0;</span></span>
+<span class="row"><a class="ln" data-n="233" href="#" title="Add a note referencing line 233">233</a><span class="code">        if (amount &gt; 0) refunds[r.requester] += amount; // pull-payment (claim via withdrawRefund)</span></span>
+<span class="row"><a class="ln" data-n="234" href="#" title="Add a note referencing line 234">234</a><span class="code">        emit RequestExpired(id, r.requester, amount);</span></span>
+<span class="row"><a class="ln" data-n="235" href="#" title="Add a note referencing line 235">235</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="236" href="#" title="Add a note referencing line 236">236</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="237" href="#" title="Add a note referencing line 237">237</a><span class="code">    /// @notice Claim ETH owed to the caller from an approved / good-faith-rejected / expired request.</span></span>
+<span class="row"><a class="ln" data-n="238" href="#" title="Add a note referencing line 238">238</a><span class="code">    /// @dev Pull-payment: state cleared before the send (CEI) + nonReentrant. A caller that can't</span></span>
+<span class="row"><a class="ln" data-n="239" href="#" title="Add a note referencing line 239">239</a><span class="code">    ///      receive ETH only reverts its OWN claim — it can never brick an admin action.</span></span>
+<span class="row"><a class="ln" data-n="240" href="#" title="Add a note referencing line 240">240</a><span class="code">    function withdrawRefund() external nonReentrant returns (uint256 amount) {</span></span>
+<span class="row"><a class="ln" data-n="241" href="#" title="Add a note referencing line 241">241</a><span class="code">        amount = refunds[msg.sender];</span></span>
+<span class="row"><a class="ln" data-n="242" href="#" title="Add a note referencing line 242">242</a><span class="code">        if (amount == 0) revert NoRefund();</span></span>
+<span class="row"><a class="ln" data-n="243" href="#" title="Add a note referencing line 243">243</a><span class="code">        refunds[msg.sender] = 0;</span></span>
+<span class="row"><a class="ln" data-n="244" href="#" title="Add a note referencing line 244">244</a><span class="code">        SafeTransferLib.safeTransferETH(msg.sender, amount);</span></span>
+<span class="row"><a class="ln" data-n="245" href="#" title="Add a note referencing line 245">245</a><span class="code">        emit RefundWithdrawn(msg.sender, amount);</span></span>
+<span class="row"><a class="ln" data-n="246" href="#" title="Add a note referencing line 246">246</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">    // ── Views ─────────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">    function getRequest(uint256 id) external view returns (Request memory) {</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">        return _requests[id];</span></span>
+<span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">    function getRequestAssets(uint256 id) external view returns (IAlignmentRegistry.AlignmentAsset[] memory) {</span></span>
+<span class="row"><a class="ln" data-n="255" href="#" title="Add a note referencing line 255">255</a><span class="code">        return _requestAssets[id];</span></span>
+<span class="row"><a class="ln" data-n="256" href="#" title="Add a note referencing line 256">256</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="257" href="#" title="Add a note referencing line 257">257</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="258" href="#" title="Add a note referencing line 258">258</a><span class="code">    /// @notice The current Pending request ids (bounded by maxPending).</span></span>
+<span class="row"><a class="ln" data-n="259" href="#" title="Add a note referencing line 259">259</a><span class="code">    function getPending() external view returns (uint256[] memory) {</span></span>
+<span class="row"><a class="ln" data-n="260" href="#" title="Add a note referencing line 260">260</a><span class="code">        return _pending;</span></span>
+<span class="row"><a class="ln" data-n="261" href="#" title="Add a note referencing line 261">261</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="262" href="#" title="Add a note referencing line 262">262</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="263" href="#" title="Add a note referencing line 263">263</a><span class="code">    function pendingCount() external view returns (uint256) {</span></span>
+<span class="row"><a class="ln" data-n="264" href="#" title="Add a note referencing line 264">264</a><span class="code">        return _pending.length;</span></span>
+<span class="row"><a class="ln" data-n="265" href="#" title="Add a note referencing line 265">265</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="266" href="#" title="Add a note referencing line 266">266</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="267" href="#" title="Add a note referencing line 267">267</a><span class="code">    // ── Config (owner) ─────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="268" href="#" title="Add a note referencing line 268">268</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="269" href="#" title="Add a note referencing line 269">269</a><span class="code">    function setRequestDeposit(uint256 v) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="270" href="#" title="Add a note referencing line 270">270</a><span class="code">        requestDeposit = v;</span></span>
+<span class="row"><a class="ln" data-n="271" href="#" title="Add a note referencing line 271">271</a><span class="code">        emit RequestDepositUpdated(v);</span></span>
+<span class="row"><a class="ln" data-n="272" href="#" title="Add a note referencing line 272">272</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="273" href="#" title="Add a note referencing line 273">273</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="274" href="#" title="Add a note referencing line 274">274</a><span class="code">    function setMaxPending(uint256 v) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="275" href="#" title="Add a note referencing line 275">275</a><span class="code">        maxPending = v;</span></span>
+<span class="row"><a class="ln" data-n="276" href="#" title="Add a note referencing line 276">276</a><span class="code">        emit MaxPendingUpdated(v);</span></span>
+<span class="row"><a class="ln" data-n="277" href="#" title="Add a note referencing line 277">277</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="278" href="#" title="Add a note referencing line 278">278</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="279" href="#" title="Add a note referencing line 279">279</a><span class="code">    function setRequestTTL(uint256 v) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="280" href="#" title="Add a note referencing line 280">280</a><span class="code">        requestTTL = v;</span></span>
+<span class="row"><a class="ln" data-n="281" href="#" title="Add a note referencing line 281">281</a><span class="code">        emit RequestTTLUpdated(v);</span></span>
+<span class="row"><a class="ln" data-n="282" href="#" title="Add a note referencing line 282">282</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">    function setProtocolTreasury(address v) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">        if (v == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">        address old = protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">        protocolTreasury = v;</span></span>
+<span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">        emit ProtocolTreasuryUpdated(old, v);</span></span>
+<span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="290" href="#" title="Add a note referencing line 290">290</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="291" href="#" title="Add a note referencing line 291">291</a><span class="code">    // ── Internal ────────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="292" href="#" title="Add a note referencing line 292">292</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="293" href="#" title="Add a note referencing line 293">293</a><span class="code">    /// @dev Exact dup guard: reject if the token belongs to ANY currently-active alignment target. Delegates</span></span>
+<span class="row"><a class="ln" data-n="294" href="#" title="Add a note referencing line 294">294</a><span class="code">    ///      to the registry's `hasActiveTarget`, which scans every target the token is registered under (not</span></span>
+<span class="row"><a class="ln" data-n="295" href="#" title="Add a note referencing line 295">295</a><span class="code">    ///      just index 0), so a token whose first target is inactive but a later one is active is caught.</span></span>
+<span class="row"><a class="ln" data-n="296" href="#" title="Add a note referencing line 296">296</a><span class="code">    function _tokenHasActiveTarget(address token) internal view returns (bool) {</span></span>
+<span class="row"><a class="ln" data-n="297" href="#" title="Add a note referencing line 297">297</a><span class="code">        return IAlignmentRegistryDup(address(alignmentRegistry)).hasActiveTarget(token);</span></span>
+<span class="row"><a class="ln" data-n="298" href="#" title="Add a note referencing line 298">298</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="299" href="#" title="Add a note referencing line 299">299</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="300" href="#" title="Add a note referencing line 300">300</a><span class="code">    function _removePending(uint256 id) internal {</span></span>
+<span class="row"><a class="ln" data-n="301" href="#" title="Add a note referencing line 301">301</a><span class="code">        uint256 idx = _pendingIndex[id];</span></span>
+<span class="row"><a class="ln" data-n="302" href="#" title="Add a note referencing line 302">302</a><span class="code">        if (idx == 0) return;</span></span>
+<span class="row"><a class="ln" data-n="303" href="#" title="Add a note referencing line 303">303</a><span class="code">        uint256 last = _pending.length;</span></span>
+<span class="row"><a class="ln" data-n="304" href="#" title="Add a note referencing line 304">304</a><span class="code">        if (idx != last) {</span></span>
+<span class="row"><a class="ln" data-n="305" href="#" title="Add a note referencing line 305">305</a><span class="code">            uint256 movedId = _pending[last - 1];</span></span>
+<span class="row"><a class="ln" data-n="306" href="#" title="Add a note referencing line 306">306</a><span class="code">            _pending[idx - 1] = movedId;</span></span>
+<span class="row"><a class="ln" data-n="307" href="#" title="Add a note referencing line 307">307</a><span class="code">            _pendingIndex[movedId] = idx;</span></span>
+<span class="row"><a class="ln" data-n="308" href="#" title="Add a note referencing line 308">308</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="309" href="#" title="Add a note referencing line 309">309</a><span class="code">        _pending.pop();</span></span>
+<span class="row"><a class="ln" data-n="310" href="#" title="Add a note referencing line 310">310</a><span class="code">        delete _pendingIndex[id];</span></span>
+<span class="row"><a class="ln" data-n="311" href="#" title="Add a note referencing line 311">311</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="312" href="#" title="Add a note referencing line 312">312</a><span class="code">}</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on src/master/AlignmentTargetRequestRegistry.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>

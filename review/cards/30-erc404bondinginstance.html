@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>src/factories/erc404/ERC404BondingInstance.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 30 of 53 — ERC404 — the bonding-curve collection factory</div>
+  <header class="top">
+    <h1>src/factories/erc404/ERC404BondingInstance.sol</h1>
+    <p class="desc">The clone every bonding-curve collection is — one implementation, cloned per launch.</p>
+  </header>
+  
+  <section class="item" data-item="src/factories/erc404/ERC404BondingInstance.sol">
+    <div class="item-meta">830 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.24;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import {</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">    ERC404BondingStorage,</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">    RerollFailed,</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">    TierOpFailed,</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">    InvalidBand,</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">    BandIdOverflow,</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">    NothingToClaim,</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">    EscrowReleaseFailed,</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">    BondingEnded,</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">    BondingNotConfigured,</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">    TooEarly,</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">    GatingNotAllowed,</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">    StakingModuleNotSet,</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">    FreeMintFailed,</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">    ClaimFeesFailed,</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">    WithdrawDustFailed,</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code">    StakeFailed,</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code">    UnstakeFailed,</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">    ClaimRewardsFailed,</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">    OnlyFactory,</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">    AlreadyInitialized,</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">    InvalidOwner,</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">    InitProtocolFailed,</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">    SetMetadataURIFailed,</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">    SetContractURIFailed,</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code">    InitFreeMintFailed,</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code">    InitTierBandsFailed,</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code">    InitStakingFailed,</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code">    InitModuleFailed,</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code">    SetAgentDelegationFailed,</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code">    SetAgentDelegationFromFactoryFailed,</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code">    SetBondingOpenTimeFailed,</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code">    SetBondingMaturityTimeFailed,</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code">    SetBondingActiveFailed,</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">    ActivateStakingFailed,</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code">    // Graduation: the body lives on the Ops side, so these are declared in the shared base and</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code">    // re-exported from this file by name.</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code">    AlreadyDeployed,</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code">    NoReserve,</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code">    GraduationFailed</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code">} from "./ERC404BondingStorage.sol";</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code">import { LibString } from "solady/utils/LibString.sol";</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code">import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code">import { SmartTransferLib } from "../../libraries/SmartTransferLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code">import { BondingCurveMath } from "./libraries/BondingCurveMath.sol";</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code">import { ILiquidityDeployerModule, IGraduationSkipNFTTarget } from "../../interfaces/ILiquidityDeployerModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code">import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">import { IGlobalMessageRegistry } from "../../registry/interfaces/IGlobalMessageRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">import {</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">    IInstanceLifecycle,</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">    TYPE_ERC404,</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">    STATE_BONDING,</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">    STATE_PAUSED,</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">    STATE_GRADUATED</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">} from "../../interfaces/IInstanceLifecycle.sol";</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">import { IGatingModule, GatingScope } from "../../gating/IGatingModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">import { IERC404StakingModule } from "../../interfaces/IERC404StakingModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">import { SafeResolverLib } from "../../metadata/SafeResolverLib.sol";</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">// ── Errors ────────────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">// Errors raised by the Ops-side bodies (`BondingEnded`, `BondingNotConfigured`, `TooEarly`,</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">// `GatingNotAllowed`, `FreeMint*`, `StakingModuleNotSet`, `NothingToWithdraw`, `WithdrawFailed`,</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">// `NotInitialized`, `InvalidGlobalMessageRegistry`, `ModuleAlreadySet`, `TimeMustBeInFuture`,</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">// `OpenTimeMustBeSetFirst`, `MaturityMustBeAfterOpenTime`, `OpenTimeNotSet`,</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">// `CannotActivateAfterLiquidityDeployed`, `StakingAlreadyActive`) and the generic per-trampoline</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">// errors are declared in `ERC404BondingStorage.sol`, so both sides compile them. The ones this</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">// contract raises itself are imported above: `AlreadyInitialized`/`InvalidOwner` by `initialize`,</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">// `OnlyFactory` by `initializeMetadata` (`initialize` is first-caller-wins and only records</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">// `factory = msg.sender`, never checks it).</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">error BondingNotActive();</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">error ExceedsBonding();</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">error InsufficientBalance();</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">error InvalidLiquidityDeployer();</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">error InvalidMaxSupply();</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">error InvalidMirror();</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">/// @dev The `ops` delegatecall target has no code. `delegatecall` to a code-less address returns</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">///      SUCCESS and writes nothing, so every trampoline on this contract would be a silent</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">///      no-op — including `initializeProtocol`/`initModule` (called by the factory during</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">///      `createInstance`) and `initTierBands` (the ladder seal). `address(0)` is a subset of this</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">///      check; a non-zero EOA is equally broken. Constructor-only, so it costs no runtime bytes.</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">error InvalidOps();</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">error InvalidRefund();</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">error InvalidVault();</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">error LowETHValue();</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">error MaxCostExceeded();</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">error TransactionExpired();</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">error AmountMustBePositive();</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">error FreeMintNotInitialized();</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">error PurchaseTooSmall();</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">error MetadataAlreadySet();</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">error InvalidDeclaredMaxAllowance();</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">/// @notice Read-side of the ERC404Factory's graduation-carve math. Read live at graduation (not</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">///         snapshotted at create) so owner-tuned market-regime changes (brackets, pool floor) apply to</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">///         every graduation. The bracket/floor math lives in the factory (the DN404 instance has no</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">///         EIP-170 headroom).</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">/// @dev Declared here rather than in the shared base even though `ERC404BondingOps` also needs it</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">///      (it imports the name from this file). The app's binding generator globs this file, so</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">///      the declaration here keeps the generated `ICarveParamsSource` binding.</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">interface ICarveParamsSource {</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">    function effectiveCarveEth(uint256 raise, uint256 declaredMaxBps, uint256 carveRequestBps)</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">        returns (uint256);</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">/**</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code"> * @title ERC404BondingInstance</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code"> * @notice AMM-agnostic ERC404 bonding token. Graduation delegates to an ILiquidityDeployerModule.</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code"> */</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGraduationSkipNFTTarget {</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">    // │         Types           │</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">    /// @dev Factory-computed from profile + nftCount.</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">    struct BondingParams {</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">        uint256 maxSupply;</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">        uint256 unit;</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">        uint256 liquidityReserveBps;</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">        // Creator's immutable disclosure: fraction (bps, &lt;= 10000) of the protocol carve</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">        // allowance this creator may ever take at graduation.</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">        uint16 declaredMaxAllowanceBps;</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">        BondingCurveMath.Params curve;</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">    /// @dev Factory's own config — protocol-controlled.</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">    struct ProtocolParams {</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">        address globalMessageRegistry;</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">        address protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">        address masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">        uint256 bondingFeeBps;</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">        address weth;</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">    // │      State Variables    │</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">    // All instance state lives in the shared `ERC404BondingStorage` base so `ERC404BondingOps`</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">    // inherits a byte-identical layout and runs in this instance's storage under delegatecall.</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">    // Declare no state var here.</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">    // Delegatecall target for the externalized bodies. Immutable: set once in the master</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">    // constructor, no storage slot, no setter. It lives in the master's code, so every EIP-1167</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">    // clone reads this same shared Ops.</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">    address internal immutable _ops;</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">    // ── Events ────────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">    event BondingSale(address indexed user, uint256 amount, uint256 cost, bool isBuy);</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">    event BondingFeePaid(address indexed buyer, uint256 feeAmount);</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">    // `FreeMintClaimed`, `Staked`, `Unstaked`, `StakingRewardsClaimed`, `BondingOpenTimeSet`,</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">    // `BondingMaturityTimeSet`, `BondingActiveChanged`, `AgentDelegationChanged`, `StakingActivated`</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">    // and `ModuleSet` are declared in `ERC404BondingStorage`: their emitters run on the Ops side and</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">    // emit from this instance's address under delegatecall.</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">    // │      Constructor        │</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">    /// @param ops The shared, immutable `ERC404BondingOps` delegatecall target for the externalized</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">    ///        reroll body. Deployed BEFORE the master and passed here; non-upgradeable (no setter).</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">    /// @dev Reverts `InvalidOps` if `ops` carries no code. Every externalized entry point is a</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">    ///      `delegatecall` trampoline whose only failure check is the returned boolean, and a</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">    ///      `delegatecall` to a code-less address returns `true` having written nothing — so a master</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">    ///      built with a bad `ops` would produce launches that report success and are silently broken.</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">    ///      The check runs in creation code, so it adds nothing to the EIP-170 subject</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">    ///      (`deployedBytecode`).</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code">    constructor(address ops) {</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code">        if (ops.code.length == 0) revert InvalidOps();</span></span>
+<span class="row"><a class="ln" data-n="176" href="#" title="Add a note referencing line 176">176</a><span class="code">        _initialized = true;</span></span>
+<span class="row"><a class="ln" data-n="177" href="#" title="Add a note referencing line 177">177</a><span class="code">        _ops = ops;</span></span>
+<span class="row"><a class="ln" data-n="178" href="#" title="Add a note referencing line 178">178</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="179" href="#" title="Add a note referencing line 179">179</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="180" href="#" title="Add a note referencing line 180">180</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="181" href="#" title="Add a note referencing line 181">181</a><span class="code">    // │      Initialize         │</span></span>
+<span class="row"><a class="ln" data-n="182" href="#" title="Add a note referencing line 182">182</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="183" href="#" title="Add a note referencing line 183">183</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="184" href="#" title="Add a note referencing line 184">184</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="185" href="#" title="Add a note referencing line 185">185</a><span class="code">     * @notice Initialize a clone instance. Called by factory immediately after cloning.</span></span>
+<span class="row"><a class="ln" data-n="186" href="#" title="Add a note referencing line 186">186</a><span class="code">     * @dev The DN404 mirror is deployed by the caller (the factory) and passed in. A `new</span></span>
+<span class="row"><a class="ln" data-n="187" href="#" title="Add a note referencing line 187">187</a><span class="code">     *      DN404Mirror` here would inline its ~3,100B of creation code in this contract's runtime</span></span>
+<span class="row"><a class="ln" data-n="188" href="#" title="Add a note referencing line 188">188</a><span class="code">     *      bytecode, and this contract is the EIP-170 subject (every clone is an EIP-1167 proxy in</span></span>
+<span class="row"><a class="ln" data-n="189" href="#" title="Add a note referencing line 189">189</a><span class="code">     *      front of it). `_initializeDN404` links with `caller()`, and the mirror's constructor</span></span>
+<span class="row"><a class="ln" data-n="190" href="#" title="Add a note referencing line 190">190</a><span class="code">     *      records that same address as its `deployer`.</span></span>
+<span class="row"><a class="ln" data-n="191" href="#" title="Add a note referencing line 191">191</a><span class="code">     * @dev Safety of the `mirror` parameter rests on ATOMICITY, not on DN404's own guards</span></span>
+<span class="row"><a class="ln" data-n="192" href="#" title="Add a note referencing line 192">192</a><span class="code">     *      (`SenderNotDeployer` / `AlreadyLinked` protect the mirror, not this instance — a mirror</span></span>
+<span class="row"><a class="ln" data-n="193" href="#" title="Add a note referencing line 193">193</a><span class="code">     *      built with a zero deployer passes both). `ERC404Factory.createInstance` clones and</span></span>
+<span class="row"><a class="ln" data-n="194" href="#" title="Add a note referencing line 194">194</a><span class="code">     *      initializes in one call, so the mirror is always factory-supplied and no external caller</span></span>
+<span class="row"><a class="ln" data-n="195" href="#" title="Add a note referencing line 195">195</a><span class="code">     *      can ever hand a fresh clone a mirror of its own.</span></span>
+<span class="row"><a class="ln" data-n="196" href="#" title="Add a note referencing line 196">196</a><span class="code">     * @param mirror The DN404Mirror the caller just deployed for this instance.</span></span>
+<span class="row"><a class="ln" data-n="197" href="#" title="Add a note referencing line 197">197</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="198" href="#" title="Add a note referencing line 198">198</a><span class="code">    function initialize(</span></span>
+<span class="row"><a class="ln" data-n="199" href="#" title="Add a note referencing line 199">199</a><span class="code">        address owner,</span></span>
+<span class="row"><a class="ln" data-n="200" href="#" title="Add a note referencing line 200">200</a><span class="code">        address vault_,</span></span>
+<span class="row"><a class="ln" data-n="201" href="#" title="Add a note referencing line 201">201</a><span class="code">        BondingParams calldata bonding,</span></span>
+<span class="row"><a class="ln" data-n="202" href="#" title="Add a note referencing line 202">202</a><span class="code">        address _liquidityDeployer,</span></span>
+<span class="row"><a class="ln" data-n="203" href="#" title="Add a note referencing line 203">203</a><span class="code">        address _gatingModule,</span></span>
+<span class="row"><a class="ln" data-n="204" href="#" title="Add a note referencing line 204">204</a><span class="code">        address mirror</span></span>
+<span class="row"><a class="ln" data-n="205" href="#" title="Add a note referencing line 205">205</a><span class="code">    ) external {</span></span>
+<span class="row"><a class="ln" data-n="206" href="#" title="Add a note referencing line 206">206</a><span class="code">        if (_initialized) revert AlreadyInitialized();</span></span>
+<span class="row"><a class="ln" data-n="207" href="#" title="Add a note referencing line 207">207</a><span class="code">        _initialized = true;</span></span>
+<span class="row"><a class="ln" data-n="208" href="#" title="Add a note referencing line 208">208</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="209" href="#" title="Add a note referencing line 209">209</a><span class="code">        if (bonding.maxSupply == 0) revert InvalidMaxSupply();</span></span>
+<span class="row"><a class="ln" data-n="210" href="#" title="Add a note referencing line 210">210</a><span class="code">        if (owner == address(0)) revert InvalidOwner();</span></span>
+<span class="row"><a class="ln" data-n="211" href="#" title="Add a note referencing line 211">211</a><span class="code">        if (vault_ == address(0)) revert InvalidVault();</span></span>
+<span class="row"><a class="ln" data-n="212" href="#" title="Add a note referencing line 212">212</a><span class="code">        if (_liquidityDeployer == address(0)) revert InvalidLiquidityDeployer();</span></span>
+<span class="row"><a class="ln" data-n="213" href="#" title="Add a note referencing line 213">213</a><span class="code">        if (mirror == address(0)) revert InvalidMirror();</span></span>
+<span class="row"><a class="ln" data-n="214" href="#" title="Add a note referencing line 214">214</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="215" href="#" title="Add a note referencing line 215">215</a><span class="code">        _initializeOwner(owner);</span></span>
+<span class="row"><a class="ln" data-n="216" href="#" title="Add a note referencing line 216">216</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="217" href="#" title="Add a note referencing line 217">217</a><span class="code">        factory = msg.sender;</span></span>
+<span class="row"><a class="ln" data-n="218" href="#" title="Add a note referencing line 218">218</a><span class="code">        vault = IAlignmentVault(payable(vault_));</span></span>
+<span class="row"><a class="ln" data-n="219" href="#" title="Add a note referencing line 219">219</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="220" href="#" title="Add a note referencing line 220">220</a><span class="code">        if (bonding.declaredMaxAllowanceBps &gt; 10000) revert InvalidDeclaredMaxAllowance();</span></span>
+<span class="row"><a class="ln" data-n="221" href="#" title="Add a note referencing line 221">221</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="222" href="#" title="Add a note referencing line 222">222</a><span class="code">        maxSupply = bonding.maxSupply;</span></span>
+<span class="row"><a class="ln" data-n="223" href="#" title="Add a note referencing line 223">223</a><span class="code">        liquidityReserve = (bonding.maxSupply * bonding.liquidityReserveBps) / 10000; // round down: slightly less reserved for LP</span></span>
+<span class="row"><a class="ln" data-n="224" href="#" title="Add a note referencing line 224">224</a><span class="code">        curveParams = bonding.curve;</span></span>
+<span class="row"><a class="ln" data-n="225" href="#" title="Add a note referencing line 225">225</a><span class="code">        unit = bonding.unit;</span></span>
+<span class="row"><a class="ln" data-n="226" href="#" title="Add a note referencing line 226">226</a><span class="code">        declaredMaxAllowanceBps = bonding.declaredMaxAllowanceBps;</span></span>
+<span class="row"><a class="ln" data-n="227" href="#" title="Add a note referencing line 227">227</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="228" href="#" title="Add a note referencing line 228">228</a><span class="code">        liquidityDeployer = ILiquidityDeployerModule(_liquidityDeployer);</span></span>
+<span class="row"><a class="ln" data-n="229" href="#" title="Add a note referencing line 229">229</a><span class="code">        gatingModule = IGatingModule(_gatingModule);</span></span>
+<span class="row"><a class="ln" data-n="230" href="#" title="Add a note referencing line 230">230</a><span class="code">        gatingActive = _gatingModule != address(0);</span></span>
+<span class="row"><a class="ln" data-n="231" href="#" title="Add a note referencing line 231">231</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="232" href="#" title="Add a note referencing line 232">232</a><span class="code">        _initializeDN404(bonding.maxSupply, address(this), mirror);</span></span>
+<span class="row"><a class="ln" data-n="233" href="#" title="Add a note referencing line 233">233</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="234" href="#" title="Add a note referencing line 234">234</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="235" href="#" title="Add a note referencing line 235">235</a><span class="code">    // ── Config trampolines ────────────────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="236" href="#" title="Add a note referencing line 236">236</a><span class="code">    // The init/admin/setter bodies below live in the immutable `ERC404BondingOps` and are reached by</span></span>
+<span class="row"><a class="ln" data-n="237" href="#" title="Add a note referencing line 237">237</a><span class="code">    // a discard-returndata `delegatecall` trampoline, so each runs in this instance's storage</span></span>
+<span class="row"><a class="ln" data-n="238" href="#" title="Add a note referencing line 238">238</a><span class="code">    // context. No value moves on any of these paths. For every one of them:</span></span>
+<span class="row"><a class="ln" data-n="239" href="#" title="Add a note referencing line 239">239</a><span class="code">    //   * the selector and parameter types match the Ops function, so raw `msg.data` forwards</span></span>
+<span class="row"><a class="ln" data-n="240" href="#" title="Add a note referencing line 240">240</a><span class="code">    //     verbatim;</span></span>
+<span class="row"><a class="ln" data-n="241" href="#" title="Add a note referencing line 241">241</a><span class="code">    //   * no guard sits on this side — the factory-only check, the owner check in</span></span>
+<span class="row"><a class="ln" data-n="242" href="#" title="Add a note referencing line 242">242</a><span class="code">    //     `setAgentDelegation`, and `_requireOwnerOrAgent` all live on the Ops side, resolving</span></span>
+<span class="row"><a class="ln" data-n="243" href="#" title="Add a note referencing line 243">243</a><span class="code">    //     against the same `msg.sender` (preserved under delegatecall), the same Ownable slot and the</span></span>
+<span class="row"><a class="ln" data-n="244" href="#" title="Add a note referencing line 244">244</a><span class="code">    //     same `masterRegistry`;</span></span>
+<span class="row"><a class="ln" data-n="245" href="#" title="Add a note referencing line 245">245</a><span class="code">    //   * returndata is discarded (bubbling re-triggers the via_ir size cliff), so Ops's specific</span></span>
+<span class="row"><a class="ln" data-n="246" href="#" title="Add a note referencing line 246">246</a><span class="code">    //     revert surfaces as this entry point's generic error; the specific error stays visible in</span></span>
+<span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">    //     traces.</span></span>
+<span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">    // Each entry point has its own generic error, so a failed `createInstance` identifies which init</span></span>
+<span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">    // step broke (`ERC404Factory` calls `initializeProtocol`, `initializeFreeMint`,</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">    // `initializeStaking`, `initModule` and `setAgentDelegationFromFactory` during create).</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">    // `initialize`, `initializeMetadata` and `migrateVault` keep their bodies here. This contract is</span></span>
+<span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">    // the EIP-170 subject, so a body here costs scarce bytes while the same body on the Ops side costs</span></span>
+<span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">    // a bare trampoline.</span></span>
+<span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="255" href="#" title="Add a note referencing line 255">255</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="256" href="#" title="Add a note referencing line 256">256</a><span class="code">     * @notice Set protocol params. Called by factory immediately after initialize().</span></span>
+<span class="row"><a class="ln" data-n="257" href="#" title="Add a note referencing line 257">257</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="258" href="#" title="Add a note referencing line 258">258</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="259" href="#" title="Add a note referencing line 259">259</a><span class="code">    function initializeProtocol(ProtocolParams calldata) external {</span></span>
+<span class="row"><a class="ln" data-n="260" href="#" title="Add a note referencing line 260">260</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="261" href="#" title="Add a note referencing line 261">261</a><span class="code">        if (!ok) revert InitProtocolFailed();</span></span>
+<span class="row"><a class="ln" data-n="262" href="#" title="Add a note referencing line 262">262</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="263" href="#" title="Add a note referencing line 263">263</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="264" href="#" title="Add a note referencing line 264">264</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="265" href="#" title="Add a note referencing line 265">265</a><span class="code">     * @notice Set token name, symbol, styleUri and the two metadata URIs. Called by factory once after</span></span>
+<span class="row"><a class="ln" data-n="266" href="#" title="Add a note referencing line 266">266</a><span class="code">     *         initialize().</span></span>
+<span class="row"><a class="ln" data-n="267" href="#" title="Add a note referencing line 267">267</a><span class="code">     * @param tokenBaseURI_ The per-token base URI `tokenURI(tokenId)` composes against</span></span>
+<span class="row"><a class="ln" data-n="268" href="#" title="Add a note referencing line 268">268</a><span class="code">     *        (`params.tokenBaseURI` at the factory).</span></span>
+<span class="row"><a class="ln" data-n="269" href="#" title="Add a note referencing line 269">269</a><span class="code">     * @param contractURI_ The collection-level ERC-7572 URI — the project document, the same</span></span>
+<span class="row"><a class="ln" data-n="270" href="#" title="Add a note referencing line 270">270</a><span class="code">     *        string the factory hands the master registry at create. Distinct from `tokenBaseURI_`: one</span></span>
+<span class="row"><a class="ln" data-n="271" href="#" title="Add a note referencing line 271">271</a><span class="code">     *        describes the collection, the other is the prefix for every token.</span></span>
+<span class="row"><a class="ln" data-n="272" href="#" title="Add a note referencing line 272">272</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="273" href="#" title="Add a note referencing line 273">273</a><span class="code">    function initializeMetadata(</span></span>
+<span class="row"><a class="ln" data-n="274" href="#" title="Add a note referencing line 274">274</a><span class="code">        string calldata name_,</span></span>
+<span class="row"><a class="ln" data-n="275" href="#" title="Add a note referencing line 275">275</a><span class="code">        string calldata symbol_,</span></span>
+<span class="row"><a class="ln" data-n="276" href="#" title="Add a note referencing line 276">276</a><span class="code">        string calldata styleUri_,</span></span>
+<span class="row"><a class="ln" data-n="277" href="#" title="Add a note referencing line 277">277</a><span class="code">        string calldata tokenBaseURI_,</span></span>
+<span class="row"><a class="ln" data-n="278" href="#" title="Add a note referencing line 278">278</a><span class="code">        string calldata contractURI_</span></span>
+<span class="row"><a class="ln" data-n="279" href="#" title="Add a note referencing line 279">279</a><span class="code">    ) external {</span></span>
+<span class="row"><a class="ln" data-n="280" href="#" title="Add a note referencing line 280">280</a><span class="code">        if (msg.sender != factory) revert OnlyFactory();</span></span>
+<span class="row"><a class="ln" data-n="281" href="#" title="Add a note referencing line 281">281</a><span class="code">        if (bytes(_name).length != 0) revert MetadataAlreadySet();</span></span>
+<span class="row"><a class="ln" data-n="282" href="#" title="Add a note referencing line 282">282</a><span class="code">        _name = name_;</span></span>
+<span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">        _symbol = symbol_;</span></span>
+<span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">        styleUri = styleUri_;</span></span>
+<span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">        metadataURI = tokenBaseURI_;</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">        contractURI = contractURI_;</span></span>
+<span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">    /// @notice Update the PER-TOKEN base URI for `tokenURI(tokenId)`. Owner or delegated agent.</span></span>
+<span class="row"><a class="ln" data-n="290" href="#" title="Add a note referencing line 290">290</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="291" href="#" title="Add a note referencing line 291">291</a><span class="code">    function setMetadataURI(string calldata) external {</span></span>
+<span class="row"><a class="ln" data-n="292" href="#" title="Add a note referencing line 292">292</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="293" href="#" title="Add a note referencing line 293">293</a><span class="code">        if (!ok) revert SetMetadataURIFailed();</span></span>
+<span class="row"><a class="ln" data-n="294" href="#" title="Add a note referencing line 294">294</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="295" href="#" title="Add a note referencing line 295">295</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="296" href="#" title="Add a note referencing line 296">296</a><span class="code">    /// @notice Update the COLLECTION-level ERC-7572 `contractURI`. Owner or delegated agent.</span></span>
+<span class="row"><a class="ln" data-n="297" href="#" title="Add a note referencing line 297">297</a><span class="code">    /// @dev Trampoline to `ERC404BondingOps`, like `setMetadataURI`. Does not touch `metadataURI`: the</span></span>
+<span class="row"><a class="ln" data-n="298" href="#" title="Add a note referencing line 298">298</a><span class="code">    ///      per-token base URI is a separate slot with a separate setter.</span></span>
+<span class="row"><a class="ln" data-n="299" href="#" title="Add a note referencing line 299">299</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="300" href="#" title="Add a note referencing line 300">300</a><span class="code">    function setContractURI(string calldata) external {</span></span>
+<span class="row"><a class="ln" data-n="301" href="#" title="Add a note referencing line 301">301</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="302" href="#" title="Add a note referencing line 302">302</a><span class="code">        if (!ok) revert SetContractURIFailed();</span></span>
+<span class="row"><a class="ln" data-n="303" href="#" title="Add a note referencing line 303">303</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="304" href="#" title="Add a note referencing line 304">304</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="305" href="#" title="Add a note referencing line 305">305</a><span class="code">    /// @notice Set free mint params. Called by factory once after initialize().</span></span>
+<span class="row"><a class="ln" data-n="306" href="#" title="Add a note referencing line 306">306</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="307" href="#" title="Add a note referencing line 307">307</a><span class="code">    function initializeFreeMint(uint256, GatingScope) external {</span></span>
+<span class="row"><a class="ln" data-n="308" href="#" title="Add a note referencing line 308">308</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="309" href="#" title="Add a note referencing line 309">309</a><span class="code">        if (!ok) revert InitFreeMintFailed();</span></span>
+<span class="row"><a class="ln" data-n="310" href="#" title="Add a note referencing line 310">310</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="311" href="#" title="Add a note referencing line 311">311</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="312" href="#" title="Add a note referencing line 312">312</a><span class="code">    /// @notice Seal this instance's Token Tiers ladder. Factory-only, set-once — mutable weights would</span></span>
+<span class="row"><a class="ln" data-n="313" href="#" title="Add a note referencing line 313">313</a><span class="code">    ///         retroactively reprice every outstanding band NFT, so there is no owner setter.</span></span>
+<span class="row"><a class="ln" data-n="314" href="#" title="Add a note referencing line 314">314</a><span class="code">    /// @dev    `bands[i]` describes tier `i + 1`; tier 0 is the implicit ordinary id space `[1..idLimit]`</span></span>
+<span class="row"><a class="ln" data-n="315" href="#" title="Add a note referencing line 315">315</a><span class="code">    ///         with `w_0 = 1` and is never stored. Every band sits above `idLimit` — that makes band</span></span>
+<span class="row"><a class="ln" data-n="316" href="#" title="Add a note referencing line 316">316</a><span class="code">    ///         ids unreachable by ordinary minting (DN404 bounds every auto-minted id with</span></span>
+<span class="row"><a class="ln" data-n="317" href="#" title="Add a note referencing line 317">317</a><span class="code">    ///         `_wrapNFTId(.., idLimit)` where `idLimit = totalSupply / unit`, fixed for this instance's</span></span>
+<span class="row"><a class="ln" data-n="318" href="#" title="Add a note referencing line 318">318</a><span class="code">    ///         life), so a reserved band carves nothing out of the sellable supply. Band size is a</span></span>
+<span class="row"><a class="ln" data-n="319" href="#" title="Add a note referencing line 319">319</a><span class="code">    ///         product choice bounded above by `band_N &lt;= S / w_N` (S = the tier-0 id count), rounded</span></span>
+<span class="row"><a class="ln" data-n="320" href="#" title="Add a note referencing line 320">320</a><span class="code">    ///         down — an uncapped band at exactly `S / w_N` can hold the entire supply if it all</span></span>
+<span class="row"><a class="ln" data-n="321" href="#" title="Add a note referencing line 321">321</a><span class="code">    ///         concentrated there, and a band capped below that is a scarce tier: it can sell out while</span></span>
+<span class="row"><a class="ln" data-n="322" href="#" title="Add a note referencing line 322">322</a><span class="code">    ///         coin remains, so `BandExhausted` is reachable by design on such a band (and reopens as</span></span>
+<span class="row"><a class="ln" data-n="323" href="#" title="Add a note referencing line 323">323</a><span class="code">    ///         holders `mintDown`).</span></span>
+<span class="row"><a class="ln" data-n="324" href="#" title="Add a note referencing line 324">324</a><span class="code">    /// @dev    The seal's invariants (`_tiersSealed` set-once, ascending bands strictly above `idLimit`,</span></span>
+<span class="row"><a class="ln" data-n="325" href="#" title="Add a note referencing line 325">325</a><span class="code">    ///         `weight &gt;= 2`) are load-bearing for the burn-safety hook and are enforced in</span></span>
+<span class="row"><a class="ln" data-n="326" href="#" title="Add a note referencing line 326">326</a><span class="code">    ///         `ERC404BondingOps.initTierBands`: ascending, non-overlapping bands with strictly</span></span>
+<span class="row"><a class="ln" data-n="327" href="#" title="Add a note referencing line 327">327</a><span class="code">    ///         increasing weights.</span></span>
+<span class="row"><a class="ln" data-n="328" href="#" title="Add a note referencing line 328">328</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="329" href="#" title="Add a note referencing line 329">329</a><span class="code">    function initTierBands(TierBand[] calldata) external {</span></span>
+<span class="row"><a class="ln" data-n="330" href="#" title="Add a note referencing line 330">330</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="331" href="#" title="Add a note referencing line 331">331</a><span class="code">        if (!ok) revert InitTierBandsFailed();</span></span>
+<span class="row"><a class="ln" data-n="332" href="#" title="Add a note referencing line 332">332</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="333" href="#" title="Add a note referencing line 333">333</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="334" href="#" title="Add a note referencing line 334">334</a><span class="code">    /// @notice Wire in a staking module. Called by factory after masterRegistry.registerInstance.</span></span>
+<span class="row"><a class="ln" data-n="335" href="#" title="Add a note referencing line 335">335</a><span class="code">    ///         The module is dormant until the owner calls activateStaking().</span></span>
+<span class="row"><a class="ln" data-n="336" href="#" title="Add a note referencing line 336">336</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="337" href="#" title="Add a note referencing line 337">337</a><span class="code">    function initializeStaking(address) external {</span></span>
+<span class="row"><a class="ln" data-n="338" href="#" title="Add a note referencing line 338">338</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="339" href="#" title="Add a note referencing line 339">339</a><span class="code">        if (!ok) revert InitStakingFailed();</span></span>
+<span class="row"><a class="ln" data-n="340" href="#" title="Add a note referencing line 340">340</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="341" href="#" title="Add a note referencing line 341">341</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="342" href="#" title="Add a note referencing line 342">342</a><span class="code">    /// @notice Wire a generic keyed module pointer (e.g. METADATA_RESOLVER). Factory-only, set-once</span></span>
+<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">    ///         per role — the resolution mechanism is sealed at construction (ADR-0006/0007). The</span></span>
+<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">    ///         factory registry-validates `m` before calling; the read path stays defensive (try/catch).</span></span>
+<span class="row"><a class="ln" data-n="345" href="#" title="Add a note referencing line 345">345</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="346" href="#" title="Add a note referencing line 346">346</a><span class="code">    function initModule(bytes32, address) external {</span></span>
+<span class="row"><a class="ln" data-n="347" href="#" title="Add a note referencing line 347">347</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="348" href="#" title="Add a note referencing line 348">348</a><span class="code">        if (!ok) revert InitModuleFailed();</span></span>
+<span class="row"><a class="ln" data-n="349" href="#" title="Add a note referencing line 349">349</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="350" href="#" title="Add a note referencing line 350">350</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="351" href="#" title="Add a note referencing line 351">351</a><span class="code">    /// @notice Expose the NFT owner so metadata modules can authorize holder writes.</span></span>
+<span class="row"><a class="ln" data-n="352" href="#" title="Add a note referencing line 352">352</a><span class="code">    /// @dev DN404 tracks this internally and only the mirror exposes it. Reverts on unminted</span></span>
+<span class="row"><a class="ln" data-n="353" href="#" title="Add a note referencing line 353">353</a><span class="code">    ///      ids (TokenDoesNotExist) — correct for holder-write auth (can't act on a nonexistent token).</span></span>
+<span class="row"><a class="ln" data-n="354" href="#" title="Add a note referencing line 354">354</a><span class="code">    function ownerOf(uint256 id) public view returns (address) {</span></span>
+<span class="row"><a class="ln" data-n="355" href="#" title="Add a note referencing line 355">355</a><span class="code">        return _ownerOf(id);</span></span>
+<span class="row"><a class="ln" data-n="356" href="#" title="Add a note referencing line 356">356</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="357" href="#" title="Add a note referencing line 357">357</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="358" href="#" title="Add a note referencing line 358">358</a><span class="code">    /// @notice Toggle agent delegation for this instance</span></span>
+<span class="row"><a class="ln" data-n="359" href="#" title="Add a note referencing line 359">359</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="360" href="#" title="Add a note referencing line 360">360</a><span class="code">    function setAgentDelegation(bool) external {</span></span>
+<span class="row"><a class="ln" data-n="361" href="#" title="Add a note referencing line 361">361</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="362" href="#" title="Add a note referencing line 362">362</a><span class="code">        if (!ok) revert SetAgentDelegationFailed();</span></span>
+<span class="row"><a class="ln" data-n="363" href="#" title="Add a note referencing line 363">363</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="364" href="#" title="Add a note referencing line 364">364</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="365" href="#" title="Add a note referencing line 365">365</a><span class="code">    /// @notice Called by factory to enable delegation for agent-created instances</span></span>
+<span class="row"><a class="ln" data-n="366" href="#" title="Add a note referencing line 366">366</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="367" href="#" title="Add a note referencing line 367">367</a><span class="code">    function setAgentDelegationFromFactory() external {</span></span>
+<span class="row"><a class="ln" data-n="368" href="#" title="Add a note referencing line 368">368</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="369" href="#" title="Add a note referencing line 369">369</a><span class="code">        if (!ok) revert SetAgentDelegationFromFactoryFailed();</span></span>
+<span class="row"><a class="ln" data-n="370" href="#" title="Add a note referencing line 370">370</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="371" href="#" title="Add a note referencing line 371">371</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="372" href="#" title="Add a note referencing line 372">372</a><span class="code">    /// @notice Claim one free mint (= 1 NFT worth of tokens) at zero ETH cost.</span></span>
+<span class="row"><a class="ln" data-n="373" href="#" title="Add a note referencing line 373">373</a><span class="code">    /// @dev Discard-returndata delegatecall trampoline to `ERC404BondingOps`, like `rerollSelectedNFTs`.</span></span>
+<span class="row"><a class="ln" data-n="374" href="#" title="Add a note referencing line 374">374</a><span class="code">    ///      The selector/param types must match `claimFreeMint(bytes)` so raw `msg.data` forwards</span></span>
+<span class="row"><a class="ln" data-n="375" href="#" title="Add a note referencing line 375">375</a><span class="code">    ///      verbatim. Ops's specific reverts (`FreeMintDisabled`, `FreeMintExhausted`,</span></span>
+<span class="row"><a class="ln" data-n="376" href="#" title="Add a note referencing line 376">376</a><span class="code">    ///      `GatingNotAllowed`, ...) surface as the generic `FreeMintFailed()`; the specifics stay</span></span>
+<span class="row"><a class="ln" data-n="377" href="#" title="Add a note referencing line 377">377</a><span class="code">    ///      visible in traces. No `nonReentrant` here — the guard lives on the Ops side and engages via</span></span>
+<span class="row"><a class="ln" data-n="378" href="#" title="Add a note referencing line 378">378</a><span class="code">    ///      the shared fixed slot under delegatecall; guarding both ends would self-revert.</span></span>
+<span class="row"><a class="ln" data-n="379" href="#" title="Add a note referencing line 379">379</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="380" href="#" title="Add a note referencing line 380">380</a><span class="code">    function claimFreeMint(bytes calldata) external {</span></span>
+<span class="row"><a class="ln" data-n="381" href="#" title="Add a note referencing line 381">381</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="382" href="#" title="Add a note referencing line 382">382</a><span class="code">        if (!ok) revert FreeMintFailed();</span></span>
+<span class="row"><a class="ln" data-n="383" href="#" title="Add a note referencing line 383">383</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="384" href="#" title="Add a note referencing line 384">384</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="385" href="#" title="Add a note referencing line 385">385</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="386" href="#" title="Add a note referencing line 386">386</a><span class="code">    // │    Owner Functions      │</span></span>
+<span class="row"><a class="ln" data-n="387" href="#" title="Add a note referencing line 387">387</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="388" href="#" title="Add a note referencing line 388">388</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="389" href="#" title="Add a note referencing line 389">389</a><span class="code">    // `_requireOwnerOrAgent()` lives in the shared `ERC404BondingStorage` base so the Ops side and</span></span>
+<span class="row"><a class="ln" data-n="390" href="#" title="Add a note referencing line 390">390</a><span class="code">    // this contract compile the identical gate.</span></span>
+<span class="row"><a class="ln" data-n="391" href="#" title="Add a note referencing line 391">391</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="392" href="#" title="Add a note referencing line 392">392</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="393" href="#" title="Add a note referencing line 393">393</a><span class="code">    function setBondingOpenTime(uint256) external {</span></span>
+<span class="row"><a class="ln" data-n="394" href="#" title="Add a note referencing line 394">394</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="395" href="#" title="Add a note referencing line 395">395</a><span class="code">        if (!ok) revert SetBondingOpenTimeFailed();</span></span>
+<span class="row"><a class="ln" data-n="396" href="#" title="Add a note referencing line 396">396</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="397" href="#" title="Add a note referencing line 397">397</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="398" href="#" title="Add a note referencing line 398">398</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="399" href="#" title="Add a note referencing line 399">399</a><span class="code">    function setBondingMaturityTime(uint256) external {</span></span>
+<span class="row"><a class="ln" data-n="400" href="#" title="Add a note referencing line 400">400</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="401" href="#" title="Add a note referencing line 401">401</a><span class="code">        if (!ok) revert SetBondingMaturityTimeFailed();</span></span>
+<span class="row"><a class="ln" data-n="402" href="#" title="Add a note referencing line 402">402</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="403" href="#" title="Add a note referencing line 403">403</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="404" href="#" title="Add a note referencing line 404">404</a><span class="code">    /// @dev `StateChanged` is emitted from Ops's qualified `emit IInstanceLifecycle.StateChanged`; the</span></span>
+<span class="row"><a class="ln" data-n="405" href="#" title="Add a note referencing line 405">405</a><span class="code">    ///      emitting address is this instance under delegatecall.</span></span>
+<span class="row"><a class="ln" data-n="406" href="#" title="Add a note referencing line 406">406</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="407" href="#" title="Add a note referencing line 407">407</a><span class="code">    function setBondingActive(bool) external {</span></span>
+<span class="row"><a class="ln" data-n="408" href="#" title="Add a note referencing line 408">408</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="409" href="#" title="Add a note referencing line 409">409</a><span class="code">        if (!ok) revert SetBondingActiveFailed();</span></span>
+<span class="row"><a class="ln" data-n="410" href="#" title="Add a note referencing line 410">410</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="411" href="#" title="Add a note referencing line 411">411</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="412" href="#" title="Add a note referencing line 412">412</a><span class="code">    /// @notice Set the collection's cosmetic style pointer.</span></span>
+<span class="row"><a class="ln" data-n="413" href="#" title="Add a note referencing line 413">413</a><span class="code">    /// @dev The one config body kept here rather than on the Ops side: `ERC404BondingOps` is the</span></span>
+<span class="row"><a class="ln" data-n="414" href="#" title="Add a note referencing line 414">414</a><span class="code">    ///      contract against the EIP-170 ceiling (the diet gate holds a 500-byte floor under its</span></span>
+<span class="row"><a class="ln" data-n="415" href="#" title="Add a note referencing line 415">415</a><span class="code">    ///      headroom), while this contract has thousands of bytes free. `styleUri` is a cosmetic</span></span>
+<span class="row"><a class="ln" data-n="416" href="#" title="Add a note referencing line 416">416</a><span class="code">    ///      pointer with no protocol meaning, no ordering constraint and no interaction with any</span></span>
+<span class="row"><a class="ln" data-n="417" href="#" title="Add a note referencing line 417">417</a><span class="code">    ///      other entry point.</span></span>
+<span class="row"><a class="ln" data-n="418" href="#" title="Add a note referencing line 418">418</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="419" href="#" title="Add a note referencing line 419">419</a><span class="code">    ///      Being in-instance, an unauthorized caller gets `Unauthorized` verbatim rather than a</span></span>
+<span class="row"><a class="ln" data-n="420" href="#" title="Add a note referencing line 420">420</a><span class="code">    ///      generic trampoline error, as with `migrateVault`.</span></span>
+<span class="row"><a class="ln" data-n="421" href="#" title="Add a note referencing line 421">421</a><span class="code">    function setStyle(string memory uri) external {</span></span>
+<span class="row"><a class="ln" data-n="422" href="#" title="Add a note referencing line 422">422</a><span class="code">        _requireOwnerOrAgent();</span></span>
+<span class="row"><a class="ln" data-n="423" href="#" title="Add a note referencing line 423">423</a><span class="code">        styleUri = uri;</span></span>
+<span class="row"><a class="ln" data-n="424" href="#" title="Add a note referencing line 424">424</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="425" href="#" title="Add a note referencing line 425">425</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="426" href="#" title="Add a note referencing line 426">426</a><span class="code">    function migrateVault(address newVault) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="427" href="#" title="Add a note referencing line 427">427</a><span class="code">        vault = IAlignmentVault(payable(newVault));</span></span>
+<span class="row"><a class="ln" data-n="428" href="#" title="Add a note referencing line 428">428</a><span class="code">        masterRegistry.migrateVault(address(this), newVault);</span></span>
+<span class="row"><a class="ln" data-n="429" href="#" title="Add a note referencing line 429">429</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="430" href="#" title="Add a note referencing line 430">430</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="431" href="#" title="Add a note referencing line 431">431</a><span class="code">    /// @notice Activate staking for this instance. Irreversible. Requires stakingModule to be set.</span></span>
+<span class="row"><a class="ln" data-n="432" href="#" title="Add a note referencing line 432">432</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="433" href="#" title="Add a note referencing line 433">433</a><span class="code">    function activateStaking() external {</span></span>
+<span class="row"><a class="ln" data-n="434" href="#" title="Add a note referencing line 434">434</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="435" href="#" title="Add a note referencing line 435">435</a><span class="code">        if (!ok) revert ActivateStakingFailed();</span></span>
+<span class="row"><a class="ln" data-n="436" href="#" title="Add a note referencing line 436">436</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="437" href="#" title="Add a note referencing line 437">437</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="438" href="#" title="Add a note referencing line 438">438</a><span class="code">    /// @notice Pull fees from every vault registered to this instance and settle the staking stream.</span></span>
+<span class="row"><a class="ln" data-n="439" href="#" title="Add a note referencing line 439">439</a><span class="code">    /// @dev Body in `ERC404BondingOps`. `onlyOwner` and `nonReentrant` live on the Ops side, and</span></span>
+<span class="row"><a class="ln" data-n="440" href="#" title="Add a note referencing line 440">440</a><span class="code">    ///      `msg.sender` is preserved under `delegatecall`, so `onlyOwner` resolves against the same</span></span>
+<span class="row"><a class="ln" data-n="441" href="#" title="Add a note referencing line 441">441</a><span class="code">    ///      caller and Ownable slot. A non-owner call reverts as the generic `ClaimFeesFailed()`.</span></span>
+<span class="row"><a class="ln" data-n="442" href="#" title="Add a note referencing line 442">442</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="443" href="#" title="Add a note referencing line 443">443</a><span class="code">    function claimAllFees() external {</span></span>
+<span class="row"><a class="ln" data-n="444" href="#" title="Add a note referencing line 444">444</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="445" href="#" title="Add a note referencing line 445">445</a><span class="code">        if (!ok) revert ClaimFeesFailed();</span></span>
+<span class="row"><a class="ln" data-n="446" href="#" title="Add a note referencing line 446">446</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="447" href="#" title="Add a note referencing line 447">447</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="448" href="#" title="Add a note referencing line 448">448</a><span class="code">    /// @notice Recover ETH held by the instance that is NOT part of the bonding `reserve`.</span></span>
+<span class="row"><a class="ln" data-n="449" href="#" title="Add a note referencing line 449">449</a><span class="code">    /// @dev Body in `ERC404BondingOps`; the locked-liability guard (`reserve + stakingReserve`) lives</span></span>
+<span class="row"><a class="ln" data-n="450" href="#" title="Add a note referencing line 450">450</a><span class="code">    ///      there and reads this instance's storage under delegatecall. Owner gate and reentrancy</span></span>
+<span class="row"><a class="ln" data-n="451" href="#" title="Add a note referencing line 451">451</a><span class="code">    ///      guard are on the Ops side.</span></span>
+<span class="row"><a class="ln" data-n="452" href="#" title="Add a note referencing line 452">452</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="453" href="#" title="Add a note referencing line 453">453</a><span class="code">    function withdrawDust() external {</span></span>
+<span class="row"><a class="ln" data-n="454" href="#" title="Add a note referencing line 454">454</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="455" href="#" title="Add a note referencing line 455">455</a><span class="code">        if (!ok) revert WithdrawDustFailed();</span></span>
+<span class="row"><a class="ln" data-n="456" href="#" title="Add a note referencing line 456">456</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="457" href="#" title="Add a note referencing line 457">457</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="458" href="#" title="Add a note referencing line 458">458</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="459" href="#" title="Add a note referencing line 459">459</a><span class="code">    // │   Staking Functions     │</span></span>
+<span class="row"><a class="ln" data-n="460" href="#" title="Add a note referencing line 460">460</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="461" href="#" title="Add a note referencing line 461">461</a><span class="code">    // All three bodies live in `ERC404BondingOps` behind the discard-returndata trampoline.</span></span>
+<span class="row"><a class="ln" data-n="462" href="#" title="Add a note referencing line 462">462</a><span class="code">    // `msg.sender` is preserved under `delegatecall`, so every staker-keyed module call</span></span>
+<span class="row"><a class="ln" data-n="463" href="#" title="Add a note referencing line 463">463</a><span class="code">    // (`recordStake` / `recordUnstake` / `computeClaim`) is keyed to the caller, and the ETH payout</span></span>
+<span class="row"><a class="ln" data-n="464" href="#" title="Add a note referencing line 464">464</a><span class="code">    // leaves this instance's balance.</span></span>
+<span class="row"><a class="ln" data-n="465" href="#" title="Add a note referencing line 465">465</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="466" href="#" title="Add a note referencing line 466">466</a><span class="code">    /// @notice Stake `amount` tokens. Tokens are held by this contract while staked.</span></span>
+<span class="row"><a class="ln" data-n="467" href="#" title="Add a note referencing line 467">467</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="468" href="#" title="Add a note referencing line 468">468</a><span class="code">    function stake(uint256) external {</span></span>
+<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="470" href="#" title="Add a note referencing line 470">470</a><span class="code">        if (!ok) revert StakeFailed();</span></span>
+<span class="row"><a class="ln" data-n="471" href="#" title="Add a note referencing line 471">471</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="472" href="#" title="Add a note referencing line 472">472</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="473" href="#" title="Add a note referencing line 473">473</a><span class="code">    /// @notice Unstake `amount` tokens and auto-claim any pending ETH rewards.</span></span>
+<span class="row"><a class="ln" data-n="474" href="#" title="Add a note referencing line 474">474</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="475" href="#" title="Add a note referencing line 475">475</a><span class="code">    function unstake(uint256) external {</span></span>
+<span class="row"><a class="ln" data-n="476" href="#" title="Add a note referencing line 476">476</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="477" href="#" title="Add a note referencing line 477">477</a><span class="code">        if (!ok) revert UnstakeFailed();</span></span>
+<span class="row"><a class="ln" data-n="478" href="#" title="Add a note referencing line 478">478</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="479" href="#" title="Add a note referencing line 479">479</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="480" href="#" title="Add a note referencing line 480">480</a><span class="code">    /// @notice Claim pending ETH staking rewards without unstaking.</span></span>
+<span class="row"><a class="ln" data-n="481" href="#" title="Add a note referencing line 481">481</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="482" href="#" title="Add a note referencing line 482">482</a><span class="code">    function claimStakingRewards() external {</span></span>
+<span class="row"><a class="ln" data-n="483" href="#" title="Add a note referencing line 483">483</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="484" href="#" title="Add a note referencing line 484">484</a><span class="code">        if (!ok) revert ClaimRewardsFailed();</span></span>
+<span class="row"><a class="ln" data-n="485" href="#" title="Add a note referencing line 485">485</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="486" href="#" title="Add a note referencing line 486">486</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="487" href="#" title="Add a note referencing line 487">487</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="488" href="#" title="Add a note referencing line 488">488</a><span class="code">    // │    Buy/Sell Functions   │</span></span>
+<span class="row"><a class="ln" data-n="489" href="#" title="Add a note referencing line 489">489</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="490" href="#" title="Add a note referencing line 490">490</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="491" href="#" title="Add a note referencing line 491">491</a><span class="code">    // slither-disable-next-line reentrancy-benign,reentrancy-no-eth,timestamp</span></span>
+<span class="row"><a class="ln" data-n="492" href="#" title="Add a note referencing line 492">492</a><span class="code">    function buyBonding(</span></span>
+<span class="row"><a class="ln" data-n="493" href="#" title="Add a note referencing line 493">493</a><span class="code">        uint256 amount,</span></span>
+<span class="row"><a class="ln" data-n="494" href="#" title="Add a note referencing line 494">494</a><span class="code">        uint256 maxCost,</span></span>
+<span class="row"><a class="ln" data-n="495" href="#" title="Add a note referencing line 495">495</a><span class="code">        bool mintNFT,</span></span>
+<span class="row"><a class="ln" data-n="496" href="#" title="Add a note referencing line 496">496</a><span class="code">        bytes calldata gatingData, // module payload: password hash, or merkle (tierId, maxQty, proof)</span></span>
+<span class="row"><a class="ln" data-n="497" href="#" title="Add a note referencing line 497">497</a><span class="code">        bytes calldata messageData,</span></span>
+<span class="row"><a class="ln" data-n="498" href="#" title="Add a note referencing line 498">498</a><span class="code">        uint256 deadline</span></span>
+<span class="row"><a class="ln" data-n="499" href="#" title="Add a note referencing line 499">499</a><span class="code">    ) external payable nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="500" href="#" title="Add a note referencing line 500">500</a><span class="code">        if (deadline != 0 &amp;&amp; block.timestamp &gt; deadline) revert TransactionExpired();</span></span>
+<span class="row"><a class="ln" data-n="501" href="#" title="Add a note referencing line 501">501</a><span class="code">        if (!bondingActive) revert BondingNotActive();</span></span>
+<span class="row"><a class="ln" data-n="502" href="#" title="Add a note referencing line 502">502</a><span class="code">        // bondingOpenTime is the open reference for every cohort: no ETH is taken before it, gated or</span></span>
+<span class="row"><a class="ln" data-n="503" href="#" title="Add a note referencing line 503">503</a><span class="code">        // not. A `&lt;` comparison, so an unset (zero) open time reads as open.</span></span>
+<span class="row"><a class="ln" data-n="504" href="#" title="Add a note referencing line 504">504</a><span class="code">        if (block.timestamp &lt; bondingOpenTime) revert TooEarly();</span></span>
+<span class="row"><a class="ln" data-n="505" href="#" title="Add a note referencing line 505">505</a><span class="code">        if (graduated) revert BondingEnded();</span></span>
+<span class="row"><a class="ln" data-n="506" href="#" title="Add a note referencing line 506">506</a><span class="code">        if (totalBondingSupply + amount &gt; maxSupply - liquidityReserve - (freeMintAllocation * unit)) {</span></span>
+<span class="row"><a class="ln" data-n="507" href="#" title="Add a note referencing line 507">507</a><span class="code">            revert ExceedsBonding();</span></span>
+<span class="row"><a class="ln" data-n="508" href="#" title="Add a note referencing line 508">508</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="509" href="#" title="Add a note referencing line 509">509</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="510" href="#" title="Add a note referencing line 510">510</a><span class="code">        // Gating (address(0) or gatingActive==false = open). Single curve → editionId 0;</span></span>
+<span class="row"><a class="ln" data-n="511" href="#" title="Add a note referencing line 511">511</a><span class="code">        // gatingData carries the raw module payload.</span></span>
+<span class="row"><a class="ln" data-n="512" href="#" title="Add a note referencing line 512">512</a><span class="code">        if (address(gatingModule) != address(0) &amp;&amp; gatingActive &amp;&amp; gatingScope != GatingScope.FREE_MINT_ONLY) {</span></span>
+<span class="row"><a class="ln" data-n="513" href="#" title="Add a note referencing line 513">513</a><span class="code">            (bool allowed, bool permanent) = gatingModule.canMint(msg.sender, 0, amount, bondingOpenTime, gatingData);</span></span>
+<span class="row"><a class="ln" data-n="514" href="#" title="Add a note referencing line 514">514</a><span class="code">            if (!allowed) revert GatingNotAllowed();</span></span>
+<span class="row"><a class="ln" data-n="515" href="#" title="Add a note referencing line 515">515</a><span class="code">            if (permanent) gatingActive = false;</span></span>
+<span class="row"><a class="ln" data-n="516" href="#" title="Add a note referencing line 516">516</a><span class="code">            gatingModule.onMint(msg.sender, 0, amount);</span></span>
+<span class="row"><a class="ln" data-n="517" href="#" title="Add a note referencing line 517">517</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="518" href="#" title="Add a note referencing line 518">518</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="519" href="#" title="Add a note referencing line 519">519</a><span class="code">        uint256 totalCost = BondingCurveMath.calculateCost(curveParams, totalBondingSupply, amount);</span></span>
+<span class="row"><a class="ln" data-n="520" href="#" title="Add a note referencing line 520">520</a><span class="code">        if (totalCost == 0) revert PurchaseTooSmall();</span></span>
+<span class="row"><a class="ln" data-n="521" href="#" title="Add a note referencing line 521">521</a><span class="code">        // No buy-side fee: entering the curve costs exactly the curve price; bondingFeeBps is taken</span></span>
+<span class="row"><a class="ln" data-n="522" href="#" title="Add a note referencing line 522">522</a><span class="code">        // on exit only (see sellBonding).</span></span>
+<span class="row"><a class="ln" data-n="523" href="#" title="Add a note referencing line 523">523</a><span class="code">        if (maxCost &lt; totalCost) revert MaxCostExceeded();</span></span>
+<span class="row"><a class="ln" data-n="524" href="#" title="Add a note referencing line 524">524</a><span class="code">        if (msg.value &lt; totalCost) revert LowETHValue();</span></span>
+<span class="row"><a class="ln" data-n="525" href="#" title="Add a note referencing line 525">525</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="526" href="#" title="Add a note referencing line 526">526</a><span class="code">        bool originalSkipNFT = mintNFT ? getSkipNFT(msg.sender) : false;</span></span>
+<span class="row"><a class="ln" data-n="527" href="#" title="Add a note referencing line 527">527</a><span class="code">        if (originalSkipNFT) {</span></span>
+<span class="row"><a class="ln" data-n="528" href="#" title="Add a note referencing line 528">528</a><span class="code">            _setSkipNFT(msg.sender, false);</span></span>
+<span class="row"><a class="ln" data-n="529" href="#" title="Add a note referencing line 529">529</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="530" href="#" title="Add a note referencing line 530">530</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="531" href="#" title="Add a note referencing line 531">531</a><span class="code">        totalBondingSupply += amount;</span></span>
+<span class="row"><a class="ln" data-n="532" href="#" title="Add a note referencing line 532">532</a><span class="code">        _transfer(address(this), msg.sender, amount);</span></span>
+<span class="row"><a class="ln" data-n="533" href="#" title="Add a note referencing line 533">533</a><span class="code">        reserve += totalCost;</span></span>
+<span class="row"><a class="ln" data-n="534" href="#" title="Add a note referencing line 534">534</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="535" href="#" title="Add a note referencing line 535">535</a><span class="code">        // Revocation must not brick the trade. `postForAction` refuses a caller the registry no longer</span></span>
+<span class="row"><a class="ln" data-n="536" href="#" title="Add a note referencing line 536">536</a><span class="code">        // approves, and `revokeInstance` is exactly that flip, so a bare call would revert a commented</span></span>
+<span class="row"><a class="ln" data-n="537" href="#" title="Add a note referencing line 537">537</a><span class="code">        // buy that succeeds uncommented. Pre-checking only that read keeps the skip narrow: every</span></span>
+<span class="row"><a class="ln" data-n="538" href="#" title="Add a note referencing line 538">538</a><span class="code">        // other `postForAction` revert still reverts the buy.</span></span>
+<span class="row"><a class="ln" data-n="539" href="#" title="Add a note referencing line 539">539</a><span class="code">        if (messageData.length &gt; 0 &amp;&amp; masterRegistry.isInstanceFromApprovedFactory(address(this))) {</span></span>
+<span class="row"><a class="ln" data-n="540" href="#" title="Add a note referencing line 540">540</a><span class="code">            globalMessageRegistry.postForAction(msg.sender, address(this), messageData);</span></span>
+<span class="row"><a class="ln" data-n="541" href="#" title="Add a note referencing line 541">541</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="542" href="#" title="Add a note referencing line 542">542</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="543" href="#" title="Add a note referencing line 543">543</a><span class="code">        if (originalSkipNFT) {</span></span>
+<span class="row"><a class="ln" data-n="544" href="#" title="Add a note referencing line 544">544</a><span class="code">            _setSkipNFT(msg.sender, true);</span></span>
+<span class="row"><a class="ln" data-n="545" href="#" title="Add a note referencing line 545">545</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="546" href="#" title="Add a note referencing line 546">546</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="547" href="#" title="Add a note referencing line 547">547</a><span class="code">        if (msg.value &gt; totalCost) {</span></span>
+<span class="row"><a class="ln" data-n="548" href="#" title="Add a note referencing line 548">548</a><span class="code">            SmartTransferLib.smartTransferETH(msg.sender, msg.value - totalCost, weth);</span></span>
+<span class="row"><a class="ln" data-n="549" href="#" title="Add a note referencing line 549">549</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="550" href="#" title="Add a note referencing line 550">550</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="551" href="#" title="Add a note referencing line 551">551</a><span class="code">        emit BondingSale(msg.sender, amount, totalCost, true);</span></span>
+<span class="row"><a class="ln" data-n="552" href="#" title="Add a note referencing line 552">552</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="553" href="#" title="Add a note referencing line 553">553</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="554" href="#" title="Add a note referencing line 554">554</a><span class="code">    // slither-disable-next-line timestamp</span></span>
+<span class="row"><a class="ln" data-n="555" href="#" title="Add a note referencing line 555">555</a><span class="code">    function sellBonding(</span></span>
+<span class="row"><a class="ln" data-n="556" href="#" title="Add a note referencing line 556">556</a><span class="code">        uint256 amount,</span></span>
+<span class="row"><a class="ln" data-n="557" href="#" title="Add a note referencing line 557">557</a><span class="code">        uint256 minRefund,</span></span>
+<span class="row"><a class="ln" data-n="558" href="#" title="Add a note referencing line 558">558</a><span class="code">        bytes32 passwordHash,</span></span>
+<span class="row"><a class="ln" data-n="559" href="#" title="Add a note referencing line 559">559</a><span class="code">        bytes calldata messageData,</span></span>
+<span class="row"><a class="ln" data-n="560" href="#" title="Add a note referencing line 560">560</a><span class="code">        uint256 deadline</span></span>
+<span class="row"><a class="ln" data-n="561" href="#" title="Add a note referencing line 561">561</a><span class="code">    ) external nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="562" href="#" title="Add a note referencing line 562">562</a><span class="code">        if (deadline != 0 &amp;&amp; block.timestamp &gt; deadline) revert TransactionExpired();</span></span>
+<span class="row"><a class="ln" data-n="563" href="#" title="Add a note referencing line 563">563</a><span class="code">        if (!bondingActive) revert BondingNotActive();</span></span>
+<span class="row"><a class="ln" data-n="564" href="#" title="Add a note referencing line 564">564</a><span class="code">        if (graduated) revert BondingEnded();</span></span>
+<span class="row"><a class="ln" data-n="565" href="#" title="Add a note referencing line 565">565</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="566" href="#" title="Add a note referencing line 566">566</a><span class="code">        // A sell only decreases supply, so the cap is not a sell constraint: a holder who bought</span></span>
+<span class="row"><a class="ln" data-n="567" href="#" title="Add a note referencing line 567">567</a><span class="code">        // exactly to the cap can still sell back down the curve. Strict `&gt;` (never true in practice,</span></span>
+<span class="row"><a class="ln" data-n="568" href="#" title="Add a note referencing line 568">568</a><span class="code">        // since buys cap supply at maxBondingSupply) so reaching the cap exactly does not strand sellers.</span></span>
+<span class="row"><a class="ln" data-n="569" href="#" title="Add a note referencing line 569">569</a><span class="code">        uint256 maxBondingSupply = maxSupply - liquidityReserve - (freeMintAllocation * unit);</span></span>
+<span class="row"><a class="ln" data-n="570" href="#" title="Add a note referencing line 570">570</a><span class="code">        if (totalBondingSupply &gt; maxBondingSupply) revert ExceedsBonding();</span></span>
+<span class="row"><a class="ln" data-n="571" href="#" title="Add a note referencing line 571">571</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="572" href="#" title="Add a note referencing line 572">572</a><span class="code">        uint256 balance = balanceOf(msg.sender);</span></span>
+<span class="row"><a class="ln" data-n="573" href="#" title="Add a note referencing line 573">573</a><span class="code">        if (balance &lt; amount) revert InsufficientBalance();</span></span>
+<span class="row"><a class="ln" data-n="574" href="#" title="Add a note referencing line 574">574</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="575" href="#" title="Add a note referencing line 575">575</a><span class="code">        uint256 refund = BondingCurveMath.calculateRefund(curveParams, totalBondingSupply, amount);</span></span>
+<span class="row"><a class="ln" data-n="576" href="#" title="Add a note referencing line 576">576</a><span class="code">        // Sell fee: bondingFeeBps of the seller's proceeds goes to the protocol treasury; buys are</span></span>
+<span class="row"><a class="ln" data-n="577" href="#" title="Add a note referencing line 577">577</a><span class="code">        // fee-free. Curve solvency is untouched: the full `refund` leaves `reserve`, split between</span></span>
+<span class="row"><a class="ln" data-n="578" href="#" title="Add a note referencing line 578">578</a><span class="code">        // seller and treasury, so reserve == balance is preserved. No treasury set ⇒ no fee.</span></span>
+<span class="row"><a class="ln" data-n="579" href="#" title="Add a note referencing line 579">579</a><span class="code">        uint256 sellFee = protocolTreasury != address(0) ? (refund * bondingFeeBps) / 10000 : 0; // round down: favors seller</span></span>
+<span class="row"><a class="ln" data-n="580" href="#" title="Add a note referencing line 580">580</a><span class="code">        uint256 netRefund = refund - sellFee;</span></span>
+<span class="row"><a class="ln" data-n="581" href="#" title="Add a note referencing line 581">581</a><span class="code">        // minRefund is the seller's slippage floor on what they RECEIVE (net of fee); `reserve` must</span></span>
+<span class="row"><a class="ln" data-n="582" href="#" title="Add a note referencing line 582">582</a><span class="code">        // still cover the gross `refund` it is debited by.</span></span>
+<span class="row"><a class="ln" data-n="583" href="#" title="Add a note referencing line 583">583</a><span class="code">        if (netRefund &lt; minRefund || reserve &lt; refund) revert InvalidRefund();</span></span>
+<span class="row"><a class="ln" data-n="584" href="#" title="Add a note referencing line 584">584</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="585" href="#" title="Add a note referencing line 585">585</a><span class="code">        _transfer(msg.sender, address(this), amount);</span></span>
+<span class="row"><a class="ln" data-n="586" href="#" title="Add a note referencing line 586">586</a><span class="code">        totalBondingSupply -= amount;</span></span>
+<span class="row"><a class="ln" data-n="587" href="#" title="Add a note referencing line 587">587</a><span class="code">        reserve -= refund;</span></span>
+<span class="row"><a class="ln" data-n="588" href="#" title="Add a note referencing line 588">588</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="589" href="#" title="Add a note referencing line 589">589</a><span class="code">        if (sellFee &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="590" href="#" title="Add a note referencing line 590">590</a><span class="code">            SafeTransferLib.safeTransferETH(protocolTreasury, sellFee);</span></span>
+<span class="row"><a class="ln" data-n="591" href="#" title="Add a note referencing line 591">591</a><span class="code">            emit BondingFeePaid(msg.sender, sellFee);</span></span>
+<span class="row"><a class="ln" data-n="592" href="#" title="Add a note referencing line 592">592</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="593" href="#" title="Add a note referencing line 593">593</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="594" href="#" title="Add a note referencing line 594">594</a><span class="code">        // Revocation must not brick the trade; see buyBonding. Every other `postForAction` revert</span></span>
+<span class="row"><a class="ln" data-n="595" href="#" title="Add a note referencing line 595">595</a><span class="code">        // still reverts the sell.</span></span>
+<span class="row"><a class="ln" data-n="596" href="#" title="Add a note referencing line 596">596</a><span class="code">        if (messageData.length &gt; 0 &amp;&amp; masterRegistry.isInstanceFromApprovedFactory(address(this))) {</span></span>
+<span class="row"><a class="ln" data-n="597" href="#" title="Add a note referencing line 597">597</a><span class="code">            globalMessageRegistry.postForAction(msg.sender, address(this), messageData);</span></span>
+<span class="row"><a class="ln" data-n="598" href="#" title="Add a note referencing line 598">598</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="599" href="#" title="Add a note referencing line 599">599</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="600" href="#" title="Add a note referencing line 600">600</a><span class="code">        SmartTransferLib.smartTransferETH(msg.sender, netRefund, weth);</span></span>
+<span class="row"><a class="ln" data-n="601" href="#" title="Add a note referencing line 601">601</a><span class="code">        emit BondingSale(msg.sender, amount, netRefund, false);</span></span>
+<span class="row"><a class="ln" data-n="602" href="#" title="Add a note referencing line 602">602</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="603" href="#" title="Add a note referencing line 603">603</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="604" href="#" title="Add a note referencing line 604">604</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="605" href="#" title="Add a note referencing line 605">605</a><span class="code">    // │   Reroll Functionality  │</span></span>
+<span class="row"><a class="ln" data-n="606" href="#" title="Add a note referencing line 606">606</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="607" href="#" title="Add a note referencing line 607">607</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="608" href="#" title="Add a note referencing line 608">608</a><span class="code">    /// @notice Reroll selected NFTs. The body lives in the immutable `ERC404BondingOps` and is reached</span></span>
+<span class="row"><a class="ln" data-n="609" href="#" title="Add a note referencing line 609">609</a><span class="code">    ///         by a discard-returndata delegatecall, so it runs in this instance's storage context.</span></span>
+<span class="row"><a class="ln" data-n="610" href="#" title="Add a note referencing line 610">610</a><span class="code">    ///         The selector/param types match `rerollSelectedNFTs(uint256,uint256[])` so raw</span></span>
+<span class="row"><a class="ln" data-n="611" href="#" title="Add a note referencing line 611">611</a><span class="code">    ///         `msg.data` forwards verbatim.</span></span>
+<span class="row"><a class="ln" data-n="612" href="#" title="Add a note referencing line 612">612</a><span class="code">    /// @dev    Returndata is discarded: bubbling it (via `bytes memory ret` or inline-asm</span></span>
+<span class="row"><a class="ln" data-n="613" href="#" title="Add a note referencing line 613">613</a><span class="code">    ///         returndatacopy) triggers a via_ir size cliff (+~1.5KB) that breaks the EIP-170 gate.</span></span>
+<span class="row"><a class="ln" data-n="614" href="#" title="Add a note referencing line 614">614</a><span class="code">    ///         Ops's specific reverts (`TokenAmountMustPositive`, ...) surface as the generic</span></span>
+<span class="row"><a class="ln" data-n="615" href="#" title="Add a note referencing line 615">615</a><span class="code">    ///         `RerollFailed()`; the specifics remain visible in traces. No `nonReentrant` here — the</span></span>
+<span class="row"><a class="ln" data-n="616" href="#" title="Add a note referencing line 616">616</a><span class="code">    ///         guard lives on the Ops side and engages via the shared fixed slot under delegatecall;</span></span>
+<span class="row"><a class="ln" data-n="617" href="#" title="Add a note referencing line 617">617</a><span class="code">    ///         guarding both ends would self-revert.</span></span>
+<span class="row"><a class="ln" data-n="618" href="#" title="Add a note referencing line 618">618</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="619" href="#" title="Add a note referencing line 619">619</a><span class="code">    function rerollSelectedNFTs(uint256, uint256[] calldata) external {</span></span>
+<span class="row"><a class="ln" data-n="620" href="#" title="Add a note referencing line 620">620</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="621" href="#" title="Add a note referencing line 621">621</a><span class="code">        if (!ok) revert RerollFailed();</span></span>
+<span class="row"><a class="ln" data-n="622" href="#" title="Add a note referencing line 622">622</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="623" href="#" title="Add a note referencing line 623">623</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="624" href="#" title="Add a note referencing line 624">624</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="625" href="#" title="Add a note referencing line 625">625</a><span class="code">    // │   Token Tiers           │</span></span>
+<span class="row"><a class="ln" data-n="626" href="#" title="Add a note referencing line 626">626</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="627" href="#" title="Add a note referencing line 627">627</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="628" href="#" title="Add a note referencing line 628">628</a><span class="code">    /// @notice Mint up: convert `w_N` units' worth of holdings into one tier-N band NFT.</span></span>
+<span class="row"><a class="ln" data-n="629" href="#" title="Add a note referencing line 629">629</a><span class="code">    /// @dev Same trampoline shape as reroll: the body lives in `ERC404BondingOps` and runs in this</span></span>
+<span class="row"><a class="ln" data-n="630" href="#" title="Add a note referencing line 630">630</a><span class="code">    ///      instance's storage. The selector/param types match `mintUp(uint8,uint256)` so raw</span></span>
+<span class="row"><a class="ln" data-n="631" href="#" title="Add a note referencing line 631">631</a><span class="code">    ///      `msg.data` forwards verbatim. Returndata is discarded (bubbling trips the via_ir size</span></span>
+<span class="row"><a class="ln" data-n="632" href="#" title="Add a note referencing line 632">632</a><span class="code">    ///      cliff), so Ops's specific reverts surface as the generic `TierOpFailed()`; the specifics</span></span>
+<span class="row"><a class="ln" data-n="633" href="#" title="Add a note referencing line 633">633</a><span class="code">    ///      remain visible in traces. No `nonReentrant` here: the guard lives on the Ops side and</span></span>
+<span class="row"><a class="ln" data-n="634" href="#" title="Add a note referencing line 634">634</a><span class="code">    ///      engages via the shared fixed slot; guarding both self-reverts.</span></span>
+<span class="row"><a class="ln" data-n="635" href="#" title="Add a note referencing line 635">635</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="636" href="#" title="Add a note referencing line 636">636</a><span class="code">    function mintUp(uint8, uint256) external {</span></span>
+<span class="row"><a class="ln" data-n="637" href="#" title="Add a note referencing line 637">637</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="638" href="#" title="Add a note referencing line 638">638</a><span class="code">        if (!ok) revert TierOpFailed();</span></span>
+<span class="row"><a class="ln" data-n="639" href="#" title="Add a note referencing line 639">639</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="640" href="#" title="Add a note referencing line 640">640</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="641" href="#" title="Add a note referencing line 641">641</a><span class="code">    /// @notice Mint down: the exact inverse of `mintUp` — the band NFT becomes an ordinary NFT again</span></span>
+<span class="row"><a class="ln" data-n="642" href="#" title="Add a note referencing line 642">642</a><span class="code">    ///         and its escrow returns to the caller's liquid balance. See `mintUp` for the trampoline</span></span>
+<span class="row"><a class="ln" data-n="643" href="#" title="Add a note referencing line 643">643</a><span class="code">    ///         contract.</span></span>
+<span class="row"><a class="ln" data-n="644" href="#" title="Add a note referencing line 644">644</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="645" href="#" title="Add a note referencing line 645">645</a><span class="code">    function mintDown(uint256) external {</span></span>
+<span class="row"><a class="ln" data-n="646" href="#" title="Add a note referencing line 646">646</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="647" href="#" title="Add a note referencing line 647">647</a><span class="code">        if (!ok) revert TierOpFailed();</span></span>
+<span class="row"><a class="ln" data-n="648" href="#" title="Add a note referencing line 648">648</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="649" href="#" title="Add a note referencing line 649">649</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="650" href="#" title="Add a note referencing line 650">650</a><span class="code">    /// @notice A holder's TRUE coin holdings: liquid ERC20 balance plus the coin escrowed behind every</span></span>
+<span class="row"><a class="ln" data-n="651" href="#" title="Add a note referencing line 651">651</a><span class="code">    ///         band NFT they own (`(w_N - 1) * unit` per band id, derived from the id — never stored).</span></span>
+<span class="row"><a class="ln" data-n="652" href="#" title="Add a note referencing line 652">652</a><span class="code">    /// @dev ERC20 `balanceOf` stays the transferable amount, as DN404 defines it. This is the</span></span>
+<span class="row"><a class="ln" data-n="653" href="#" title="Add a note referencing line 653">653</a><span class="code">    ///      aggregate view for UI/indexers, mirroring the staking module's effective-holdings view.</span></span>
+<span class="row"><a class="ln" data-n="654" href="#" title="Add a note referencing line 654">654</a><span class="code">    /// @dev O(ownedLength × bandCount). View only — never call it on a write path.</span></span>
+<span class="row"><a class="ln" data-n="655" href="#" title="Add a note referencing line 655">655</a><span class="code">    function coinBalanceOf(address holder) external view returns (uint256 total) {</span></span>
+<span class="row"><a class="ln" data-n="656" href="#" title="Add a note referencing line 656">656</a><span class="code">        total = balanceOf(holder);</span></span>
+<span class="row"><a class="ln" data-n="657" href="#" title="Add a note referencing line 657">657</a><span class="code">        uint256 n = tierBands.length;</span></span>
+<span class="row"><a class="ln" data-n="658" href="#" title="Add a note referencing line 658">658</a><span class="code">        if (n == 0) return total;</span></span>
+<span class="row"><a class="ln" data-n="659" href="#" title="Add a note referencing line 659">659</a><span class="code">        uint256[] memory ids = _ownedIds(holder, 0, type(uint256).max);</span></span>
+<span class="row"><a class="ln" data-n="660" href="#" title="Add a note referencing line 660">660</a><span class="code">        uint256 u = unit;</span></span>
+<span class="row"><a class="ln" data-n="661" href="#" title="Add a note referencing line 661">661</a><span class="code">        for (uint256 i = 0; i &lt; ids.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="662" href="#" title="Add a note referencing line 662">662</a><span class="code">            // Shared band walk, the same code the burn-safety hook uses to size a release, so this</span></span>
+<span class="row"><a class="ln" data-n="663" href="#" title="Add a note referencing line 663">663</a><span class="code">            // view and the escrow accounting agree on what an id is worth.</span></span>
+<span class="row"><a class="ln" data-n="664" href="#" title="Add a note referencing line 664">664</a><span class="code">            (bool isBand,, uint256 weight) = _bandOf(ids[i]);</span></span>
+<span class="row"><a class="ln" data-n="665" href="#" title="Add a note referencing line 665">665</a><span class="code">            if (isBand) total += (weight - 1) * u;</span></span>
+<span class="row"><a class="ln" data-n="666" href="#" title="Add a note referencing line 666">666</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="667" href="#" title="Add a note referencing line 667">667</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="668" href="#" title="Add a note referencing line 668">668</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="669" href="#" title="Add a note referencing line 669">669</a><span class="code">    /// @notice The ids `holder` owns, IN OWNED-ARRAY ORDER — index 0 first, the tail last.</span></span>
+<span class="row"><a class="ln" data-n="670" href="#" title="Add a note referencing line 670">670</a><span class="code">    /// @dev The order is load-bearing. DN404 reconciles `ownedLength == balance / unit` on every</span></span>
+<span class="row"><a class="ln" data-n="671" href="#" title="Add a note referencing line 671">671</a><span class="code">    ///      debit by burning ids LIFO off the tail of `owned[holder]` (see `ERC404BondingStorage`'s</span></span>
+<span class="row"><a class="ln" data-n="672" href="#" title="Add a note referencing line 672">672</a><span class="code">    ///      `_afterNFTTransfers` note). The mirror exposes no enumeration, and an owned set</span></span>
+<span class="row"><a class="ln" data-n="673" href="#" title="Add a note referencing line 673">673</a><span class="code">    ///      reconstructed from Transfer logs carries no order, so without this view no caller can say</span></span>
+<span class="row"><a class="ln" data-n="674" href="#" title="Add a note referencing line 674">674</a><span class="code">    ///      which pieces a pending debit — including `mintUp`'s escrow leg — will burn.</span></span>
+<span class="row"><a class="ln" data-n="675" href="#" title="Add a note referencing line 675">675</a><span class="code">    /// @dev Reads only state DN404 maintains. Unbounded in `ownedLength`, so it is an off-chain view</span></span>
+<span class="row"><a class="ln" data-n="676" href="#" title="Add a note referencing line 676">676</a><span class="code">    ///      (the DN404 helper it wraps is documented the same way) — never call it on a write path.</span></span>
+<span class="row"><a class="ln" data-n="677" href="#" title="Add a note referencing line 677">677</a><span class="code">    /// @param holder The address to enumerate.</span></span>
+<span class="row"><a class="ln" data-n="678" href="#" title="Add a note referencing line 678">678</a><span class="code">    /// @return ids `holder`'s ids, ordered by their index in `owned[holder]`.</span></span>
+<span class="row"><a class="ln" data-n="679" href="#" title="Add a note referencing line 679">679</a><span class="code">    function ownedIdsOf(address holder) external view returns (uint256[] memory ids) {</span></span>
+<span class="row"><a class="ln" data-n="680" href="#" title="Add a note referencing line 680">680</a><span class="code">        ids = _ownedIds(holder, 0, type(uint256).max);</span></span>
+<span class="row"><a class="ln" data-n="681" href="#" title="Add a note referencing line 681">681</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="682" href="#" title="Add a note referencing line 682">682</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="683" href="#" title="Add a note referencing line 683">683</a><span class="code">    /// @notice Claim coin released by DN404 burning a band NFT you owned.</span></span>
+<span class="row"><a class="ln" data-n="684" href="#" title="Add a note referencing line 684">684</a><span class="code">    /// @dev The counterpart to the `_afterNFTTransfers` burn-safety hook. The hook fires in the middle</span></span>
+<span class="row"><a class="ln" data-n="685" href="#" title="Add a note referencing line 685">685</a><span class="code">    ///      of DN404's own accounting and so never moves value — it only records</span></span>
+<span class="row"><a class="ln" data-n="686" href="#" title="Add a note referencing line 686">686</a><span class="code">    ///      `pendingEscrowRelease`. This is the pull leg, the only place that coin moves.</span></span>
+<span class="row"><a class="ln" data-n="687" href="#" title="Add a note referencing line 687">687</a><span class="code">    ///      Checks-effects-interactions: the credit is zeroed before the transfer, and `nonReentrant`</span></span>
+<span class="row"><a class="ln" data-n="688" href="#" title="Add a note referencing line 688">688</a><span class="code">    ///      holds on top, so a receiver hook that calls back in finds nothing left to claim.</span></span>
+<span class="row"><a class="ln" data-n="689" href="#" title="Add a note referencing line 689">689</a><span class="code">    /// @dev The returned coin re-materializes the holder's tier-0 NFTs through DN404's own mint loop</span></span>
+<span class="row"><a class="ln" data-n="690" href="#" title="Add a note referencing line 690">690</a><span class="code">    ///      (subject to their skipNFT setting).</span></span>
+<span class="row"><a class="ln" data-n="691" href="#" title="Add a note referencing line 691">691</a><span class="code">    function claimReleasedEscrow() external nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="692" href="#" title="Add a note referencing line 692">692</a><span class="code">        uint256 amount = pendingEscrowRelease[msg.sender];</span></span>
+<span class="row"><a class="ln" data-n="693" href="#" title="Add a note referencing line 693">693</a><span class="code">        if (amount == 0) revert NothingToClaim();</span></span>
+<span class="row"><a class="ln" data-n="694" href="#" title="Add a note referencing line 694">694</a><span class="code">        // Solvency assert, not a trust boundary: the coin has sat in this instance's own balance since</span></span>
+<span class="row"><a class="ln" data-n="695" href="#" title="Add a note referencing line 695">695</a><span class="code">        // `mintUp` escrowed it. If it is somehow not here, the tier accounting is broken and paying out</span></span>
+<span class="row"><a class="ln" data-n="696" href="#" title="Add a note referencing line 696">696</a><span class="code">        // would raid the curve's own tokens — revert instead.</span></span>
+<span class="row"><a class="ln" data-n="697" href="#" title="Add a note referencing line 697">697</a><span class="code">        if (balanceOf(address(this)) &lt; amount) revert EscrowReleaseFailed();</span></span>
+<span class="row"><a class="ln" data-n="698" href="#" title="Add a note referencing line 698">698</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="699" href="#" title="Add a note referencing line 699">699</a><span class="code">        pendingEscrowRelease[msg.sender] = 0;</span></span>
+<span class="row"><a class="ln" data-n="700" href="#" title="Add a note referencing line 700">700</a><span class="code">        totalPendingEscrowRelease -= amount;</span></span>
+<span class="row"><a class="ln" data-n="701" href="#" title="Add a note referencing line 701">701</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="702" href="#" title="Add a note referencing line 702">702</a><span class="code">        _transfer(address(this), msg.sender, amount);</span></span>
+<span class="row"><a class="ln" data-n="703" href="#" title="Add a note referencing line 703">703</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="704" href="#" title="Add a note referencing line 704">704</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="705" href="#" title="Add a note referencing line 705">705</a><span class="code">    /// @notice Band ids currently outstanding for tier `tierN` (1-based). Derived, never stored: the</span></span>
+<span class="row"><a class="ln" data-n="706" href="#" title="Add a note referencing line 706">706</a><span class="code">    ///         high-water cursor minus the returned-id stack is the single source of truth.</span></span>
+<span class="row"><a class="ln" data-n="707" href="#" title="Add a note referencing line 707">707</a><span class="code">    function bandOutstanding(uint8 tierN) external view returns (uint256) {</span></span>
+<span class="row"><a class="ln" data-n="708" href="#" title="Add a note referencing line 708">708</a><span class="code">        if (tierN == 0 || tierN &gt; tierBands.length) revert InvalidBand();</span></span>
+<span class="row"><a class="ln" data-n="709" href="#" title="Add a note referencing line 709">709</a><span class="code">        uint256 idx = uint256(tierN) - 1;</span></span>
+<span class="row"><a class="ln" data-n="710" href="#" title="Add a note referencing line 710">710</a><span class="code">        return (bandNextFree[idx] - tierBands[idx].idStart) - bandFreed[idx].length;</span></span>
+<span class="row"><a class="ln" data-n="711" href="#" title="Add a note referencing line 711">711</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="712" href="#" title="Add a note referencing line 712">712</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="713" href="#" title="Add a note referencing line 713">713</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="714" href="#" title="Add a note referencing line 714">714</a><span class="code">    // │  Liquidity Deployment   │</span></span>
+<span class="row"><a class="ln" data-n="715" href="#" title="Add a note referencing line 715">715</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="716" href="#" title="Add a note referencing line 716">716</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="717" href="#" title="Add a note referencing line 717">717</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="718" href="#" title="Add a note referencing line 718">718</a><span class="code">     * @notice Deploy liquidity via the pluggable ILiquidityDeployerModule, optionally taking the</span></span>
+<span class="row"><a class="ln" data-n="719" href="#" title="Add a note referencing line 719">719</a><span class="code">     *         creator carve (tithed 80/19/1 by the module).</span></span>
+<span class="row"><a class="ln" data-n="720" href="#" title="Add a note referencing line 720">720</a><span class="code">     * @dev Owner-only (or delegated agent): graduating a collection to the DEX is a creator action,</span></span>
+<span class="row"><a class="ln" data-n="721" href="#" title="Add a note referencing line 721">721</a><span class="code">     *      not something any passerby can trigger. The bonding-open-time guard applies so a</span></span>
+<span class="row"><a class="ln" data-n="722" href="#" title="Add a note referencing line 722">722</a><span class="code">     *      curve can't be graduated before it opens.</span></span>
+<span class="row"><a class="ln" data-n="723" href="#" title="Add a note referencing line 723">723</a><span class="code">     * @param carveRequestBps Fraction (bps) of the protocol carve allowance the creator takes,</span></span>
+<span class="row"><a class="ln" data-n="724" href="#" title="Add a note referencing line 724">724</a><span class="code">     *        on the same axis as `declaredMaxAllowanceBps`. Effective carve ETH =</span></span>
+<span class="row"><a class="ln" data-n="725" href="#" title="Add a note referencing line 725">725</a><span class="code">     *        min(request, allowance(raise) × declaredMaxAllowanceBps / 10000, headroom above the</span></span>
+<span class="row"><a class="ln" data-n="726" href="#" title="Add a note referencing line 726">726</a><span class="code">     *        pool floor). Passing 0 takes no carve.</span></span>
+<span class="row"><a class="ln" data-n="727" href="#" title="Add a note referencing line 727">727</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="728" href="#" title="Add a note referencing line 728">728</a><span class="code">    /// @dev Discard-returndata trampoline: the body lives in the immutable `ERC404BondingOps` and runs</span></span>
+<span class="row"><a class="ln" data-n="729" href="#" title="Add a note referencing line 729">729</a><span class="code">    ///      in this instance's storage context under `delegatecall`, so the selector and parameter</span></span>
+<span class="row"><a class="ln" data-n="730" href="#" title="Add a note referencing line 730">730</a><span class="code">    ///      types match `deployLiquidity(uint256)` for raw `msg.data` to forward verbatim. Sizing the</span></span>
+<span class="row"><a class="ln" data-n="731" href="#" title="Add a note referencing line 731">731</a><span class="code">    ///      pool from the curve's marginal price, resolving the placeable coin from live balances and</span></span>
+<span class="row"><a class="ln" data-n="732" href="#" title="Add a note referencing line 732">732</a><span class="code">    ///      burning the remainder does not fit this contract's EIP-170 budget. No guard sits on this</span></span>
+<span class="row"><a class="ln" data-n="733" href="#" title="Add a note referencing line 733">733</a><span class="code">    ///      side — `_requireOwnerOrAgent`, the bonding clock checks and `nonReentrant` live on the Ops</span></span>
+<span class="row"><a class="ln" data-n="734" href="#" title="Add a note referencing line 734">734</a><span class="code">    ///      side and resolve against the same `msg.sender`, Ownable slot and shared reentrancy slot;</span></span>
+<span class="row"><a class="ln" data-n="735" href="#" title="Add a note referencing line 735">735</a><span class="code">    ///      guarding both ends would self-revert. Ops's specific reverts (`AlreadyDeployed`,</span></span>
+<span class="row"><a class="ln" data-n="736" href="#" title="Add a note referencing line 736">736</a><span class="code">    ///      `NoReserve`, `TooEarly`, …) surface as the generic `GraduationFailed()` and stay visible</span></span>
+<span class="row"><a class="ln" data-n="737" href="#" title="Add a note referencing line 737">737</a><span class="code">    ///      in traces.</span></span>
+<span class="row"><a class="ln" data-n="738" href="#" title="Add a note referencing line 738">738</a><span class="code">    /// @dev The parameter is named because the name is part of the published ABI the app's generated</span></span>
+<span class="row"><a class="ln" data-n="739" href="#" title="Add a note referencing line 739">739</a><span class="code">    ///      bindings carry. It is read on the Ops side out of the forwarded `msg.data`, never here.</span></span>
+<span class="row"><a class="ln" data-n="740" href="#" title="Add a note referencing line 740">740</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
+<span class="row"><a class="ln" data-n="741" href="#" title="Add a note referencing line 741">741</a><span class="code">    function deployLiquidity(uint256 carveRequestBps) external {</span></span>
+<span class="row"><a class="ln" data-n="742" href="#" title="Add a note referencing line 742">742</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
+<span class="row"><a class="ln" data-n="743" href="#" title="Add a note referencing line 743">743</a><span class="code">        if (!ok) revert GraduationFailed();</span></span>
+<span class="row"><a class="ln" data-n="744" href="#" title="Add a note referencing line 744">744</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="745" href="#" title="Add a note referencing line 745">745</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="746" href="#" title="Add a note referencing line 746">746</a><span class="code">    /// @inheritdoc IGraduationSkipNFTTarget</span></span>
+<span class="row"><a class="ln" data-n="747" href="#" title="Add a note referencing line 747">747</a><span class="code">    /// @dev Venue handshake. This instance overrides `_skipNFTDefault` to `false` for every</span></span>
+<span class="row"><a class="ln" data-n="748" href="#" title="Add a note referencing line 748">748</a><span class="code">    ///      address, so any recipient that has not set the flag — contract or not — is minted one NFT</span></span>
+<span class="row"><a class="ln" data-n="749" href="#" title="Add a note referencing line 749">749</a><span class="code">    ///      id per `unit` it receives. Graduation moves the pool's whole coin side through the deployer</span></span>
+<span class="row"><a class="ln" data-n="750" href="#" title="Add a note referencing line 750">750</a><span class="code">    ///      module and on to the venue's counterparties, so without the flag each of them is minted the</span></span>
+<span class="row"><a class="ln" data-n="751" href="#" title="Add a note referencing line 751">751</a><span class="code">    ///      pool's worth of ids, and the module burns its set again on the way out. The cost scales</span></span>
+<span class="row"><a class="ln" data-n="752" href="#" title="Add a note referencing line 752">752</a><span class="code">    ///      linearly with the collection size and dominates the graduation transaction.</span></span>
+<span class="row"><a class="ln" data-n="753" href="#" title="Add a note referencing line 753">753</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="754" href="#" title="Add a note referencing line 754">754</a><span class="code">    ///      The module names its own counterparties here because only it knows them, and a venue that</span></span>
+<span class="row"><a class="ln" data-n="755" href="#" title="Add a note referencing line 755">755</a><span class="code">    ///      creates its pool during graduation leaves nothing to read beforehand. Each module calls</span></span>
+<span class="row"><a class="ln" data-n="756" href="#" title="Add a note referencing line 756">756</a><span class="code">    ///      this before its coin moves; the deployer's own leg is flagged by the graduation body</span></span>
+<span class="row"><a class="ln" data-n="757" href="#" title="Add a note referencing line 757">757</a><span class="code">    ///      before the coin is transferred to it.</span></span>
+<span class="row"><a class="ln" data-n="758" href="#" title="Add a note referencing line 758">758</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="759" href="#" title="Add a note referencing line 759">759</a><span class="code">    /// @dev No reentrancy guard: `deployLiquidity`'s body is `nonReentrant` and it is the frame that</span></span>
+<span class="row"><a class="ln" data-n="760" href="#" title="Add a note referencing line 760">760</a><span class="code">    ///      calls into the module, which calls back in here. Solady's guard is a single shared lock,</span></span>
+<span class="row"><a class="ln" data-n="761" href="#" title="Add a note referencing line 761">761</a><span class="code">    ///      so a `nonReentrant` here would revert every graduation. The deployer-only check is the</span></span>
+<span class="row"><a class="ln" data-n="762" href="#" title="Add a note referencing line 762">762</a><span class="code">    ///      whole authorization: `liquidityDeployer` is set once at `initialize` and this function</span></span>
+<span class="row"><a class="ln" data-n="763" href="#" title="Add a note referencing line 763">763</a><span class="code">    ///      only sets a DN404 flag.</span></span>
+<span class="row"><a class="ln" data-n="764" href="#" title="Add a note referencing line 764">764</a><span class="code">    function markGraduationSkipNFT(address counterparty) external {</span></span>
+<span class="row"><a class="ln" data-n="765" href="#" title="Add a note referencing line 765">765</a><span class="code">        if (msg.sender != address(liquidityDeployer)) revert NotLiquidityDeployer();</span></span>
+<span class="row"><a class="ln" data-n="766" href="#" title="Add a note referencing line 766">766</a><span class="code">        _setSkipNFT(counterparty, true);</span></span>
+<span class="row"><a class="ln" data-n="767" href="#" title="Add a note referencing line 767">767</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="768" href="#" title="Add a note referencing line 768">768</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="769" href="#" title="Add a note referencing line 769">769</a><span class="code">    /// @notice Effective carve ETH for a given raise + request. Exposed so the UI can cap the</span></span>
+<span class="row"><a class="ln" data-n="770" href="#" title="Add a note referencing line 770">770</a><span class="code">    ///         graduation carve control at the live-computed maximum (pass 10000 for the max).</span></span>
+<span class="row"><a class="ln" data-n="771" href="#" title="Add a note referencing line 771">771</a><span class="code">    /// @dev Zero-request / zero-declared short-circuits before touching the factory, so a plain</span></span>
+<span class="row"><a class="ln" data-n="772" href="#" title="Add a note referencing line 772">772</a><span class="code">    ///      deployLiquidity(0) never depends on the factory exposing carve math. The pool floor</span></span>
+<span class="row"><a class="ln" data-n="773" href="#" title="Add a note referencing line 773">773</a><span class="code">    ///      (`minPoolEth`) clamps the carve; it never gates graduation. No line compares `minPoolEth`</span></span>
+<span class="row"><a class="ln" data-n="774" href="#" title="Add a note referencing line 774">774</a><span class="code">    ///      to `ethForPool`, so a collection whose creator misconfigured it can always leave the</span></span>
+<span class="row"><a class="ln" data-n="775" href="#" title="Add a note referencing line 775">775</a><span class="code">    ///      curve rather than hold other people's ETH. `ERC404Factory.effectiveCarveEth` applies the</span></span>
+<span class="row"><a class="ln" data-n="776" href="#" title="Add a note referencing line 776">776</a><span class="code">    ///      clamp.</span></span>
+<span class="row"><a class="ln" data-n="777" href="#" title="Add a note referencing line 777">777</a><span class="code">    function previewCarve(uint256 carveRequestBps) external view returns (uint256) {</span></span>
+<span class="row"><a class="ln" data-n="778" href="#" title="Add a note referencing line 778">778</a><span class="code">        return _effectiveCarve(reserve, carveRequestBps);</span></span>
+<span class="row"><a class="ln" data-n="779" href="#" title="Add a note referencing line 779">779</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="780" href="#" title="Add a note referencing line 780">780</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="781" href="#" title="Add a note referencing line 781">781</a><span class="code">    function _effectiveCarve(uint256 raise, uint256 carveRequestBps) private view returns (uint256) {</span></span>
+<span class="row"><a class="ln" data-n="782" href="#" title="Add a note referencing line 782">782</a><span class="code">        uint256 declared = declaredMaxAllowanceBps;</span></span>
+<span class="row"><a class="ln" data-n="783" href="#" title="Add a note referencing line 783">783</a><span class="code">        if (carveRequestBps == 0 || declared == 0 || raise == 0) return 0;</span></span>
+<span class="row"><a class="ln" data-n="784" href="#" title="Add a note referencing line 784">784</a><span class="code">        return ICarveParamsSource(factory).effectiveCarveEth(raise, declared, carveRequestBps);</span></span>
+<span class="row"><a class="ln" data-n="785" href="#" title="Add a note referencing line 785">785</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="786" href="#" title="Add a note referencing line 786">786</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="787" href="#" title="Add a note referencing line 787">787</a><span class="code">    // ── IInstanceLifecycle ─────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="788" href="#" title="Add a note referencing line 788">788</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="789" href="#" title="Add a note referencing line 789">789</a><span class="code">    function instanceType() external pure override returns (bytes32) {</span></span>
+<span class="row"><a class="ln" data-n="790" href="#" title="Add a note referencing line 790">790</a><span class="code">        return TYPE_ERC404;</span></span>
+<span class="row"><a class="ln" data-n="791" href="#" title="Add a note referencing line 791">791</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="792" href="#" title="Add a note referencing line 792">792</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="793" href="#" title="Add a note referencing line 793">793</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="794" href="#" title="Add a note referencing line 794">794</a><span class="code">    // │   DN404 Overrides        │</span></span>
+<span class="row"><a class="ln" data-n="795" href="#" title="Add a note referencing line 795">795</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="796" href="#" title="Add a note referencing line 796">796</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="797" href="#" title="Add a note referencing line 797">797</a><span class="code">    function name() public view override returns (string memory) {</span></span>
+<span class="row"><a class="ln" data-n="798" href="#" title="Add a note referencing line 798">798</a><span class="code">        return _name;</span></span>
+<span class="row"><a class="ln" data-n="799" href="#" title="Add a note referencing line 799">799</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="800" href="#" title="Add a note referencing line 800">800</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="801" href="#" title="Add a note referencing line 801">801</a><span class="code">    function symbol() public view override returns (string memory) {</span></span>
+<span class="row"><a class="ln" data-n="802" href="#" title="Add a note referencing line 802">802</a><span class="code">        return _symbol;</span></span>
+<span class="row"><a class="ln" data-n="803" href="#" title="Add a note referencing line 803">803</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="804" href="#" title="Add a note referencing line 804">804</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="805" href="#" title="Add a note referencing line 805">805</a><span class="code">    // `_unit()` is inherited from ERC404BondingStorage (shared by the instance and Ops).</span></span>
+<span class="row"><a class="ln" data-n="806" href="#" title="Add a note referencing line 806">806</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="807" href="#" title="Add a note referencing line 807">807</a><span class="code">    /// @dev Defensive metadata-resolution seam (ADR-0006/0007): if a resolver is wired and returns</span></span>
+<span class="row"><a class="ln" data-n="808" href="#" title="Add a note referencing line 808">808</a><span class="code">    ///      a non-empty augmentation, it wins; any failure (revert / gas-bomb / ABI-undecodable return /</span></span>
+<span class="row"><a class="ln" data-n="809" href="#" title="Add a note referencing line 809">809</a><span class="code">    ///      code-less address) falls back to base, so tokenURI cannot be bricked by a misbehaving</span></span>
+<span class="row"><a class="ln" data-n="810" href="#" title="Add a note referencing line 810">810</a><span class="code">    ///      module. Uses _ownerAt (revert-free), not _ownerOf.</span></span>
+<span class="row"><a class="ln" data-n="811" href="#" title="Add a note referencing line 811">811</a><span class="code">    ///      `SafeResolverLib.tryResolve` does a low-level `staticcall` + guarded decode: a malformed</span></span>
+<span class="row"><a class="ln" data-n="812" href="#" title="Add a note referencing line 812">812</a><span class="code">    ///      success degrades to base just like a revert (a plain `try…returns(string)` would let the</span></span>
+<span class="row"><a class="ln" data-n="813" href="#" title="Add a note referencing line 813">813</a><span class="code">    ///      decode failure escape the `catch` and revert the read). The lib also degrades on a</span></span>
+<span class="row"><a class="ln" data-n="814" href="#" title="Add a note referencing line 814">814</a><span class="code">    ///      code-less resolver (staticcall succeeds empty).</span></span>
+<span class="row"><a class="ln" data-n="815" href="#" title="Add a note referencing line 815">815</a><span class="code">    function _tokenURI(uint256 tokenId) internal view override returns (string memory) {</span></span>
+<span class="row"><a class="ln" data-n="816" href="#" title="Add a note referencing line 816">816</a><span class="code">        string memory base = string.concat(metadataURI, LibString.toString(tokenId));</span></span>
+<span class="row"><a class="ln" data-n="817" href="#" title="Add a note referencing line 817">817</a><span class="code">        address m = modules[METADATA_RESOLVER];</span></span>
+<span class="row"><a class="ln" data-n="818" href="#" title="Add a note referencing line 818">818</a><span class="code">        if (m != address(0)) {</span></span>
+<span class="row"><a class="ln" data-n="819" href="#" title="Add a note referencing line 819">819</a><span class="code">            (, string memory aug) = SafeResolverLib.tryResolve(m, address(this), tokenId, _ownerAt(tokenId));</span></span>
+<span class="row"><a class="ln" data-n="820" href="#" title="Add a note referencing line 820">820</a><span class="code">            if (bytes(aug).length != 0) return aug; // augmented wins</span></span>
+<span class="row"><a class="ln" data-n="821" href="#" title="Add a note referencing line 821">821</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="822" href="#" title="Add a note referencing line 822">822</a><span class="code">        return base;</span></span>
+<span class="row"><a class="ln" data-n="823" href="#" title="Add a note referencing line 823">823</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="824" href="#" title="Add a note referencing line 824">824</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="825" href="#" title="Add a note referencing line 825">825</a><span class="code">    function _skipNFTDefault(address) internal pure override returns (bool) {</span></span>
+<span class="row"><a class="ln" data-n="826" href="#" title="Add a note referencing line 826">826</a><span class="code">        return false;</span></span>
+<span class="row"><a class="ln" data-n="827" href="#" title="Add a note referencing line 827">827</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="828" href="#" title="Add a note referencing line 828">828</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="829" href="#" title="Add a note referencing line 829">829</a><span class="code">    receive() external payable override { }</span></span>
+<span class="row"><a class="ln" data-n="830" href="#" title="Add a note referencing line 830">830</a><span class="code">}</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on src/factories/erc404/ERC404BondingInstance.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>src/peripherals/UniswapVaultPriceValidator.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 21 of 53 — Vault infrastructure — the five targets' Uni, ZAMM and Aave vaults</div>
+  <header class="top">
+    <h1>src/peripherals/UniswapVaultPriceValidator.sol</h1>
+    <p class="desc">Guards a vault's swap against a stale or manipulated price.</p>
+  </header>
+  
+  <section class="item" data-item="src/peripherals/UniswapVaultPriceValidator.sol">
+    <div class="item-meta">531 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.20;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import { IVaultPriceValidator } from "../interfaces/IVaultPriceValidator.sol";</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">import { StateLibrary } from "v4-core/libraries/StateLibrary.sol";</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">import { PoolId } from "v4-core/types/PoolId.sol";</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">import { TickMath } from "v4-core/libraries/TickMath.sol";</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">import { LiquidityAmounts } from "../libraries/v4/LiquidityAmounts.sol";</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">import { FullMath } from "v4-core/libraries/FullMath.sol";</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">// ========== External Protocol Interfaces ==========</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">/// @notice Uniswap V3 Factory interface</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">interface IUniswapV3Factory {</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">    function getPool(address tokenA, address tokenB, uint24 fee) external view returns (address pool);</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">/// @notice Uniswap V3 Pool interface</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code">interface IUniswapV3Pool {</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code">    function slot0()</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">        returns (</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">            uint160 sqrtPriceX96,</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">            int24 tick,</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">            uint16 observationIndex,</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">            uint16 observationCardinality,</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code">            uint16 observationCardinalityNext,</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code">            uint8 feeProtocol,</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code">            bool unlocked</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code">    function observe(uint32[] calldata secondsAgos)</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code">        returns (int56[] memory tickCumulatives, uint160[] memory secondsPerLiquidityCumulativeX128s);</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code">    function liquidity() external view returns (uint128);</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">    function token0() external view returns (address);</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code">    function token1() external view returns (address);</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code">/// @notice The ZAMM checkpoint surface a kind-1 reference is read through.</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code">/// @dev Hand-written; the implementation is `peripherals/ZAMMReferenceCheckpoint.sol`.</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code">interface IZAMMTwapCheckpoint {</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code">    function token() external view returns (address);</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code">    function currentCumulative() external view returns (uint256 cumulative, uint32 timestamp);</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code">    function observationAtLeast(uint32 window) external view returns (uint256 cumulative, uint32 timestamp);</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code">contract UniswapVaultPriceValidator is IVaultPriceValidator {</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code">    using StateLibrary for IPoolManager;</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">    error SwapProportionDeviationTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">    /// @notice The caller's spot price is further from the V3 TWAP than `maxPriceDeviationBps` allows.</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">    /// @dev Both shipping vaults open full-range positions, which are 50/50 by value at every price, so</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">    ///      the proportion guards never move on them. This guard is measured on price, which moves</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">    ///      whatever the position's shape is.</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">    error SpotTwapPriceDeviationTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">    /// @notice The pinned canonical pool could not produce a usable TWAP.</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">    /// @dev Thrown by {quoteEthForTokensVia} instead of returning 0, so a missing reference never fails open.</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">    error ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">    /// @notice `kind` passed to {quoteEthForTokensVia} is not a supported pool family (0 and 1 are).</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">    error UnsupportedPoolKind(uint8 kind);</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">    /// @notice `v3Factory` is codeless, or `maxPriceDeviationBps` is outside (0, 10_000].</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">    /// @dev A codeless factory is a misconfiguration, never a per-token state; {_getTwapSqrtPriceX96}</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">    ///      reverts rather than degrade every vault to the clamp-only floor. A real factory with no pool</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">    ///      for a token is an expected condition and returns 0.</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">    error PriceValidatorMisconfigured();</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">    address public immutable weth;</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">    address public immutable v3Factory;</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">    address public immutable poolManager;</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">    uint256 public immutable maxPriceDeviationBps;</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">    /// @notice TWAP window used for V3 price queries. Defaults to 30 minutes.</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">    uint32 public immutable twapSecondsAgo;</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">    /// @notice Minimum in-range liquidity a V3 pool must hold to be eligible as the TWAP deviation</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">    ///         reference in {_getTwapSqrtPriceX96}. A pool below this floor is skipped and the scan</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">    ///         continues to the next fee tier, so the cross-check is never anchored to a pool whose</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">    ///         cumulatives an attacker can set for the cost of a single wei of liquidity.</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">    ///         V3 `liquidity()` is the in-range depth (`L ≈ sqrt(x·y)` scaled): any economically</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">    ///         meaningful WETH-paired pool sits many orders of magnitude above `1e15`, a dust pool far</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">    ///         below. The value has no on-chain anchor. When no pool clears the floor the TWAP is</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">    ///         treated as absent.</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">    uint128 private constant MIN_REFERENCE_LIQUIDITY = 1e15;</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">    constructor(</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">        // slither-disable-next-line missing-zero-check</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">        address _weth,</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">        // slither-disable-next-line missing-zero-check</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">        address _v3Factory,</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">        // slither-disable-next-line missing-zero-check</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">        address _poolManager,</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">        uint256 _maxPriceDeviationBps,</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">        uint32 _twapSecondsAgo</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">    ) {</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">        // `maxPriceDeviationBps` is the band of the spot-vs-TWAP price guard. Zero admits no deviation</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">        // and would revert every conversion against a live pool; above 100% the band is wider than the</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">        // `sqrtDiff &gt; refSqrt` reject can express, so the number would not describe what is enforced.</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">        if (_maxPriceDeviationBps == 0 || _maxPriceDeviationBps &gt; 10_000) revert PriceValidatorMisconfigured();</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">        weth = _weth;</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">        v3Factory = _v3Factory;</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">        poolManager = _poolManager;</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">        maxPriceDeviationBps = _maxPriceDeviationBps;</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">        twapSecondsAgo = _twapSecondsAgo == 0 ? 1800 : _twapSecondsAgo;</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">    // --- IVaultPriceValidator ---</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">    /// @inheritdoc IVaultPriceValidator</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">    function quoteEthForTokensVia(address pool, uint8 kind, uint32 window, address token, uint256 amount)</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code">        override</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">        returns (uint256)</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">        if (kind &gt; 1) revert UnsupportedPoolKind(kind);</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">        if (amount == 0) return 0;</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">        // window == 0 falls back to the validator's configured TWAP window (constructor-guaranteed non-zero).</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">        uint32 win = window == 0 ? twapSecondsAgo : window;</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">        if (kind == 1) return (amount * _zammTwapEthPerToken(pool, win, token)) / 1e18;</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">        int56 tickCumulativeDelta = _pinnedTwapTickDelta(pool, kind, win);</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">        // Token ordering is canonical (token0 = lower address) on a Uniswap V3 factory, so WETH is token0</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">        // iff `weth &lt; token` — no token0() call needed.</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">        (bool ok, uint256 ethPerToken) = _ethPerTokenFromTwapDelta(tickCumulativeDelta, win, weth &lt; token);</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">        // A zero / unusable price means the pinned pool cannot serve as a reference; never return 0.</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">        if (!ok) revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">        return (amount * ethPerToken) / 1e18;</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">    /// @dev Reads the tick-cumulative delta over `window` from the pinned `pool` via the Uniswap V3</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">    ///      `observe`. Any failure to obtain the delta (pool has no code, insufficient observation history)</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">    ///      reverts `ReferenceTwapUnavailable`, never a silent 0. Callers route only kind 0 here.</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">    function _pinnedTwapTickDelta(</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">        address pool,</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">        uint8,</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">        /* kind */</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">        uint32 window</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">    )</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">        returns (int56)</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">        // A no-code target's high-level call reverts via the compiler's extcodesize pre-check, which</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">        // try/catch does NOT trap (it reverts with empty data). Guard it explicitly so an absent pool</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">        // is the named ReferenceTwapUnavailable, never a bare revert and never a fail-open.</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">        if (pool.code.length == 0) revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">        uint32[] memory secondsAgos = new uint32[](2);</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">        secondsAgos[0] = window;</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">        secondsAgos[1] = 0;</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">        try IUniswapV3Pool(pool).observe(secondsAgos) returns (int56[] memory tickCumulatives, uint160[] memory) {</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">            return tickCumulatives[1] - tickCumulatives[0];</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">        } catch {</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">            revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">    /// @dev ETH per `token` (1e18-scaled) from a ZAMM pool's cumulative price, averaged from the newest</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">    ///      checkpointed value at least `window` old up to now. The current end is the accumulator extended</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">    ///      with the pool's current reserves only for the time since the pool last updated; a swap in this</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">    ///      block updated it, so that extension is zero and the swap's price carries no weight. Never reads</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">    ///      reserves alone. Any failure, or a price that rounds to zero, reverts `ReferenceTwapUnavailable`.</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">    function _zammTwapEthPerToken(address checkpoint, uint32 window, address token)</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code">        returns (uint256 ethPerToken)</span></span>
+<span class="row"><a class="ln" data-n="176" href="#" title="Add a note referencing line 176">176</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="177" href="#" title="Add a note referencing line 177">177</a><span class="code">        if (checkpoint.code.length == 0) revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="178" href="#" title="Add a note referencing line 178">178</a><span class="code">        IZAMMTwapCheckpoint cp = IZAMMTwapCheckpoint(checkpoint);</span></span>
+<span class="row"><a class="ln" data-n="179" href="#" title="Add a note referencing line 179">179</a><span class="code">        uint256 cumulativeNow;</span></span>
+<span class="row"><a class="ln" data-n="180" href="#" title="Add a note referencing line 180">180</a><span class="code">        uint32 timeNow;</span></span>
+<span class="row"><a class="ln" data-n="181" href="#" title="Add a note referencing line 181">181</a><span class="code">        uint256 cumulativeThen;</span></span>
+<span class="row"><a class="ln" data-n="182" href="#" title="Add a note referencing line 182">182</a><span class="code">        uint32 timeThen;</span></span>
+<span class="row"><a class="ln" data-n="183" href="#" title="Add a note referencing line 183">183</a><span class="code">        try cp.token() returns (address t) {</span></span>
+<span class="row"><a class="ln" data-n="184" href="#" title="Add a note referencing line 184">184</a><span class="code">            if (t != token) revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="185" href="#" title="Add a note referencing line 185">185</a><span class="code">        } catch {</span></span>
+<span class="row"><a class="ln" data-n="186" href="#" title="Add a note referencing line 186">186</a><span class="code">            revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="187" href="#" title="Add a note referencing line 187">187</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="188" href="#" title="Add a note referencing line 188">188</a><span class="code">        try cp.currentCumulative() returns (uint256 c, uint32 t) {</span></span>
+<span class="row"><a class="ln" data-n="189" href="#" title="Add a note referencing line 189">189</a><span class="code">            (cumulativeNow, timeNow) = (c, t);</span></span>
+<span class="row"><a class="ln" data-n="190" href="#" title="Add a note referencing line 190">190</a><span class="code">        } catch {</span></span>
+<span class="row"><a class="ln" data-n="191" href="#" title="Add a note referencing line 191">191</a><span class="code">            revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="192" href="#" title="Add a note referencing line 192">192</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="193" href="#" title="Add a note referencing line 193">193</a><span class="code">        try cp.observationAtLeast(window) returns (uint256 c, uint32 t) {</span></span>
+<span class="row"><a class="ln" data-n="194" href="#" title="Add a note referencing line 194">194</a><span class="code">            (cumulativeThen, timeThen) = (c, t);</span></span>
+<span class="row"><a class="ln" data-n="195" href="#" title="Add a note referencing line 195">195</a><span class="code">        } catch {</span></span>
+<span class="row"><a class="ln" data-n="196" href="#" title="Add a note referencing line 196">196</a><span class="code">            revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="197" href="#" title="Add a note referencing line 197">197</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="198" href="#" title="Add a note referencing line 198">198</a><span class="code">        uint256 averageX112;</span></span>
+<span class="row"><a class="ln" data-n="199" href="#" title="Add a note referencing line 199">199</a><span class="code">        unchecked {</span></span>
+<span class="row"><a class="ln" data-n="200" href="#" title="Add a note referencing line 200">200</a><span class="code">            // Accumulators and timestamps wrap, as in ZAMM; the differences are exact across a wrap.</span></span>
+<span class="row"><a class="ln" data-n="201" href="#" title="Add a note referencing line 201">201</a><span class="code">            uint32 elapsed = timeNow - timeThen;</span></span>
+<span class="row"><a class="ln" data-n="202" href="#" title="Add a note referencing line 202">202</a><span class="code">            if (elapsed == 0) revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="203" href="#" title="Add a note referencing line 203">203</a><span class="code">            averageX112 = (cumulativeNow - cumulativeThen) / elapsed;</span></span>
+<span class="row"><a class="ln" data-n="204" href="#" title="Add a note referencing line 204">204</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="205" href="#" title="Add a note referencing line 205">205</a><span class="code">        ethPerToken = FullMath.mulDiv(averageX112, 1e18, 1 &lt;&lt; 112);</span></span>
+<span class="row"><a class="ln" data-n="206" href="#" title="Add a note referencing line 206">206</a><span class="code">        if (ethPerToken == 0) revert ReferenceTwapUnavailable();</span></span>
+<span class="row"><a class="ln" data-n="207" href="#" title="Add a note referencing line 207">207</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="208" href="#" title="Add a note referencing line 208">208</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="209" href="#" title="Add a note referencing line 209">209</a><span class="code">    /// @dev Converts a tick-cumulative delta over `window` seconds into a WETH-per-`token` price</span></span>
+<span class="row"><a class="ln" data-n="210" href="#" title="Add a note referencing line 210">210</a><span class="code">    ///      (1e18-scaled): mean tick → sqrtPriceX96 → 1e18-scaled ETH-per-token price via the canonical</span></span>
+<span class="row"><a class="ln" data-n="211" href="#" title="Add a note referencing line 211">211</a><span class="code">    ///      512-bit FullMath derivation ({_priceFromSqrtPriceX96}). Returns ok=false when the price rounds</span></span>
+<span class="row"><a class="ln" data-n="212" href="#" title="Add a note referencing line 212">212</a><span class="code">    ///      to zero, so the pinned-pool caller reverts rather than fail-open with a zero quote.</span></span>
+<span class="row"><a class="ln" data-n="213" href="#" title="Add a note referencing line 213">213</a><span class="code">    function _ethPerTokenFromTwapDelta(int56 tickCumulativeDelta, uint32 window, bool token0IsWeth)</span></span>
+<span class="row"><a class="ln" data-n="214" href="#" title="Add a note referencing line 214">214</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="215" href="#" title="Add a note referencing line 215">215</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="216" href="#" title="Add a note referencing line 216">216</a><span class="code">        returns (bool ok, uint256 ethPerToken)</span></span>
+<span class="row"><a class="ln" data-n="217" href="#" title="Add a note referencing line 217">217</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="218" href="#" title="Add a note referencing line 218">218</a><span class="code">        int24 meanTick = _meanTickFromCumulativeDelta(tickCumulativeDelta, window);</span></span>
+<span class="row"><a class="ln" data-n="219" href="#" title="Add a note referencing line 219">219</a><span class="code">        uint160 sqrtPriceX96 = TickMath.getSqrtPriceAtTick(meanTick);</span></span>
+<span class="row"><a class="ln" data-n="220" href="#" title="Add a note referencing line 220">220</a><span class="code">        return _priceFromSqrtPriceX96(sqrtPriceX96, token0IsWeth);</span></span>
+<span class="row"><a class="ln" data-n="221" href="#" title="Add a note referencing line 221">221</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="222" href="#" title="Add a note referencing line 222">222</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="223" href="#" title="Add a note referencing line 223">223</a><span class="code">    /// @dev Standard Uniswap V3 TWAP mean tick: integer-divide the tick-cumulative delta by the window,</span></span>
+<span class="row"><a class="ln" data-n="224" href="#" title="Add a note referencing line 224">224</a><span class="code">    ///      rounding toward negative infinity (decrement when the delta is negative and the division is</span></span>
+<span class="row"><a class="ln" data-n="225" href="#" title="Add a note referencing line 225">225</a><span class="code">    ///      inexact). Single implementation shared by the pinned-pool ({_ethPerTokenFromTwapDelta}) and</span></span>
+<span class="row"><a class="ln" data-n="226" href="#" title="Add a note referencing line 226">226</a><span class="code">    ///      V3-TWAP ({_getTwapSqrtPriceX96}) readers so the rounding cannot drift between them.</span></span>
+<span class="row"><a class="ln" data-n="227" href="#" title="Add a note referencing line 227">227</a><span class="code">    function _meanTickFromCumulativeDelta(int56 delta, uint32 window) private pure returns (int24 meanTick) {</span></span>
+<span class="row"><a class="ln" data-n="228" href="#" title="Add a note referencing line 228">228</a><span class="code">        meanTick = int24(delta / int56(uint56(window)));</span></span>
+<span class="row"><a class="ln" data-n="229" href="#" title="Add a note referencing line 229">229</a><span class="code">        if (delta &lt; 0 &amp;&amp; (delta % int56(uint56(window)) != 0)) meanTick--;</span></span>
+<span class="row"><a class="ln" data-n="230" href="#" title="Add a note referencing line 230">230</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="231" href="#" title="Add a note referencing line 231">231</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="232" href="#" title="Add a note referencing line 232">232</a><span class="code">    /// @dev Derives a 1e18-scaled ETH-per-token price from a Q64.96 sqrt price using the canonical 512-bit</span></span>
+<span class="row"><a class="ln" data-n="233" href="#" title="Add a note referencing line 233">233</a><span class="code">    ///      FullMath split, the same overflow-safe path as {_tokenValueInEth}; no low bits are discarded</span></span>
+<span class="row"><a class="ln" data-n="234" href="#" title="Add a note referencing line 234">234</a><span class="code">    ///      before squaring and extreme prices do not overflow.</span></span>
+<span class="row"><a class="ln" data-n="235" href="#" title="Add a note referencing line 235">235</a><span class="code">    ///      `rawPrice` is the pool's token1/token0 price (1e18-scaled); when WETH is token0 the pool price is</span></span>
+<span class="row"><a class="ln" data-n="236" href="#" title="Add a note referencing line 236">236</a><span class="code">    ///      token-per-ETH, so it is inverted to ETH-per-token. Returns ok=false when the price rounds to zero.</span></span>
+<span class="row"><a class="ln" data-n="237" href="#" title="Add a note referencing line 237">237</a><span class="code">    function _priceFromSqrtPriceX96(uint160 sqrtPriceX96, bool token0IsWeth)</span></span>
+<span class="row"><a class="ln" data-n="238" href="#" title="Add a note referencing line 238">238</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="239" href="#" title="Add a note referencing line 239">239</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="240" href="#" title="Add a note referencing line 240">240</a><span class="code">        returns (bool ok, uint256 ethPerToken)</span></span>
+<span class="row"><a class="ln" data-n="241" href="#" title="Add a note referencing line 241">241</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="242" href="#" title="Add a note referencing line 242">242</a><span class="code">        uint256 rawPrice;</span></span>
+<span class="row"><a class="ln" data-n="243" href="#" title="Add a note referencing line 243">243</a><span class="code">        if (sqrtPriceX96 &lt;= type(uint128).max) {</span></span>
+<span class="row"><a class="ln" data-n="244" href="#" title="Add a note referencing line 244">244</a><span class="code">            uint256 ratioX192 = uint256(sqrtPriceX96) * uint256(sqrtPriceX96);</span></span>
+<span class="row"><a class="ln" data-n="245" href="#" title="Add a note referencing line 245">245</a><span class="code">            rawPrice = FullMath.mulDiv(ratioX192, 1e18, 1 &lt;&lt; 192);</span></span>
+<span class="row"><a class="ln" data-n="246" href="#" title="Add a note referencing line 246">246</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">            uint256 ratioX128 = FullMath.mulDiv(sqrtPriceX96, sqrtPriceX96, 1 &lt;&lt; 64);</span></span>
+<span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">            rawPrice = FullMath.mulDiv(ratioX128, 1e18, 1 &lt;&lt; 128);</span></span>
+<span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">        if (rawPrice == 0) return (false, 0);</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">        ethPerToken = token0IsWeth ? (1e18 * 1e18) / rawPrice : rawPrice;</span></span>
+<span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">        if (ethPerToken == 0) return (false, 0);</span></span>
+<span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">        return (true, ethPerToken);</span></span>
+<span class="row"><a class="ln" data-n="255" href="#" title="Add a note referencing line 255">255</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="256" href="#" title="Add a note referencing line 256">256</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="257" href="#" title="Add a note referencing line 257">257</a><span class="code">    // slither-disable-next-line unused-return</span></span>
+<span class="row"><a class="ln" data-n="258" href="#" title="Add a note referencing line 258">258</a><span class="code">    function calculateSwapProportion(</span></span>
+<span class="row"><a class="ln" data-n="259" href="#" title="Add a note referencing line 259">259</a><span class="code">        address token,</span></span>
+<span class="row"><a class="ln" data-n="260" href="#" title="Add a note referencing line 260">260</a><span class="code">        int24 tickLower,</span></span>
+<span class="row"><a class="ln" data-n="261" href="#" title="Add a note referencing line 261">261</a><span class="code">        int24 tickUpper,</span></span>
+<span class="row"><a class="ln" data-n="262" href="#" title="Add a note referencing line 262">262</a><span class="code">        address _poolManager,</span></span>
+<span class="row"><a class="ln" data-n="263" href="#" title="Add a note referencing line 263">263</a><span class="code">        bytes32 poolId</span></span>
+<span class="row"><a class="ln" data-n="264" href="#" title="Add a note referencing line 264">264</a><span class="code">    ) external view override returns (uint256 proportionToSwap) {</span></span>
+<span class="row"><a class="ln" data-n="265" href="#" title="Add a note referencing line 265">265</a><span class="code">        // No LP position yet (zero ticks): balanced 50:50 entry.</span></span>
+<span class="row"><a class="ln" data-n="266" href="#" title="Add a note referencing line 266">266</a><span class="code">        if (tickLower == 0 &amp;&amp; tickUpper == 0) {</span></span>
+<span class="row"><a class="ln" data-n="267" href="#" title="Add a note referencing line 267">267</a><span class="code">            return 5e17; // 50%</span></span>
+<span class="row"><a class="ln" data-n="268" href="#" title="Add a note referencing line 268">268</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="269" href="#" title="Add a note referencing line 269">269</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="270" href="#" title="Add a note referencing line 270">270</a><span class="code">        // A poolManager without code (mock address) gets the balanced entry.</span></span>
+<span class="row"><a class="ln" data-n="271" href="#" title="Add a note referencing line 271">271</a><span class="code">        if (_poolManager.code.length == 0) {</span></span>
+<span class="row"><a class="ln" data-n="272" href="#" title="Add a note referencing line 272">272</a><span class="code">            return 5e17;</span></span>
+<span class="row"><a class="ln" data-n="273" href="#" title="Add a note referencing line 273">273</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="274" href="#" title="Add a note referencing line 274">274</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="275" href="#" title="Add a note referencing line 275">275</a><span class="code">        (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(IPoolManager(_poolManager), PoolId.wrap(poolId));</span></span>
+<span class="row"><a class="ln" data-n="276" href="#" title="Add a note referencing line 276">276</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="277" href="#" title="Add a note referencing line 277">277</a><span class="code">        // A V4 alignment pool is native-ETH-paired: ETH = address(0) sorts first, so ETH is always</span></span>
+<span class="row"><a class="ln" data-n="278" href="#" title="Add a note referencing line 278">278</a><span class="code">        // currency0. This is the spot ordering only; the TWAP cross-check reads its own ordering off the</span></span>
+<span class="row"><a class="ln" data-n="279" href="#" title="Add a note referencing line 279">279</a><span class="code">        // V3 pool it queries, which for a token sorting below WETH is not this one.</span></span>
+<span class="row"><a class="ln" data-n="280" href="#" title="Add a note referencing line 280">280</a><span class="code">        return _swapProportionFromSqrtPrice(token, tickLower, tickUpper, sqrtPriceX96, true);</span></span>
+<span class="row"><a class="ln" data-n="281" href="#" title="Add a note referencing line 281">281</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="282" href="#" title="Add a note referencing line 282">282</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">    /// @inheritdoc IVaultPriceValidator</span></span>
+<span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">    function calculateSwapProportionFromSqrtPrice(</span></span>
+<span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">        address token,</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">        int24 tickLower,</span></span>
+<span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">        int24 tickUpper,</span></span>
+<span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">        uint160 sqrtPriceX96,</span></span>
+<span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">        bool ethIsCurrency0</span></span>
+<span class="row"><a class="ln" data-n="290" href="#" title="Add a note referencing line 290">290</a><span class="code">    ) external view override returns (uint256 proportion) {</span></span>
+<span class="row"><a class="ln" data-n="291" href="#" title="Add a note referencing line 291">291</a><span class="code">        return _swapProportionFromSqrtPrice(token, tickLower, tickUpper, sqrtPriceX96, ethIsCurrency0);</span></span>
+<span class="row"><a class="ln" data-n="292" href="#" title="Add a note referencing line 292">292</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="293" href="#" title="Add a note referencing line 293">293</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="294" href="#" title="Add a note referencing line 294">294</a><span class="code">    /// @dev Venue-agnostic swap-proportion core shared by {calculateSwapProportion} (V4 spot) and</span></span>
+<span class="row"><a class="ln" data-n="295" href="#" title="Add a note referencing line 295">295</a><span class="code">    ///      {calculateSwapProportionFromSqrtPrice} (caller-supplied spot). Computes the proportion at</span></span>
+<span class="row"><a class="ln" data-n="296" href="#" title="Add a note referencing line 296">296</a><span class="code">    ///      `sqrtPriceX96`, requires that price to sit within `maxPriceDeviationBps` of the V3 TWAP,</span></span>
+<span class="row"><a class="ln" data-n="297" href="#" title="Add a note referencing line 297">297</a><span class="code">    ///      cross-checks the proportion against a V3 TWAP proportion, and applies the absolute [35%,65%]</span></span>
+<span class="row"><a class="ln" data-n="298" href="#" title="Add a note referencing line 298">298</a><span class="code">    ///      clamp. A zero / out-of-range spot degrades to the balanced 50:50 entry (5e17).</span></span>
+<span class="row"><a class="ln" data-n="299" href="#" title="Add a note referencing line 299">299</a><span class="code">    function _swapProportionFromSqrtPrice(</span></span>
+<span class="row"><a class="ln" data-n="300" href="#" title="Add a note referencing line 300">300</a><span class="code">        address token,</span></span>
+<span class="row"><a class="ln" data-n="301" href="#" title="Add a note referencing line 301">301</a><span class="code">        int24 tickLower,</span></span>
+<span class="row"><a class="ln" data-n="302" href="#" title="Add a note referencing line 302">302</a><span class="code">        int24 tickUpper,</span></span>
+<span class="row"><a class="ln" data-n="303" href="#" title="Add a note referencing line 303">303</a><span class="code">        uint160 sqrtPriceX96,</span></span>
+<span class="row"><a class="ln" data-n="304" href="#" title="Add a note referencing line 304">304</a><span class="code">        bool ethIsCurrency0</span></span>
+<span class="row"><a class="ln" data-n="305" href="#" title="Add a note referencing line 305">305</a><span class="code">    ) private view returns (uint256) {</span></span>
+<span class="row"><a class="ln" data-n="306" href="#" title="Add a note referencing line 306">306</a><span class="code">        if (sqrtPriceX96 == 0) {</span></span>
+<span class="row"><a class="ln" data-n="307" href="#" title="Add a note referencing line 307">307</a><span class="code">            return 5e17;</span></span>
+<span class="row"><a class="ln" data-n="308" href="#" title="Add a note referencing line 308">308</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="309" href="#" title="Add a note referencing line 309">309</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="310" href="#" title="Add a note referencing line 310">310</a><span class="code">        (bool spotValid, uint256 spotProportion) =</span></span>
+<span class="row"><a class="ln" data-n="311" href="#" title="Add a note referencing line 311">311</a><span class="code">            _computeProportionFromSqrtPrice(sqrtPriceX96, ethIsCurrency0, tickLower, tickUpper);</span></span>
+<span class="row"><a class="ln" data-n="312" href="#" title="Add a note referencing line 312">312</a><span class="code">        if (!spotValid) {</span></span>
+<span class="row"><a class="ln" data-n="313" href="#" title="Add a note referencing line 313">313</a><span class="code">            return 5e17;</span></span>
+<span class="row"><a class="ln" data-n="314" href="#" title="Add a note referencing line 314">314</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="315" href="#" title="Add a note referencing line 315">315</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="316" href="#" title="Add a note referencing line 316">316</a><span class="code">        // Cross-check the spot proportion against a V3 TWAP proportion, then apply the absolute clamp.</span></span>
+<span class="row"><a class="ln" data-n="317" href="#" title="Add a note referencing line 317">317</a><span class="code">        // A slot0/globalState spot price is manipulable within a block; the TWAP deviation guard catches</span></span>
+<span class="row"><a class="ln" data-n="318" href="#" title="Add a note referencing line 318">318</a><span class="code">        // manipulation between the spot and the TWAP. The clamp is a separate backstop against absolute</span></span>
+<span class="row"><a class="ln" data-n="319" href="#" title="Add a note referencing line 319">319</a><span class="code">        // mis-sizing (see _applyProportionGuards) and applies whether or not a TWAP exists.</span></span>
+<span class="row"><a class="ln" data-n="320" href="#" title="Add a note referencing line 320">320</a><span class="code">        //</span></span>
+<span class="row"><a class="ln" data-n="321" href="#" title="Add a note referencing line 321">321</a><span class="code">        // Each proportion is computed on the ordering of the pool it came from. The spot uses the</span></span>
+<span class="row"><a class="ln" data-n="322" href="#" title="Add a note referencing line 322">322</a><span class="code">        // caller's `ethIsCurrency0`; the TWAP uses the ordering of the V3 WETH/`token` pool it was read</span></span>
+<span class="row"><a class="ln" data-n="323" href="#" title="Add a note referencing line 323">323</a><span class="code">        // from, which `_getTwapSqrtPriceX96` returns alongside the price. The two can differ: a V4</span></span>
+<span class="row"><a class="ln" data-n="324" href="#" title="Add a note referencing line 324">324</a><span class="code">        // alignment pool is native-ETH-paired (flag always `true`) while the V3 pool orders WETH second</span></span>
+<span class="row"><a class="ln" data-n="325" href="#" title="Add a note referencing line 325">325</a><span class="code">        // for any token sorting below WETH. Proportions on opposite numeraires are not comparable and</span></span>
+<span class="row"><a class="ln" data-n="326" href="#" title="Add a note referencing line 326">326</a><span class="code">        // would either trip `SwapProportionDeviationTooHigh` against an honest pool or leave `twapValid`</span></span>
+<span class="row"><a class="ln" data-n="327" href="#" title="Add a note referencing line 327">327</a><span class="code">        // false and skip the deviation guard.</span></span>
+<span class="row"><a class="ln" data-n="328" href="#" title="Add a note referencing line 328">328</a><span class="code">        (uint160 twapSqrtPrice, bool twapEthIsCurrency0) = _getTwapSqrtPriceX96(token);</span></span>
+<span class="row"><a class="ln" data-n="329" href="#" title="Add a note referencing line 329">329</a><span class="code">        bool twapValid = false;</span></span>
+<span class="row"><a class="ln" data-n="330" href="#" title="Add a note referencing line 330">330</a><span class="code">        uint256 twapProportion = 0;</span></span>
+<span class="row"><a class="ln" data-n="331" href="#" title="Add a note referencing line 331">331</a><span class="code">        if (twapSqrtPrice != 0) {</span></span>
+<span class="row"><a class="ln" data-n="332" href="#" title="Add a note referencing line 332">332</a><span class="code">            // The price guard runs first and is not conditioned on `twapValid`. The guards below work on</span></span>
+<span class="row"><a class="ln" data-n="333" href="#" title="Add a note referencing line 333">333</a><span class="code">            // the proportion, which is 5e17 at every price for the full-range positions both shipping</span></span>
+<span class="row"><a class="ln" data-n="334" href="#" title="Add a note referencing line 334">334</a><span class="code">            // vaults open, so they cannot observe a manipulated spot there. A price this far from the TWAP</span></span>
+<span class="row"><a class="ln" data-n="335" href="#" title="Add a note referencing line 335">335</a><span class="code">            // is a pushed pool whatever the position's shape, and `twapValid` going false is itself one</span></span>
+<span class="row"><a class="ln" data-n="336" href="#" title="Add a note referencing line 336">336</a><span class="code">            // way a wrong price shows up.</span></span>
+<span class="row"><a class="ln" data-n="337" href="#" title="Add a note referencing line 337">337</a><span class="code">            _requireSpotWithinTwapBand(sqrtPriceX96, twapSqrtPrice, twapEthIsCurrency0 == ethIsCurrency0);</span></span>
+<span class="row"><a class="ln" data-n="338" href="#" title="Add a note referencing line 338">338</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="339" href="#" title="Add a note referencing line 339">339</a><span class="code">            // `tickLower`/`tickUpper` are stated in the CALLER's pool, so when the TWAP pool orders the</span></span>
+<span class="row"><a class="ln" data-n="340" href="#" title="Add a note referencing line 340">340</a><span class="code">            // pair the other way round the range is carried across with the price. Inverting a price maps</span></span>
+<span class="row"><a class="ln" data-n="341" href="#" title="Add a note referencing line 341">341</a><span class="code">            // tick `t` to `-t`, so the interval becomes `[-tickUpper, -tickLower]`, exact in tick space</span></span>
+<span class="row"><a class="ln" data-n="342" href="#" title="Add a note referencing line 342">342</a><span class="code">            // (inverting `sqrtPriceX96` would round). Carrying only the flag is right solely for a range</span></span>
+<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">            // symmetric about tick 0.</span></span>
+<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">            (int24 twapLower, int24 twapUpper) =</span></span>
+<span class="row"><a class="ln" data-n="345" href="#" title="Add a note referencing line 345">345</a><span class="code">                twapEthIsCurrency0 == ethIsCurrency0 ? (tickLower, tickUpper) : (-tickUpper, -tickLower);</span></span>
+<span class="row"><a class="ln" data-n="346" href="#" title="Add a note referencing line 346">346</a><span class="code">            (twapValid, twapProportion) =</span></span>
+<span class="row"><a class="ln" data-n="347" href="#" title="Add a note referencing line 347">347</a><span class="code">                _computeProportionFromSqrtPrice(twapSqrtPrice, twapEthIsCurrency0, twapLower, twapUpper);</span></span>
+<span class="row"><a class="ln" data-n="348" href="#" title="Add a note referencing line 348">348</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="349" href="#" title="Add a note referencing line 349">349</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="350" href="#" title="Add a note referencing line 350">350</a><span class="code">        return _applyProportionGuards(spotProportion, twapValid, twapProportion);</span></span>
+<span class="row"><a class="ln" data-n="351" href="#" title="Add a note referencing line 351">351</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="352" href="#" title="Add a note referencing line 352">352</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="353" href="#" title="Add a note referencing line 353">353</a><span class="code">    /// @dev Applies the two independent swap-proportion guards and returns the guarded proportion.</span></span>
+<span class="row"><a class="ln" data-n="354" href="#" title="Add a note referencing line 354">354</a><span class="code">    ///      Both work on the proportion and are blind on a full-range position, whose proportion is 5e17</span></span>
+<span class="row"><a class="ln" data-n="355" href="#" title="Add a note referencing line 355">355</a><span class="code">    ///      at every price; `_requireSpotWithinTwapBand` has already run on the price and is the guard</span></span>
+<span class="row"><a class="ln" data-n="356" href="#" title="Add a note referencing line 356">356</a><span class="code">    ///      that binds on that path. These two serve the bounded ranges this shared validator also handles.</span></span>
+<span class="row"><a class="ln" data-n="357" href="#" title="Add a note referencing line 357">357</a><span class="code">    ///      (1) Spot-vs-TWAP deviation check: catches manipulation between the V4 spot and the V3 TWAP.</span></span>
+<span class="row"><a class="ln" data-n="358" href="#" title="Add a note referencing line 358">358</a><span class="code">    ///          Both operands come from the same computation, so a systematic bias cancels and never</span></span>
+<span class="row"><a class="ln" data-n="359" href="#" title="Add a note referencing line 359">359</a><span class="code">    ///          trips it; it is not sufficient alone.</span></span>
+<span class="row"><a class="ln" data-n="360" href="#" title="Add a note referencing line 360">360</a><span class="code">    ///      (2) Absolute clamp to [35%, 65%], applied unconditionally (with or without a TWAP). Full-range</span></span>
+<span class="row"><a class="ln" data-n="361" href="#" title="Add a note referencing line 361">361</a><span class="code">    ///          positions are 50/50 by value at every price; the band bounds worst-case swap mis-sizing.</span></span>
+<span class="row"><a class="ln" data-n="362" href="#" title="Add a note referencing line 362">362</a><span class="code">    function _applyProportionGuards(uint256 spotProportion, bool twapValid, uint256 twapProportion)</span></span>
+<span class="row"><a class="ln" data-n="363" href="#" title="Add a note referencing line 363">363</a><span class="code">        internal</span></span>
+<span class="row"><a class="ln" data-n="364" href="#" title="Add a note referencing line 364">364</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="365" href="#" title="Add a note referencing line 365">365</a><span class="code">        returns (uint256)</span></span>
+<span class="row"><a class="ln" data-n="366" href="#" title="Add a note referencing line 366">366</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="367" href="#" title="Add a note referencing line 367">367</a><span class="code">        if (twapValid) {</span></span>
+<span class="row"><a class="ln" data-n="368" href="#" title="Add a note referencing line 368">368</a><span class="code">            uint256 diff =</span></span>
+<span class="row"><a class="ln" data-n="369" href="#" title="Add a note referencing line 369">369</a><span class="code">                spotProportion &gt; twapProportion ? spotProportion - twapProportion : twapProportion - spotProportion;</span></span>
+<span class="row"><a class="ln" data-n="370" href="#" title="Add a note referencing line 370">370</a><span class="code">            // A &gt;5% (5e16) shift in proportion corresponds to a significant price manipulation.</span></span>
+<span class="row"><a class="ln" data-n="371" href="#" title="Add a note referencing line 371">371</a><span class="code">            if (diff &gt; 5e16) revert SwapProportionDeviationTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="372" href="#" title="Add a note referencing line 372">372</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="373" href="#" title="Add a note referencing line 373">373</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="374" href="#" title="Add a note referencing line 374">374</a><span class="code">        if (spotProportion &lt; 35e16) spotProportion = 35e16;</span></span>
+<span class="row"><a class="ln" data-n="375" href="#" title="Add a note referencing line 375">375</a><span class="code">        if (spotProportion &gt; 65e16) spotProportion = 65e16;</span></span>
+<span class="row"><a class="ln" data-n="376" href="#" title="Add a note referencing line 376">376</a><span class="code">        return spotProportion;</span></span>
+<span class="row"><a class="ln" data-n="377" href="#" title="Add a note referencing line 377">377</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="378" href="#" title="Add a note referencing line 378">378</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="379" href="#" title="Add a note referencing line 379">379</a><span class="code">    /// @dev Requires the caller's spot price to sit within `maxPriceDeviationBps` of the V3 TWAP.</span></span>
+<span class="row"><a class="ln" data-n="380" href="#" title="Add a note referencing line 380">380</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="381" href="#" title="Add a note referencing line 381">381</a><span class="code">    ///      This guard holds for every position shape. `_applyProportionGuards` works on the swap</span></span>
+<span class="row"><a class="ln" data-n="382" href="#" title="Add a note referencing line 382">382</a><span class="code">    ///      proportion, which for a full-range position is 5e17 at every price (see</span></span>
+<span class="row"><a class="ln" data-n="383" href="#" title="Add a note referencing line 383">383</a><span class="code">    ///      {_computeProportionFromSqrtPrice}), so there its deviation check sees two identical operands</span></span>
+<span class="row"><a class="ln" data-n="384" href="#" title="Add a note referencing line 384">384</a><span class="code">    ///      and its clamp sees a number already inside the band. Measuring the divergence on price</span></span>
+<span class="row"><a class="ln" data-n="385" href="#" title="Add a note referencing line 385">385</a><span class="code">    ///      makes it visible for every shape.</span></span>
+<span class="row"><a class="ln" data-n="386" href="#" title="Add a note referencing line 386">386</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="387" href="#" title="Add a note referencing line 387">387</a><span class="code">    ///      `sameOrdering` carries the numeraire across, as the proportion path does for the range. A V4</span></span>
+<span class="row"><a class="ln" data-n="388" href="#" title="Add a note referencing line 388">388</a><span class="code">    ///      native-ETH pool always has ETH as currency0; the V3 pool orders the pair by address, so its</span></span>
+<span class="row"><a class="ln" data-n="389" href="#" title="Add a note referencing line 389">389</a><span class="code">    ///      WETH leg can be currency1, and comparing the prices as-is would compare a price against its</span></span>
+<span class="row"><a class="ln" data-n="390" href="#" title="Add a note referencing line 390">390</a><span class="code">    ///      reciprocal. The reciprocal of a Q64.96 sqrt price is `2**192 / s`, exact to within one ulp of</span></span>
+<span class="row"><a class="ln" data-n="391" href="#" title="Add a note referencing line 391">391</a><span class="code">    ///      a 96-bit fraction, far below the tightest configurable band.</span></span>
+<span class="row"><a class="ln" data-n="392" href="#" title="Add a note referencing line 392">392</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="393" href="#" title="Add a note referencing line 393">393</a><span class="code">    ///      The deviation is measured on price, the scale `maxPriceDeviationBps` carries elsewhere in this</span></span>
+<span class="row"><a class="ln" data-n="394" href="#" title="Add a note referencing line 394">394</a><span class="code">    ///      tree (`_floorTokenOut`). Comparing sqrt deltas directly would admit a band roughly twice as</span></span>
+<span class="row"><a class="ln" data-n="395" href="#" title="Add a note referencing line 395">395</a><span class="code">    ///      wide as its label.</span></span>
+<span class="row"><a class="ln" data-n="396" href="#" title="Add a note referencing line 396">396</a><span class="code">    function _requireSpotWithinTwapBand(uint160 spotSqrtPriceX96, uint160 twapSqrtPriceX96, bool sameOrdering)</span></span>
+<span class="row"><a class="ln" data-n="397" href="#" title="Add a note referencing line 397">397</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="398" href="#" title="Add a note referencing line 398">398</a><span class="code">        view</span></span>
+<span class="row"><a class="ln" data-n="399" href="#" title="Add a note referencing line 399">399</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="400" href="#" title="Add a note referencing line 400">400</a><span class="code">        uint256 spotSqrt = spotSqrtPriceX96;</span></span>
+<span class="row"><a class="ln" data-n="401" href="#" title="Add a note referencing line 401">401</a><span class="code">        // 2**192 / s is the same price read in the other numeraire: s = sqrt(P) * 2**96, so the reciprocal</span></span>
+<span class="row"><a class="ln" data-n="402" href="#" title="Add a note referencing line 402">402</a><span class="code">        // price's sqrt is 2**96 / sqrt(P) = 2**192 / s. Done in tick space instead it would round to a</span></span>
+<span class="row"><a class="ln" data-n="403" href="#" title="Add a note referencing line 403">403</a><span class="code">        // whole tick, and a tick is a basis point of price — the very unit of the band being enforced.</span></span>
+<span class="row"><a class="ln" data-n="404" href="#" title="Add a note referencing line 404">404</a><span class="code">        uint256 refSqrt = sameOrdering ? uint256(twapSqrtPriceX96) : (uint256(1) &lt;&lt; 192) / uint256(twapSqrtPriceX96);</span></span>
+<span class="row"><a class="ln" data-n="405" href="#" title="Add a note referencing line 405">405</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="406" href="#" title="Add a note referencing line 406">406</a><span class="code">        uint256 sqrtDiff = spotSqrt &gt; refSqrt ? spotSqrt - refSqrt : refSqrt - spotSqrt;</span></span>
+<span class="row"><a class="ln" data-n="407" href="#" title="Add a note referencing line 407">407</a><span class="code">        // Only reachable above the reference, where a sqrt gap wider than the reference itself is a price</span></span>
+<span class="row"><a class="ln" data-n="408" href="#" title="Add a note referencing line 408">408</a><span class="code">        // more than 4x it — past any admissible band, since the knob is capped at 10000 bps. Below it the</span></span>
+<span class="row"><a class="ln" data-n="409" href="#" title="Add a note referencing line 409">409</a><span class="code">        // gap can never reach the reference, so the exact comparison below takes that side alone.</span></span>
+<span class="row"><a class="ln" data-n="410" href="#" title="Add a note referencing line 410">410</a><span class="code">        // Rejecting the high tail here also keeps the next line inside a uint256.</span></span>
+<span class="row"><a class="ln" data-n="411" href="#" title="Add a note referencing line 411">411</a><span class="code">        if (sqrtDiff &gt; refSqrt) revert SpotTwapPriceDeviationTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="412" href="#" title="Add a note referencing line 412">412</a><span class="code">        // |P_s - P_r| / P_r == |s_s - s_r| * (s_s + s_r) / s_r^2. Divided by the reference in one</span></span>
+<span class="row"><a class="ln" data-n="413" href="#" title="Add a note referencing line 413">413</a><span class="code">        // full-width step so the s^2 term never has to fit in a word; what remains is &lt;= 3 * s_r.</span></span>
+<span class="row"><a class="ln" data-n="414" href="#" title="Add a note referencing line 414">414</a><span class="code">        uint256 scaledPriceDiff = FullMath.mulDiv(sqrtDiff, spotSqrt + refSqrt, refSqrt);</span></span>
+<span class="row"><a class="ln" data-n="415" href="#" title="Add a note referencing line 415">415</a><span class="code">        if (scaledPriceDiff * 10_000 &gt; refSqrt * maxPriceDeviationBps) revert SpotTwapPriceDeviationTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="416" href="#" title="Add a note referencing line 416">416</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="417" href="#" title="Add a note referencing line 417">417</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="418" href="#" title="Add a note referencing line 418">418</a><span class="code">    /// @dev Computes the fraction of pending ETH to swap INTO the alignment token for a zap-in to the</span></span>
+<span class="row"><a class="ln" data-n="419" href="#" title="Add a note referencing line 419">419</a><span class="code">    ///      [tickLower, tickUpper] position at the given price. Returns (false, 0) when the price is</span></span>
+<span class="row"><a class="ln" data-n="420" href="#" title="Add a note referencing line 420">420</a><span class="code">    ///      outside the tick range (both position amounts zero).</span></span>
+<span class="row"><a class="ln" data-n="421" href="#" title="Add a note referencing line 421">421</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="422" href="#" title="Add a note referencing line 422">422</a><span class="code">    ///      Both position legs are valued in one numeraire (ETH) before ratioing; amount0 (wei of ETH) and</span></span>
+<span class="row"><a class="ln" data-n="423" href="#" title="Add a note referencing line 423">423</a><span class="code">    ///      amount1 (token units) cannot be summed directly.</span></span>
+<span class="row"><a class="ln" data-n="424" href="#" title="Add a note referencing line 424">424</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="425" href="#" title="Add a note referencing line 425">425</a><span class="code">    ///      Derivation. Let E = pending ETH, s = ETH swapped, P = tokens per ETH. Post-swap the vault</span></span>
+<span class="row"><a class="ln" data-n="426" href="#" title="Add a note referencing line 426">426</a><span class="code">    ///      holds (E - s) ETH and s*P tokens, which must match the position's required amount0:amount1</span></span>
+<span class="row"><a class="ln" data-n="427" href="#" title="Add a note referencing line 427">427</a><span class="code">    ///      (ETH:token) ratio:</span></span>
+<span class="row"><a class="ln" data-n="428" href="#" title="Add a note referencing line 428">428</a><span class="code">    ///          (E - s) / (s*P) = amount0 / amount1</span></span>
+<span class="row"><a class="ln" data-n="429" href="#" title="Add a note referencing line 429">429</a><span class="code">    ///        ⇒ s/E = amount1 / (P*amount0 + amount1) = tokenValueInEth / (ethValue + tokenValueInEth)</span></span>
+<span class="row"><a class="ln" data-n="430" href="#" title="Add a note referencing line 430">430</a><span class="code">    ///      i.e. the TOKEN side over the total. At the LOWER tick the position is ~all ETH</span></span>
+<span class="row"><a class="ln" data-n="431" href="#" title="Add a note referencing line 431">431</a><span class="code">    ///      (amount1 ≈ 0) ⇒ proportion → 0 (swap ~nothing); at the UPPER tick ~all token ⇒ → 1e18.</span></span>
+<span class="row"><a class="ln" data-n="432" href="#" title="Add a note referencing line 432">432</a><span class="code">    ///      For a FULL-RANGE position this reduces to exactly 5e17 at every price — but that is a</span></span>
+<span class="row"><a class="ln" data-n="433" href="#" title="Add a note referencing line 433">433</a><span class="code">    ///      theorem about the vault's configuration, not hardcoded here: this validator is shared and must</span></span>
+<span class="row"><a class="ln" data-n="434" href="#" title="Add a note referencing line 434">434</a><span class="code">    ///      be correct for bounded ranges too.</span></span>
+<span class="row"><a class="ln" data-n="435" href="#" title="Add a note referencing line 435">435</a><span class="code">    ///      The numeraire ordering is supplied by the caller (`ethIsCurrency0`), not derived from the</span></span>
+<span class="row"><a class="ln" data-n="436" href="#" title="Add a note referencing line 436">436</a><span class="code">    ///      token address: a V4 native-ETH pool always has ETH = currency0, but an ERC20/ERC20 pool is</span></span>
+<span class="row"><a class="ln" data-n="437" href="#" title="Add a note referencing line 437">437</a><span class="code">    ///      ordered by WNativeToken-vs-token address, so its WETH leg can be currency1. Assuming</span></span>
+<span class="row"><a class="ln" data-n="438" href="#" title="Add a note referencing line 438">438</a><span class="code">    ///      `address(0) &lt; token` would invert the direction and strand ETH or token in the vault.</span></span>
+<span class="row"><a class="ln" data-n="439" href="#" title="Add a note referencing line 439">439</a><span class="code">    function _computeProportionFromSqrtPrice(</span></span>
+<span class="row"><a class="ln" data-n="440" href="#" title="Add a note referencing line 440">440</a><span class="code">        uint160 sqrtPriceX96,</span></span>
+<span class="row"><a class="ln" data-n="441" href="#" title="Add a note referencing line 441">441</a><span class="code">        bool ethIsCurrency0,</span></span>
+<span class="row"><a class="ln" data-n="442" href="#" title="Add a note referencing line 442">442</a><span class="code">        int24 tickLower,</span></span>
+<span class="row"><a class="ln" data-n="443" href="#" title="Add a note referencing line 443">443</a><span class="code">        int24 tickUpper</span></span>
+<span class="row"><a class="ln" data-n="444" href="#" title="Add a note referencing line 444">444</a><span class="code">    ) internal pure returns (bool valid, uint256 proportion) {</span></span>
+<span class="row"><a class="ln" data-n="445" href="#" title="Add a note referencing line 445">445</a><span class="code">        uint160 sqrtPriceAX96 = TickMath.getSqrtPriceAtTick(tickLower);</span></span>
+<span class="row"><a class="ln" data-n="446" href="#" title="Add a note referencing line 446">446</a><span class="code">        uint160 sqrtPriceBX96 = TickMath.getSqrtPriceAtTick(tickUpper);</span></span>
+<span class="row"><a class="ln" data-n="447" href="#" title="Add a note referencing line 447">447</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="448" href="#" title="Add a note referencing line 448">448</a><span class="code">        (uint256 amount0, uint256 amount1) =</span></span>
+<span class="row"><a class="ln" data-n="449" href="#" title="Add a note referencing line 449">449</a><span class="code">            LiquidityAmounts.getAmountsForLiquidity(sqrtPriceX96, sqrtPriceAX96, sqrtPriceBX96, 1e18);</span></span>
+<span class="row"><a class="ln" data-n="450" href="#" title="Add a note referencing line 450">450</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="451" href="#" title="Add a note referencing line 451">451</a><span class="code">        uint256 ethValue = ethIsCurrency0 ? amount0 : amount1;</span></span>
+<span class="row"><a class="ln" data-n="452" href="#" title="Add a note referencing line 452">452</a><span class="code">        uint256 tokenAmount = ethIsCurrency0 ? amount1 : amount0;</span></span>
+<span class="row"><a class="ln" data-n="453" href="#" title="Add a note referencing line 453">453</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="454" href="#" title="Add a note referencing line 454">454</a><span class="code">        // Value the token leg in ETH so both legs share one numeraire.</span></span>
+<span class="row"><a class="ln" data-n="455" href="#" title="Add a note referencing line 455">455</a><span class="code">        uint256 tokenValueInEth = _tokenValueInEth(sqrtPriceX96, tokenAmount, ethIsCurrency0);</span></span>
+<span class="row"><a class="ln" data-n="456" href="#" title="Add a note referencing line 456">456</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="457" href="#" title="Add a note referencing line 457">457</a><span class="code">        uint256 denom = ethValue + tokenValueInEth;</span></span>
+<span class="row"><a class="ln" data-n="458" href="#" title="Add a note referencing line 458">458</a><span class="code">        if (denom == 0) {</span></span>
+<span class="row"><a class="ln" data-n="459" href="#" title="Add a note referencing line 459">459</a><span class="code">            return (false, 0);</span></span>
+<span class="row"><a class="ln" data-n="460" href="#" title="Add a note referencing line 460">460</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="461" href="#" title="Add a note referencing line 461">461</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="462" href="#" title="Add a note referencing line 462">462</a><span class="code">        proportion = FullMath.mulDiv(tokenValueInEth, 1e18, denom);</span></span>
+<span class="row"><a class="ln" data-n="463" href="#" title="Add a note referencing line 463">463</a><span class="code">        if (proportion &gt; 1e18) proportion = 1e18;</span></span>
+<span class="row"><a class="ln" data-n="464" href="#" title="Add a note referencing line 464">464</a><span class="code">        return (true, proportion);</span></span>
+<span class="row"><a class="ln" data-n="465" href="#" title="Add a note referencing line 465">465</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="466" href="#" title="Add a note referencing line 466">466</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="467" href="#" title="Add a note referencing line 467">467</a><span class="code">    /// @dev Converts `tokenAmount` alignment-token units to their ETH value at `sqrtPriceX96`, using</span></span>
+<span class="row"><a class="ln" data-n="468" href="#" title="Add a note referencing line 468">468</a><span class="code">    ///      overflow-safe 512-bit math (the canonical Uniswap OracleLibrary.getQuoteAtTick split so</span></span>
+<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">    ///      sqrtPriceX96**2 never overflows uint256). With ETH as currency0 the pool price P is</span></span>
+<span class="row"><a class="ln" data-n="470" href="#" title="Add a note referencing line 470">470</a><span class="code">    ///      tokens-per-ETH, so token→ETH divides by P (multiply by 2**192 / sqrtPriceX96**2); with ETH</span></span>
+<span class="row"><a class="ln" data-n="471" href="#" title="Add a note referencing line 471">471</a><span class="code">    ///      as currency1 it multiplies by P instead.</span></span>
+<span class="row"><a class="ln" data-n="472" href="#" title="Add a note referencing line 472">472</a><span class="code">    function _tokenValueInEth(uint160 sqrtPriceX96, uint256 tokenAmount, bool ethIsCurrency0)</span></span>
+<span class="row"><a class="ln" data-n="473" href="#" title="Add a note referencing line 473">473</a><span class="code">        private</span></span>
+<span class="row"><a class="ln" data-n="474" href="#" title="Add a note referencing line 474">474</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="475" href="#" title="Add a note referencing line 475">475</a><span class="code">        returns (uint256)</span></span>
+<span class="row"><a class="ln" data-n="476" href="#" title="Add a note referencing line 476">476</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="477" href="#" title="Add a note referencing line 477">477</a><span class="code">        if (sqrtPriceX96 &lt;= type(uint128).max) {</span></span>
+<span class="row"><a class="ln" data-n="478" href="#" title="Add a note referencing line 478">478</a><span class="code">            uint256 ratioX192 = uint256(sqrtPriceX96) * uint256(sqrtPriceX96);</span></span>
+<span class="row"><a class="ln" data-n="479" href="#" title="Add a note referencing line 479">479</a><span class="code">            return ethIsCurrency0</span></span>
+<span class="row"><a class="ln" data-n="480" href="#" title="Add a note referencing line 480">480</a><span class="code">                ? FullMath.mulDiv(1 &lt;&lt; 192, tokenAmount, ratioX192)</span></span>
+<span class="row"><a class="ln" data-n="481" href="#" title="Add a note referencing line 481">481</a><span class="code">                : FullMath.mulDiv(ratioX192, tokenAmount, 1 &lt;&lt; 192);</span></span>
+<span class="row"><a class="ln" data-n="482" href="#" title="Add a note referencing line 482">482</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="483" href="#" title="Add a note referencing line 483">483</a><span class="code">            uint256 ratioX128 = FullMath.mulDiv(sqrtPriceX96, sqrtPriceX96, 1 &lt;&lt; 64);</span></span>
+<span class="row"><a class="ln" data-n="484" href="#" title="Add a note referencing line 484">484</a><span class="code">            return ethIsCurrency0</span></span>
+<span class="row"><a class="ln" data-n="485" href="#" title="Add a note referencing line 485">485</a><span class="code">                ? FullMath.mulDiv(1 &lt;&lt; 128, tokenAmount, ratioX128)</span></span>
+<span class="row"><a class="ln" data-n="486" href="#" title="Add a note referencing line 486">486</a><span class="code">                : FullMath.mulDiv(ratioX128, tokenAmount, 1 &lt;&lt; 128);</span></span>
+<span class="row"><a class="ln" data-n="487" href="#" title="Add a note referencing line 487">487</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="488" href="#" title="Add a note referencing line 488">488</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="489" href="#" title="Add a note referencing line 489">489</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="490" href="#" title="Add a note referencing line 490">490</a><span class="code">    /// @dev Queries V3 pools (across standard fee tiers) for a TWAP-derived sqrtPriceX96. A pool must</span></span>
+<span class="row"><a class="ln" data-n="491" href="#" title="Add a note referencing line 491">491</a><span class="code">    ///      clear the {MIN_REFERENCE_LIQUIDITY} depth floor to be eligible; sub-floor pools are skipped</span></span>
+<span class="row"><a class="ln" data-n="492" href="#" title="Add a note referencing line 492">492</a><span class="code">    ///      so the deviation reference cannot be captured by a dust-liquidity pool. Returns 0 if no</span></span>
+<span class="row"><a class="ln" data-n="493" href="#" title="Add a note referencing line 493">493</a><span class="code">    ///      pool clears the floor with sufficient observation history, an expected result for a token</span></span>
+<span class="row"><a class="ln" data-n="494" href="#" title="Add a note referencing line 494">494</a><span class="code">    ///      with no deep V3 pool; the caller then applies the clamp-only floor.</span></span>
+<span class="row"><a class="ln" data-n="495" href="#" title="Add a note referencing line 495">495</a><span class="code">    ///      A codeless `v3Factory` is never legitimate (a real factory always has code) and reverts</span></span>
+<span class="row"><a class="ln" data-n="496" href="#" title="Add a note referencing line 496">496</a><span class="code">    ///      rather than silently degrading every vault behind the validator to the clamp-only floor.</span></span>
+<span class="row"><a class="ln" data-n="497" href="#" title="Add a note referencing line 497">497</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="498" href="#" title="Add a note referencing line 498">498</a><span class="code">    ///      Returns the pool's numeraire ordering alongside the price. Every pool this scan can pick is a</span></span>
+<span class="row"><a class="ln" data-n="499" href="#" title="Add a note referencing line 499">499</a><span class="code">    ///      V3 `weth`/`token` pair ordered by address, so `weth &lt; token` is a property of the pool the</span></span>
+<span class="row"><a class="ln" data-n="500" href="#" title="Add a note referencing line 500">500</a><span class="code">    ///      price came from, never of the caller's venue. `ethIsCurrency0` is meaningless when the price</span></span>
+<span class="row"><a class="ln" data-n="501" href="#" title="Add a note referencing line 501">501</a><span class="code">    ///      is 0 and the caller ignores it then.</span></span>
+<span class="row"><a class="ln" data-n="502" href="#" title="Add a note referencing line 502">502</a><span class="code">    function _getTwapSqrtPriceX96(address token) private view returns (uint160, bool ethIsCurrency0) {</span></span>
+<span class="row"><a class="ln" data-n="503" href="#" title="Add a note referencing line 503">503</a><span class="code">        if (v3Factory.code.length == 0) revert PriceValidatorMisconfigured();</span></span>
+<span class="row"><a class="ln" data-n="504" href="#" title="Add a note referencing line 504">504</a><span class="code">        ethIsCurrency0 = weth &lt; token;</span></span>
+<span class="row"><a class="ln" data-n="505" href="#" title="Add a note referencing line 505">505</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="506" href="#" title="Add a note referencing line 506">506</a><span class="code">        uint24[3] memory feeTiers = [uint24(3000), uint24(500), uint24(10000)];</span></span>
+<span class="row"><a class="ln" data-n="507" href="#" title="Add a note referencing line 507">507</a><span class="code">        uint32[] memory secondsAgos = new uint32[](2);</span></span>
+<span class="row"><a class="ln" data-n="508" href="#" title="Add a note referencing line 508">508</a><span class="code">        secondsAgos[0] = twapSecondsAgo;</span></span>
+<span class="row"><a class="ln" data-n="509" href="#" title="Add a note referencing line 509">509</a><span class="code">        secondsAgos[1] = 0;</span></span>
+<span class="row"><a class="ln" data-n="510" href="#" title="Add a note referencing line 510">510</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="511" href="#" title="Add a note referencing line 511">511</a><span class="code">        for (uint256 i = 0; i &lt; feeTiers.length; i++) {</span></span>
+<span class="row"><a class="ln" data-n="512" href="#" title="Add a note referencing line 512">512</a><span class="code">            address pool = IUniswapV3Factory(v3Factory).getPool(weth, token, feeTiers[i]);</span></span>
+<span class="row"><a class="ln" data-n="513" href="#" title="Add a note referencing line 513">513</a><span class="code">            if (pool == address(0)) continue;</span></span>
+<span class="row"><a class="ln" data-n="514" href="#" title="Add a note referencing line 514">514</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="515" href="#" title="Add a note referencing line 515">515</a><span class="code">            // Depth gate: a dust pool's `observe` cumulatives are attacker-controlled.</span></span>
+<span class="row"><a class="ln" data-n="516" href="#" title="Add a note referencing line 516">516</a><span class="code">            try IUniswapV3Pool(pool).liquidity() returns (uint128 liq) {</span></span>
+<span class="row"><a class="ln" data-n="517" href="#" title="Add a note referencing line 517">517</a><span class="code">                if (liq &lt; MIN_REFERENCE_LIQUIDITY) continue;</span></span>
+<span class="row"><a class="ln" data-n="518" href="#" title="Add a note referencing line 518">518</a><span class="code">            } catch {</span></span>
+<span class="row"><a class="ln" data-n="519" href="#" title="Add a note referencing line 519">519</a><span class="code">                continue;</span></span>
+<span class="row"><a class="ln" data-n="520" href="#" title="Add a note referencing line 520">520</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="521" href="#" title="Add a note referencing line 521">521</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="522" href="#" title="Add a note referencing line 522">522</a><span class="code">            try IUniswapV3Pool(pool).observe(secondsAgos) returns (int56[] memory tickCumulatives, uint160[] memory) {</span></span>
+<span class="row"><a class="ln" data-n="523" href="#" title="Add a note referencing line 523">523</a><span class="code">                int56 delta = tickCumulatives[1] - tickCumulatives[0];</span></span>
+<span class="row"><a class="ln" data-n="524" href="#" title="Add a note referencing line 524">524</a><span class="code">                return</span></span>
+<span class="row"><a class="ln" data-n="525" href="#" title="Add a note referencing line 525">525</a><span class="code">                    (TickMath.getSqrtPriceAtTick(_meanTickFromCumulativeDelta(delta, twapSecondsAgo)), ethIsCurrency0);</span></span>
+<span class="row"><a class="ln" data-n="526" href="#" title="Add a note referencing line 526">526</a><span class="code">            } catch { }</span></span>
+<span class="row"><a class="ln" data-n="527" href="#" title="Add a note referencing line 527">527</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="528" href="#" title="Add a note referencing line 528">528</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="529" href="#" title="Add a note referencing line 529">529</a><span class="code">        return (0, ethIsCurrency0);</span></span>
+<span class="row"><a class="ln" data-n="530" href="#" title="Add a note referencing line 530">530</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="531" href="#" title="Add a note referencing line 531">531</a><span class="code">}</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on src/peripherals/UniswapVaultPriceValidator.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>

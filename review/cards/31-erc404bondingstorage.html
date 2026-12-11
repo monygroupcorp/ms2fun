@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>src/factories/erc404/ERC404BondingStorage.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 31 of 53 — ERC404 — the bonding-curve collection factory</div>
+  <header class="top">
+    <h1>src/factories/erc404/ERC404BondingStorage.sol</h1>
+    <p class="desc">The storage layout the instance and its ops share.</p>
+  </header>
+  
+  <section class="item" data-item="src/factories/erc404/ERC404BondingStorage.sol">
+    <div class="item-meta">546 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.24;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import { DN404 } from "dn404/src/DN404.sol";</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">import { Ownable } from "solady/auth/Ownable.sol";</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">import { ReentrancyGuard } from "solady/utils/ReentrancyGuard.sol";</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">import { BondingCurveMath } from "./libraries/BondingCurveMath.sol";</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">import { ILiquidityDeployerModule } from "../../interfaces/ILiquidityDeployerModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">import { IGlobalMessageRegistry } from "../../registry/interfaces/IGlobalMessageRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">import { IGatingModule, GatingScope } from "../../gating/IGatingModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">import { IERC404StakingModule } from "../../interfaces/IERC404StakingModule.sol";</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">// ── Reroll errors (shared by the instance trampoline + the delegatecall Ops) ────────────────────</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">// The instance's reroll body lives in ERC404BondingOps (reached by a discard-returndata delegatecall</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">// trampoline). Ops reverts with these specific errors; the trampoline discards returndata (a via_ir</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">// size cliff forbids bubbling), so a caller sees the generic `RerollFailed()`. The specifics remain</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">// visible in traces.</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code">error InsufficientTokenBalance();</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code">error TokenAmountMustBePositive();</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">error TokenAmountMustRepresentNFT();</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">error BalanceMismatchAfterReroll();</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">error RerollFailed();</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">// ── Token Tiers errors (shared by the instance seal/trampolines + the delegatecall Ops) ─────────</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">// Same split as reroll: the tier bodies (`mintUp` / `mintDown`) live in ERC404BondingOps and revert</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">// with these specific errors; the instance's discard-returndata trampoline surfaces the generic</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code">// `TierOpFailed()` (the specifics stay visible in traces). `InvalidBand` is raised by the</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code">// `initTierBands` seal (reached through the same trampoline), so it surfaces as the generic</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code">// `InitTierBandsFailed()`. `BandIdOverflow` is raised by `ERC404Factory._deriveTierBands` before</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code">// narrowing — the only uint32 rejection in the system — and surfaces verbatim from the factory.</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code">error TiersNotConfigured();</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code">error InvalidBand();</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code">error BandExhausted();</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code">error NotBandId();</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code">error NotTierZeroId();</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">error TierOpFailed();</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code">error BandIdOverflow();</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code">// ── Escrow release errors — raised by the instance's own `claimReleasedEscrow`, so they surface</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code">// verbatim (no trampoline in that path).</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code">error NothingToClaim();</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code">error EscrowReleaseFailed();</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code">// ── Value-path errors (shared by the instance + the delegatecall Ops) ───────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code">// The value-path bodies (`claimFreeMint`, `claimAllFees`, `withdrawDust`, `stake`, `unstake`,</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code">// `claimStakingRewards`) live in ERC404BondingOps and revert with these specific errors; the</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code">// instance's discard-returndata trampoline surfaces one generic error per entry point (below).</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code">// `BondingEnded` and `GatingNotAllowed` are also raised by `buyBonding` in the instance and surface</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code">// verbatim there. On the graduation path `TooEarly` / `BondingNotConfigured` surface as</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">// `GraduationFailed`.</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">error BondingEnded();</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">error BondingNotConfigured();</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">error TooEarly();</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">error GatingNotAllowed();</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">error FreeMintDisabled();</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">error FreeMintAlreadyClaimed();</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">error FreeMintExhausted();</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">error StakingModuleNotSet();</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">error NothingToWithdraw();</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">error WithdrawFailed();</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">// ── Generic errors surfaced by the value-path trampolines ───────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">// One per entry point. Returndata is discarded (bubbling triggers the via_ir size cliff), so an</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">// Ops-side revert reaches the caller as the generic error for that entry point; the specific error</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">// stays visible in traces.</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">error FreeMintFailed();</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">error ClaimFeesFailed();</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">error WithdrawDustFailed();</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">error StakeFailed();</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">error UnstakeFailed();</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">error ClaimRewardsFailed();</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">// ── Config-path errors (shared by the instance + the delegatecall Ops) ──────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">// The init/admin/setter bodies (`initializeProtocol`, `setMetadataURI`, `setContractURI`,</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">// `initializeFreeMint`, `initTierBands`, `initializeStaking`, `initModule`, `setAgentDelegation`,</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">// `setAgentDelegationFromFactory`, `setBondingOpenTime`, `setBondingMaturityTime`, `setBondingActive`,</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">// `activateStaking`) live in ERC404BondingOps and revert with these specific errors; the instance's</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">// discard-returndata trampoline surfaces one generic error per entry point (below). Both sides</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">// compile them. The three raised by bodies in the instance — `AlreadyInitialized` / `InvalidOwner`</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">// in `initialize`, `OnlyFactory` in `initializeMetadata` — surface verbatim from those paths, and</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">// `ERC404BondingInstance.sol` re-exports them by name. `initialize` is first-caller-wins: it records</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">// `factory = msg.sender` rather than checking it, so it cannot raise `OnlyFactory`.</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">// `StakingModuleNotSet` is declared above with the value-path errors: `activateStaking` shares it with</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">// the staking trampolines.</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">error OnlyFactory();</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">error NotInitialized();</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">error AlreadyInitialized();</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">error InvalidOwner();</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">error InvalidGlobalMessageRegistry();</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">error ModuleAlreadySet();</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">error TimeMustBeInFuture();</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">error OpenTimeMustBeSetFirst();</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">error MaturityMustBeAfterOpenTime();</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">error MaturityTooFarAfterOpenTime();</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">error OpenTimeNotSet();</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">error CannotActivateAfterLiquidityDeployed();</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">error StakingAlreadyActive();</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">error NoFeeClaimingVault();</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">// ── The "no pull-claim model" signal ────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">// `AlignmentEndowmentVault.claimFees()` is `revert NotSupported()`: an endowment holds a permanent</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">// position and never hands ETH back on a pull, so it answers the pull-claim entry point by refusing</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">// it. `claimAllFees` skips that revert; `activateStaking` reads it, which needs the selector on</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">// this side of the call. Declared here rather than imported from the vault because core</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">// contracts in this tree never import a concrete vault (the registry resolves vault families through</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">// `RevenueSplitLib` for the same reason). What travels on chain is the four-byte selector, and an</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">// error's selector is fixed by its signature, so this declaration and the vault's are the same value</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">// by construction — an assertion in `ERC404EndowmentStakingGuard.t.sol` pins them equal.</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">error NotSupported();</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code">// ── Bonding schedule bound ──────────────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code">// The longest bonding period `setBondingMaturityTime` will accept, measured from `bondingOpenTime`.</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code">// The protocol's outer horizon for a creator bond: the `DeployBondEscrow` defaults `maxBondDuration`</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">// (180 days) plus `graceDays` (30 days), the two terms its forfeit deadline is built from. Past that</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">// horizon the anti-spam lever has written the launch off, so a maturity beyond it is a date the</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">// protocol does not stand behind.</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">//</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">// It is a constant, not a live read of the escrow. The instance holds no escrow pointer (the escrow</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">// is standalone so the factory holds no ETH and nothing lands in this EIP-170-constrained</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">// contract), and the escrow's terms are owner-tunable: a live read would let a `setMaxBondDuration`</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">// retroactively invalidate a maturity that was legal when set. The escrow snapshots both terms onto</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">// each bond at post so no later action moves a deadline already in force.</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">uint256 constant MAX_BONDING_DURATION = 210 days;</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">// ── Generic errors surfaced by the config trampolines ───────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">// One per entry point, with returndata discarded as for the value paths. The ones the factory calls</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">// during `createInstance` — `InitProtocolFailed`, `InitFreeMintFailed`, `InitModuleFailed`,</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">// `InitStakingFailed` — have their own selectors rather than one shared error, so a failed launch</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">// identifies which init step broke. `InitTierBandsFailed` is the same (the ladder seal is</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">// factory-driven in the create path).</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">error InitProtocolFailed();</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">error SetMetadataURIFailed();</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">error SetContractURIFailed();</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">error InitFreeMintFailed();</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">error InitTierBandsFailed();</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">error InitStakingFailed();</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">error InitModuleFailed();</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">error SetAgentDelegationFailed();</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">error SetAgentDelegationFromFactoryFailed();</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">error SetBondingOpenTimeFailed();</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">error SetBondingMaturityTimeFailed();</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">error SetBondingActiveFailed();</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">error ActivateStakingFailed();</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">// ── Graduation errors (raised on the Ops side; surfaced by the instance trampoline) ─────────────</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">// The `deployLiquidity` body lives in `ERC404BondingOps`, so the errors it raises are declared here</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">// where both sides compile them. `AlreadyDeployed` and `NoReserve` are importable from</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">// `ERC404BondingInstance.sol` by name (it re-imports them). `NothingForPool`: the parity clamp</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">// resolves the pool's coin side from live balances, and a graduation with no placeable coin has no</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">// pool to open.</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">error AlreadyDeployed();</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">error NoReserve();</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">error NothingForPool();</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">/// @dev Generic surfaced by the instance's discard-returndata `deployLiquidity` trampoline.</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">error GraduationFailed();</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">/// @notice `claimAllFees`'s single settle round-trip to the staking module. Returns the instance's</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">///         current `totalStaked` — the instance credits its staking-liability reserve only when the</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">///         module can distribute (`totalStaked &gt; 0`), mirroring `recordFeesReceived`'s own guard — and</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">///         the un-accruable stream leak released: a stream that outlives its stakers schedules</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">///         `rewardRate` wei/sec during the zero-stake gap that no staker can accrue; the module hands</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">///         that un-owed wei back so the instance can debit its `stakingReserve` and let `withdrawDust`</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">///         recover it. Declared here, separate from the shared `IERC404StakingModule` interface.</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">interface IStakingTotals {</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">    function settleAndReleaseLeak() external returns (uint256 totalStaked, uint256 leaked);</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">    /// @notice Coin this instance currently custodies on behalf of stakers. Read at graduation to take</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">    ///         staked coin out of the instance's placeable balance — it is a liability, not free supply.</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">    function totalStaked(address instance) external view returns (uint256);</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">}</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">/**</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code"> * @title ERC404BondingStorage</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code"> * @notice Single source of truth for the ERC404 bonding instance's storage layout. Both the deployable</span></span>
+<span class="row"><a class="ln" data-n="176" href="#" title="Add a note referencing line 176">176</a><span class="code"> *         `ERC404BondingInstance` and the delegatecall `ERC404BondingOps` inherit this identical base,</span></span>
+<span class="row"><a class="ln" data-n="177" href="#" title="Add a note referencing line 177">177</a><span class="code"> *         so Ops executes in the instance's storage context with a byte-identical layout (proven by the</span></span>
+<span class="row"><a class="ln" data-n="178" href="#" title="Add a note referencing line 178">178</a><span class="code"> *         CI storageLayout-equality gate). DN404 / Ownable / ReentrancyGuard keep their state at fixed</span></span>
+<span class="row"><a class="ln" data-n="179" href="#" title="Add a note referencing line 179">179</a><span class="code"> *         hashed slots (not sequential), so they never collide with the sequential slots below.</span></span>
+<span class="row"><a class="ln" data-n="180" href="#" title="Add a note referencing line 180">180</a><span class="code"> * @dev    All instance state is declared here, in this order. A state variable declared in</span></span>
+<span class="row"><a class="ln" data-n="181" href="#" title="Add a note referencing line 181">181</a><span class="code"> *         `ERC404BondingInstance` or `ERC404BondingOps` directly collides across the delegatecall</span></span>
+<span class="row"><a class="ln" data-n="182" href="#" title="Add a note referencing line 182">182</a><span class="code"> *         boundary.</span></span>
+<span class="row"><a class="ln" data-n="183" href="#" title="Add a note referencing line 183">183</a><span class="code"> */</span></span>
+<span class="row"><a class="ln" data-n="184" href="#" title="Add a note referencing line 184">184</a><span class="code">abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {</span></span>
+<span class="row"><a class="ln" data-n="185" href="#" title="Add a note referencing line 185">185</a><span class="code">    // ┌─────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="186" href="#" title="Add a note referencing line 186">186</a><span class="code">    // │      State Variables    │</span></span>
+<span class="row"><a class="ln" data-n="187" href="#" title="Add a note referencing line 187">187</a><span class="code">    // └─────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="188" href="#" title="Add a note referencing line 188">188</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="189" href="#" title="Add a note referencing line 189">189</a><span class="code">    bool internal _initialized;</span></span>
+<span class="row"><a class="ln" data-n="190" href="#" title="Add a note referencing line 190">190</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="191" href="#" title="Add a note referencing line 191">191</a><span class="code">    string internal _name;</span></span>
+<span class="row"><a class="ln" data-n="192" href="#" title="Add a note referencing line 192">192</a><span class="code">    string internal _symbol;</span></span>
+<span class="row"><a class="ln" data-n="193" href="#" title="Add a note referencing line 193">193</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="194" href="#" title="Add a note referencing line 194">194</a><span class="code">    uint256 public maxSupply;</span></span>
+<span class="row"><a class="ln" data-n="195" href="#" title="Add a note referencing line 195">195</a><span class="code">    uint256 public liquidityReserve;</span></span>
+<span class="row"><a class="ln" data-n="196" href="#" title="Add a note referencing line 196">196</a><span class="code">    BondingCurveMath.Params public curveParams;</span></span>
+<span class="row"><a class="ln" data-n="197" href="#" title="Add a note referencing line 197">197</a><span class="code">    uint256 public unit;</span></span>
+<span class="row"><a class="ln" data-n="198" href="#" title="Add a note referencing line 198">198</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="199" href="#" title="Add a note referencing line 199">199</a><span class="code">    address public factory;</span></span>
+<span class="row"><a class="ln" data-n="200" href="#" title="Add a note referencing line 200">200</a><span class="code">    IAlignmentVault public vault;</span></span>
+<span class="row"><a class="ln" data-n="201" href="#" title="Add a note referencing line 201">201</a><span class="code">    IMasterRegistry public masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="202" href="#" title="Add a note referencing line 202">202</a><span class="code">    IGlobalMessageRegistry public globalMessageRegistry;</span></span>
+<span class="row"><a class="ln" data-n="203" href="#" title="Add a note referencing line 203">203</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="204" href="#" title="Add a note referencing line 204">204</a><span class="code">    address public protocolTreasury;</span></span>
+<span class="row"><a class="ln" data-n="205" href="#" title="Add a note referencing line 205">205</a><span class="code">    address public weth;</span></span>
+<span class="row"><a class="ln" data-n="206" href="#" title="Add a note referencing line 206">206</a><span class="code">    uint256 public bondingFeeBps;</span></span>
+<span class="row"><a class="ln" data-n="207" href="#" title="Add a note referencing line 207">207</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="208" href="#" title="Add a note referencing line 208">208</a><span class="code">    string public styleUri;</span></span>
+<span class="row"><a class="ln" data-n="209" href="#" title="Add a note referencing line 209">209</a><span class="code">    /// @dev Per-token base URI, consumed by `tokenURI(tokenId)`. The collection URI is `contractURI`</span></span>
+<span class="row"><a class="ln" data-n="210" href="#" title="Add a note referencing line 210">210</a><span class="code">    ///      (ERC-7572), declared at the end of this layout; the two are distinct strings.</span></span>
+<span class="row"><a class="ln" data-n="211" href="#" title="Add a note referencing line 211">211</a><span class="code">    string public metadataURI;</span></span>
+<span class="row"><a class="ln" data-n="212" href="#" title="Add a note referencing line 212">212</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="213" href="#" title="Add a note referencing line 213">213</a><span class="code">    uint256 public bondingOpenTime;</span></span>
+<span class="row"><a class="ln" data-n="214" href="#" title="Add a note referencing line 214">214</a><span class="code">    uint256 public bondingMaturityTime;</span></span>
+<span class="row"><a class="ln" data-n="215" href="#" title="Add a note referencing line 215">215</a><span class="code">    bool public bondingActive;</span></span>
+<span class="row"><a class="ln" data-n="216" href="#" title="Add a note referencing line 216">216</a><span class="code">    uint256 public totalBondingSupply;</span></span>
+<span class="row"><a class="ln" data-n="217" href="#" title="Add a note referencing line 217">217</a><span class="code">    uint256 public reserve;</span></span>
+<span class="row"><a class="ln" data-n="218" href="#" title="Add a note referencing line 218">218</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="219" href="#" title="Add a note referencing line 219">219</a><span class="code">    // Gating module (address(0) = open gating)</span></span>
+<span class="row"><a class="ln" data-n="220" href="#" title="Add a note referencing line 220">220</a><span class="code">    IGatingModule public gatingModule;</span></span>
+<span class="row"><a class="ln" data-n="221" href="#" title="Add a note referencing line 221">221</a><span class="code">    bool public agentDelegationEnabled;</span></span>
+<span class="row"><a class="ln" data-n="222" href="#" title="Add a note referencing line 222">222</a><span class="code">    bool public gatingActive;</span></span>
+<span class="row"><a class="ln" data-n="223" href="#" title="Add a note referencing line 223">223</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="224" href="#" title="Add a note referencing line 224">224</a><span class="code">    // Liquidity deployer — set once in initialize(), AMM-agnostic</span></span>
+<span class="row"><a class="ln" data-n="225" href="#" title="Add a note referencing line 225">225</a><span class="code">    ILiquidityDeployerModule public liquidityDeployer;</span></span>
+<span class="row"><a class="ln" data-n="226" href="#" title="Add a note referencing line 226">226</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="227" href="#" title="Add a note referencing line 227">227</a><span class="code">    // Graduation flag</span></span>
+<span class="row"><a class="ln" data-n="228" href="#" title="Add a note referencing line 228">228</a><span class="code">    bool public graduated;</span></span>
+<span class="row"><a class="ln" data-n="229" href="#" title="Add a note referencing line 229">229</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="230" href="#" title="Add a note referencing line 230">230</a><span class="code">    // Creator carve disclosure — set once at initialize, immutable thereafter (public getter).</span></span>
+<span class="row"><a class="ln" data-n="231" href="#" title="Add a note referencing line 231">231</a><span class="code">    uint16 public declaredMaxAllowanceBps;</span></span>
+<span class="row"><a class="ln" data-n="232" href="#" title="Add a note referencing line 232">232</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="233" href="#" title="Add a note referencing line 233">233</a><span class="code">    // Free mint tranche</span></span>
+<span class="row"><a class="ln" data-n="234" href="#" title="Add a note referencing line 234">234</a><span class="code">    uint256 public freeMintAllocation; // NFT count reserved (0 = disabled)</span></span>
+<span class="row"><a class="ln" data-n="235" href="#" title="Add a note referencing line 235">235</a><span class="code">    uint256 public freeMintsClaimed; // running counter (in NFTs, not tokens)</span></span>
+<span class="row"><a class="ln" data-n="236" href="#" title="Add a note referencing line 236">236</a><span class="code">    mapping(address =&gt; bool) public freeMintClaimed;</span></span>
+<span class="row"><a class="ln" data-n="237" href="#" title="Add a note referencing line 237">237</a><span class="code">    GatingScope public gatingScope;</span></span>
+<span class="row"><a class="ln" data-n="238" href="#" title="Add a note referencing line 238">238</a><span class="code">    bool internal _freeMintInitialized;</span></span>
+<span class="row"><a class="ln" data-n="239" href="#" title="Add a note referencing line 239">239</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="240" href="#" title="Add a note referencing line 240">240</a><span class="code">    // Staking module (address(0) = staking not available for this instance)</span></span>
+<span class="row"><a class="ln" data-n="241" href="#" title="Add a note referencing line 241">241</a><span class="code">    IERC404StakingModule public stakingModule;</span></span>
+<span class="row"><a class="ln" data-n="242" href="#" title="Add a note referencing line 242">242</a><span class="code">    bool public stakingActive;</span></span>
+<span class="row"><a class="ln" data-n="243" href="#" title="Add a note referencing line 243">243</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="244" href="#" title="Add a note referencing line 244">244</a><span class="code">    // ETH currently owed to stakers (a liability held in this instance's balance, NOT part of the</span></span>
+<span class="row"><a class="ln" data-n="245" href="#" title="Add a note referencing line 245">245</a><span class="code">    // bonding `reserve`). Credited when distributable fees arrive (`claimAllFees`, only while</span></span>
+<span class="row"><a class="ln" data-n="246" href="#" title="Add a note referencing line 246">246</a><span class="code">    // `totalStaked &gt; 0`), debited as stakers are actually paid (`unstake`, `claimStakingRewards`).</span></span>
+<span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">    // `withdrawDust` subtracts this so the owner can never sweep staker-owed ETH.</span></span>
+<span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">    uint256 public stakingReserve;</span></span>
+<span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">    // Generic keyed module slots (ADR-0006/0007): role =&gt; module, 0 = absent. Wired once by the</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">    // factory at create, then sealed — no owner setter.</span></span>
+<span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">    mapping(bytes32 =&gt; address) public modules;</span></span>
+<span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">    bytes32 internal constant METADATA_RESOLVER = keccak256("metadata.resolver");</span></span>
+<span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="255" href="#" title="Add a note referencing line 255">255</a><span class="code">    // ── Token Tiers ─────────────────────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="256" href="#" title="Add a note referencing line 256">256</a><span class="code">    // Tiers are coin denominations: a tier-N NFT is exactly one DN404 unit of balance (DN404's</span></span>
+<span class="row"><a class="ln" data-n="257" href="#" title="Add a note referencing line 257">257</a><span class="code">    // `ownedLength == balance / unit` invariant is absolute) plus `(w_N - 1) * unit` of the holder's own</span></span>
+<span class="row"><a class="ln" data-n="258" href="#" title="Add a note referencing line 258">258</a><span class="code">    // coin escrowed in this instance. The escrow is derived from the id's band, never stored per holder.</span></span>
+<span class="row"><a class="ln" data-n="259" href="#" title="Add a note referencing line 259">259</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="260" href="#" title="Add a note referencing line 260">260</a><span class="code">    /// @dev One reserved band of ids, all carrying denomination `weight` (in units, `w_0 = 1`).</span></span>
+<span class="row"><a class="ln" data-n="261" href="#" title="Add a note referencing line 261">261</a><span class="code">    ///      `idStart`/`idEnd` are inclusive and live above `idLimit = totalSupply / unit`, which makes</span></span>
+<span class="row"><a class="ln" data-n="262" href="#" title="Add a note referencing line 262">262</a><span class="code">    ///      them unreachable by ordinary minting (DN404 bounds every auto-minted id with</span></span>
+<span class="row"><a class="ln" data-n="263" href="#" title="Add a note referencing line 263">263</a><span class="code">    ///      `_wrapNFTId(.., idLimit)`). uint32 because DN404's `_restrictNFTId` bounds ids to uint32.</span></span>
+<span class="row"><a class="ln" data-n="264" href="#" title="Add a note referencing line 264">264</a><span class="code">    struct TierBand {</span></span>
+<span class="row"><a class="ln" data-n="265" href="#" title="Add a note referencing line 265">265</a><span class="code">        uint32 idStart;</span></span>
+<span class="row"><a class="ln" data-n="266" href="#" title="Add a note referencing line 266">266</a><span class="code">        uint32 idEnd;</span></span>
+<span class="row"><a class="ln" data-n="267" href="#" title="Add a note referencing line 267">267</a><span class="code">        uint32 weight;</span></span>
+<span class="row"><a class="ln" data-n="268" href="#" title="Add a note referencing line 268">268</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="269" href="#" title="Add a note referencing line 269">269</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="270" href="#" title="Add a note referencing line 270">270</a><span class="code">    /// @dev The sealed ladder. `tierBands[i]` describes tier `i + 1`: tier 0 is the implicit ordinary id</span></span>
+<span class="row"><a class="ln" data-n="271" href="#" title="Add a note referencing line 271">271</a><span class="code">    ///      space `[1..idLimit]` with `w_0 = 1` and is never stored (it needs no band and no escrow).</span></span>
+<span class="row"><a class="ln" data-n="272" href="#" title="Add a note referencing line 272">272</a><span class="code">    ///      Sealed once by the factory at create — mutable weights would retroactively reprice every</span></span>
+<span class="row"><a class="ln" data-n="273" href="#" title="Add a note referencing line 273">273</a><span class="code">    ///      outstanding band NFT.</span></span>
+<span class="row"><a class="ln" data-n="274" href="#" title="Add a note referencing line 274">274</a><span class="code">    TierBand[] public tierBands;</span></span>
+<span class="row"><a class="ln" data-n="275" href="#" title="Add a note referencing line 275">275</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="276" href="#" title="Add a note referencing line 276">276</a><span class="code">    /// @dev Per-band high-water cursor: the next never-issued id in `tierBands[i]`. Initialized to</span></span>
+<span class="row"><a class="ln" data-n="277" href="#" title="Add a note referencing line 277">277</a><span class="code">    ///      `idStart` at seal time.</span></span>
+<span class="row"><a class="ln" data-n="278" href="#" title="Add a note referencing line 278">278</a><span class="code">    mapping(uint256 =&gt; uint256) public bandNextFree;</span></span>
+<span class="row"><a class="ln" data-n="279" href="#" title="Add a note referencing line 279">279</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="280" href="#" title="Add a note referencing line 280">280</a><span class="code">    /// @dev Per-band LIFO stack of ids returned by `mintDown`. Popped before the high-water cursor, so</span></span>
+<span class="row"><a class="ln" data-n="281" href="#" title="Add a note referencing line 281">281</a><span class="code">    ///      id reuse is deterministic and O(1) — no scanning.</span></span>
+<span class="row"><a class="ln" data-n="282" href="#" title="Add a note referencing line 282">282</a><span class="code">    mapping(uint256 =&gt; uint32[]) internal bandFreed;</span></span>
+<span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">    /// @dev Running sum of coin escrowed behind outstanding band NFTs. Part of this instance's own</span></span>
+<span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">    ///      `balanceOf(address(this))`, but not part of the curve: the buy cap is counter-based</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">    ///      (`totalBondingSupply`), so escrow can never inflate the buyable pool.</span></span>
+<span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">    uint256 public totalTierEscrow;</span></span>
+<span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">    /// @dev Set-once seal flag for `initTierBands`.</span></span>
+<span class="row"><a class="ln" data-n="290" href="#" title="Add a note referencing line 290">290</a><span class="code">    bool internal _tiersSealed;</span></span>
+<span class="row"><a class="ln" data-n="291" href="#" title="Add a note referencing line 291">291</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="292" href="#" title="Add a note referencing line 292">292</a><span class="code">    // ── Burn-safety escrow release ───────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="293" href="#" title="Add a note referencing line 293">293</a><span class="code">    // DN404 reconciles NFTs to balance on every debit: `numNFTBurns = _zeroFloorSub(ownedLength,</span></span>
+<span class="row"><a class="ln" data-n="294" href="#" title="Add a note referencing line 294">294</a><span class="code">    // balance / unit)` ids are burned LIFO off the tail of `owned[holder]` (in `_transfer` and</span></span>
+<span class="row"><a class="ln" data-n="295" href="#" title="Add a note referencing line 295">295</a><span class="code">    // `_burn`). That loop knows nothing about bands, so a band NFT can be burned out from under its</span></span>
+<span class="row"><a class="ln" data-n="296" href="#" title="Add a note referencing line 296">296</a><span class="code">    // holder, which would strand its `(w_N - 1) * unit` of escrow inside this instance forever.</span></span>
+<span class="row"><a class="ln" data-n="297" href="#" title="Add a note referencing line 297">297</a><span class="code">    // `_afterNFTTransfers` (below) catches that and records a credit;</span></span>
+<span class="row"><a class="ln" data-n="298" href="#" title="Add a note referencing line 298">298</a><span class="code">    // `ERC404BondingInstance.claimReleasedEscrow()` pays it out.</span></span>
+<span class="row"><a class="ln" data-n="299" href="#" title="Add a note referencing line 299">299</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="300" href="#" title="Add a note referencing line 300">300</a><span class="code">    /// @dev Coin owed to a holder whose band NFT was burned by DN404's reconciliation. Credited by the</span></span>
+<span class="row"><a class="ln" data-n="301" href="#" title="Add a note referencing line 301">301</a><span class="code">    ///      hook (which must never move value), paid by `claimReleasedEscrow`. Part of this instance's</span></span>
+<span class="row"><a class="ln" data-n="302" href="#" title="Add a note referencing line 302">302</a><span class="code">    ///      own `balanceOf(address(this))`; the amount moves out of `totalTierEscrow` into this</span></span>
+<span class="row"><a class="ln" data-n="303" href="#" title="Add a note referencing line 303">303</a><span class="code">    ///      liability, so the two never double-count.</span></span>
+<span class="row"><a class="ln" data-n="304" href="#" title="Add a note referencing line 304">304</a><span class="code">    mapping(address =&gt; uint256) public pendingEscrowRelease;</span></span>
+<span class="row"><a class="ln" data-n="305" href="#" title="Add a note referencing line 305">305</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="306" href="#" title="Add a note referencing line 306">306</a><span class="code">    /// @dev Running sum of `pendingEscrowRelease`. Lets the conservation invariant be checked on-chain</span></span>
+<span class="row"><a class="ln" data-n="307" href="#" title="Add a note referencing line 307">307</a><span class="code">    ///      and keeps `withdrawDust`-style sweeps honest about what this balance already owes.</span></span>
+<span class="row"><a class="ln" data-n="308" href="#" title="Add a note referencing line 308">308</a><span class="code">    uint256 public totalPendingEscrowRelease;</span></span>
+<span class="row"><a class="ln" data-n="309" href="#" title="Add a note referencing line 309">309</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="310" href="#" title="Add a note referencing line 310">310</a><span class="code">    // ── ERC-7572 collection metadata ─────────────────────────────────────────────────────────────</span></span>
+<span class="row"><a class="ln" data-n="311" href="#" title="Add a note referencing line 311">311</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="312" href="#" title="Add a note referencing line 312">312</a><span class="code">    /// @notice The collection-level metadata URI (ERC-7572): the project's own image/banner/description</span></span>
+<span class="row"><a class="ln" data-n="313" href="#" title="Add a note referencing line 313">313</a><span class="code">    ///         document, the same string the master registry is handed at create. Marketplaces and</span></span>
+<span class="row"><a class="ln" data-n="314" href="#" title="Add a note referencing line 314">314</a><span class="code">    ///         `QueryAggregator`'s §6 read-through take this as the single source of truth.</span></span>
+<span class="row"><a class="ln" data-n="315" href="#" title="Add a note referencing line 315">315</a><span class="code">    /// @dev    Separate from `metadataURI`, the per-token base URI for `tokenURI(tokenId)`.</span></span>
+<span class="row"><a class="ln" data-n="316" href="#" title="Add a note referencing line 316">316</a><span class="code">    ///         Appended at the end of the layout, never inserted between existing slots:</span></span>
+<span class="row"><a class="ln" data-n="317" href="#" title="Add a note referencing line 317">317</a><span class="code">    ///         `ERC404BondingOps` inherits this same base and executes in the instance's storage under</span></span>
+<span class="row"><a class="ln" data-n="318" href="#" title="Add a note referencing line 318">318</a><span class="code">    ///         delegatecall, so the layouts must stay byte-identical (enforced by</span></span>
+<span class="row"><a class="ln" data-n="319" href="#" title="Add a note referencing line 319">319</a><span class="code">    ///         `test/factories/erc404/eip170-diet-gate.sh`).</span></span>
+<span class="row"><a class="ln" data-n="320" href="#" title="Add a note referencing line 320">320</a><span class="code">    string public contractURI;</span></span>
+<span class="row"><a class="ln" data-n="321" href="#" title="Add a note referencing line 321">321</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="322" href="#" title="Add a note referencing line 322">322</a><span class="code">    // ── Reroll events (emitted by Ops in the instance's context under delegatecall) ─────────────</span></span>
+<span class="row"><a class="ln" data-n="323" href="#" title="Add a note referencing line 323">323</a><span class="code">    event RerollInitiated(address indexed user, uint256 tokenAmount, uint256[] exemptedNFTIds);</span></span>
+<span class="row"><a class="ln" data-n="324" href="#" title="Add a note referencing line 324">324</a><span class="code">    event RerollCompleted(address indexed user, uint256 tokensReturned);</span></span>
+<span class="row"><a class="ln" data-n="325" href="#" title="Add a note referencing line 325">325</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="326" href="#" title="Add a note referencing line 326">326</a><span class="code">    // ── Token Tiers events (emitted by Ops in the instance's context under delegatecall) ─────────</span></span>
+<span class="row"><a class="ln" data-n="327" href="#" title="Add a note referencing line 327">327</a><span class="code">    event MintedUp(address indexed holder, uint8 indexed tierN, uint256 tierZeroId, uint256 bandId);</span></span>
+<span class="row"><a class="ln" data-n="328" href="#" title="Add a note referencing line 328">328</a><span class="code">    event MintedDown(address indexed holder, uint8 indexed tierN, uint256 bandId, uint256 tierZeroId);</span></span>
+<span class="row"><a class="ln" data-n="329" href="#" title="Add a note referencing line 329">329</a><span class="code">    event TierBandsSealed(uint256 bandCount);</span></span>
+<span class="row"><a class="ln" data-n="330" href="#" title="Add a note referencing line 330">330</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="331" href="#" title="Add a note referencing line 331">331</a><span class="code">    /// @notice A band NFT was destroyed by DN404's own NFT/balance reconciliation; `amount` of escrow is</span></span>
+<span class="row"><a class="ln" data-n="332" href="#" title="Add a note referencing line 332">332</a><span class="code">    ///         now claimable by `holder` and the id is back on its band's free list.</span></span>
+<span class="row"><a class="ln" data-n="333" href="#" title="Add a note referencing line 333">333</a><span class="code">    event EscrowReleased(address indexed holder, uint256 indexed bandId, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="334" href="#" title="Add a note referencing line 334">334</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="335" href="#" title="Add a note referencing line 335">335</a><span class="code">    // ── Value-path events (emitted by Ops in the instance's context under delegatecall) ──────────</span></span>
+<span class="row"><a class="ln" data-n="336" href="#" title="Add a note referencing line 336">336</a><span class="code">    event FreeMintClaimed(address indexed user);</span></span>
+<span class="row"><a class="ln" data-n="337" href="#" title="Add a note referencing line 337">337</a><span class="code">    event Staked(address indexed user, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="338" href="#" title="Add a note referencing line 338">338</a><span class="code">    event Unstaked(address indexed user, uint256 amount, uint256 rewardPaid);</span></span>
+<span class="row"><a class="ln" data-n="339" href="#" title="Add a note referencing line 339">339</a><span class="code">    event StakingRewardsClaimed(address indexed user, uint256 amount);</span></span>
+<span class="row"><a class="ln" data-n="340" href="#" title="Add a note referencing line 340">340</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="341" href="#" title="Add a note referencing line 341">341</a><span class="code">    // ── Graduation events (emitted by Ops in the instance's context under delegatecall) ──────────</span></span>
+<span class="row"><a class="ln" data-n="342" href="#" title="Add a note referencing line 342">342</a><span class="code">    event LiquidityDeployed(address indexed deployer, uint256 amountToken, uint256 amountETH);</span></span>
+<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">    /// @notice How graduation sized the pool's coin side and what it did with the rest.</span></span>
+<span class="row"><a class="ln" data-n="345" href="#" title="Add a note referencing line 345">345</a><span class="code">    ///         `availableCoin - tokensToPool == burned`, always: every coin the instance was free to</span></span>
+<span class="row"><a class="ln" data-n="346" href="#" title="Add a note referencing line 346">346</a><span class="code">    ///         place either opened the pool or ceased to exist. `availableCoin` is read from live</span></span>
+<span class="row"><a class="ln" data-n="347" href="#" title="Add a note referencing line 347">347</a><span class="code">    ///         balances net of custodial liabilities (staking, tier escrow, unclaimed escrow release),</span></span>
+<span class="row"><a class="ln" data-n="348" href="#" title="Add a note referencing line 348">348</a><span class="code">    ///         so it covers the LP reserve, unsold bonding supply and unclaimed free-mint allocation</span></span>
+<span class="row"><a class="ln" data-n="349" href="#" title="Add a note referencing line 349">349</a><span class="code">    ///         together, whatever the split between them turned out to be.</span></span>
+<span class="row"><a class="ln" data-n="350" href="#" title="Add a note referencing line 350">350</a><span class="code">    event GraduationSupplyBurned(uint256 availableCoin, uint256 tokensToPool, uint256 burned);</span></span>
+<span class="row"><a class="ln" data-n="351" href="#" title="Add a note referencing line 351">351</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="352" href="#" title="Add a note referencing line 352">352</a><span class="code">    /// @notice Coin the venue was offered and declined, burned on its way back.</span></span>
+<span class="row"><a class="ln" data-n="353" href="#" title="Add a note referencing line 353">353</a><span class="code">    /// @dev A second, distinct burn with its own topic. `GraduationSupplyBurned` accounts for the coin</span></span>
+<span class="row"><a class="ln" data-n="354" href="#" title="Add a note referencing line 354">354</a><span class="code">    ///      the pool was never offered — its three fields sum, and folding this burn into it would</span></span>
+<span class="row"><a class="ln" data-n="355" href="#" title="Add a note referencing line 355">355</a><span class="code">    ///      break that. This one covers the coin the deployer module handed back because the venue's</span></span>
+<span class="row"><a class="ln" data-n="356" href="#" title="Add a note referencing line 356">356</a><span class="code">    ///      pool was already initialized away from the graduation price and took only one side in</span></span>
+<span class="row"><a class="ln" data-n="357" href="#" title="Add a note referencing line 357">357</a><span class="code">    ///      full. Zero on an ordinary graduation into a fresh pool, so the event is not emitted.</span></span>
+<span class="row"><a class="ln" data-n="358" href="#" title="Add a note referencing line 358">358</a><span class="code">    event GraduationResidueBurned(uint256 burned);</span></span>
+<span class="row"><a class="ln" data-n="359" href="#" title="Add a note referencing line 359">359</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="360" href="#" title="Add a note referencing line 360">360</a><span class="code">    /// @notice How graduation sized the pool's ETH side. `ethToPool` is exactly the coin side valued at</span></span>
+<span class="row"><a class="ln" data-n="361" href="#" title="Add a note referencing line 361">361</a><span class="code">    ///         the curve's marginal price at the moment of graduation. `excessEth` is LP-share ETH the</span></span>
+<span class="row"><a class="ln" data-n="362" href="#" title="Add a note referencing line 362">362</a><span class="code">    ///         clamp could not place at that price because the instance held no more coin; it rides the</span></span>
+<span class="row"><a class="ln" data-n="363" href="#" title="Add a note referencing line 363">363</a><span class="code">    ///         same 80/19/1 tithe rail as `creatorCarveEth` and is reported separately here so the</span></span>
+<span class="row"><a class="ln" data-n="364" href="#" title="Add a note referencing line 364">364</a><span class="code">    ///         creator's declared carve stays distinguishable from the clamp's residue.</span></span>
+<span class="row"><a class="ln" data-n="365" href="#" title="Add a note referencing line 365">365</a><span class="code">    event GraduationEthDiverted(uint256 ethToPool, uint256 excessEth, uint256 creatorCarveEth);</span></span>
+<span class="row"><a class="ln" data-n="366" href="#" title="Add a note referencing line 366">366</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="367" href="#" title="Add a note referencing line 367">367</a><span class="code">    // ── Config-path events (emitted by Ops in the instance's context under delegatecall) ─────────</span></span>
+<span class="row"><a class="ln" data-n="368" href="#" title="Add a note referencing line 368">368</a><span class="code">    event BondingOpenTimeSet(uint256 openTime);</span></span>
+<span class="row"><a class="ln" data-n="369" href="#" title="Add a note referencing line 369">369</a><span class="code">    event BondingMaturityTimeSet(uint256 maturityTime);</span></span>
+<span class="row"><a class="ln" data-n="370" href="#" title="Add a note referencing line 370">370</a><span class="code">    event BondingActiveChanged(bool active);</span></span>
+<span class="row"><a class="ln" data-n="371" href="#" title="Add a note referencing line 371">371</a><span class="code">    event AgentDelegationChanged(bool enabled);</span></span>
+<span class="row"><a class="ln" data-n="372" href="#" title="Add a note referencing line 372">372</a><span class="code">    event StakingActivated(address indexed stakingModule);</span></span>
+<span class="row"><a class="ln" data-n="373" href="#" title="Add a note referencing line 373">373</a><span class="code">    event ModuleSet(bytes32 indexed role, address module);</span></span>
+<span class="row"><a class="ln" data-n="374" href="#" title="Add a note referencing line 374">374</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="375" href="#" title="Add a note referencing line 375">375</a><span class="code">    // ── DN404 unit override (shared: DN404 internals in both the instance and Ops read this) ────</span></span>
+<span class="row"><a class="ln" data-n="376" href="#" title="Add a note referencing line 376">376</a><span class="code">    function _unit() internal view override returns (uint256) {</span></span>
+<span class="row"><a class="ln" data-n="377" href="#" title="Add a note referencing line 377">377</a><span class="code">        return unit;</span></span>
+<span class="row"><a class="ln" data-n="378" href="#" title="Add a note referencing line 378">378</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="379" href="#" title="Add a note referencing line 379">379</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="380" href="#" title="Add a note referencing line 380">380</a><span class="code">    // ┌──────────────────────────────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="381" href="#" title="Add a note referencing line 381">381</a><span class="code">    // │       Staking-liability debit (shared)           │</span></span>
+<span class="row"><a class="ln" data-n="382" href="#" title="Add a note referencing line 382">382</a><span class="code">    // └──────────────────────────────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="383" href="#" title="Add a note referencing line 383">383</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="384" href="#" title="Add a note referencing line 384">384</a><span class="code">    /// @dev Debit the staking-liability reserve by ETH actually paid to a staker, clamped so it can</span></span>
+<span class="row"><a class="ln" data-n="385" href="#" title="Add a note referencing line 385">385</a><span class="code">    ///      never underflow (the reserve is a conservative over-estimate; a payout may exceed the</span></span>
+<span class="row"><a class="ln" data-n="386" href="#" title="Add a note referencing line 386">386</a><span class="code">    ///      residual tracked liability by truncation dust). Its callers — `claimAllFees`, `unstake`,</span></span>
+<span class="row"><a class="ln" data-n="387" href="#" title="Add a note referencing line 387">387</a><span class="code">    ///      `claimStakingRewards` — run on the Ops side; the base keeps one compiled clamp.</span></span>
+<span class="row"><a class="ln" data-n="388" href="#" title="Add a note referencing line 388">388</a><span class="code">    function _debitStakingReserve(uint256 amount) internal {</span></span>
+<span class="row"><a class="ln" data-n="389" href="#" title="Add a note referencing line 389">389</a><span class="code">        stakingReserve = amount &gt;= stakingReserve ? 0 : stakingReserve - amount;</span></span>
+<span class="row"><a class="ln" data-n="390" href="#" title="Add a note referencing line 390">390</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="391" href="#" title="Add a note referencing line 391">391</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="392" href="#" title="Add a note referencing line 392">392</a><span class="code">    // ┌──────────────────────────────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="393" href="#" title="Add a note referencing line 393">393</a><span class="code">    // │       Config auth gate (shared)                  │</span></span>
+<span class="row"><a class="ln" data-n="394" href="#" title="Add a note referencing line 394">394</a><span class="code">    // └──────────────────────────────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="395" href="#" title="Add a note referencing line 395">395</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="396" href="#" title="Add a note referencing line 396">396</a><span class="code">    /// @notice Authorize the caller for a non-custodial config/lifecycle action: the owner always,</span></span>
+<span class="row"><a class="ln" data-n="397" href="#" title="Add a note referencing line 397">397</a><span class="code">    ///         or a platform-vetted agent when this instance has agent delegation enabled. Value-</span></span>
+<span class="row"><a class="ln" data-n="398" href="#" title="Add a note referencing line 398">398</a><span class="code">    ///         extracting fns (withdrawDust/claimAllFees/migrateVault) do not use this — they are</span></span>
+<span class="row"><a class="ln" data-n="399" href="#" title="Add a note referencing line 399">399</a><span class="code">    ///         bare `onlyOwner`. Revocation is live: `isAgent` is re-read at call time, so a revoked</span></span>
+<span class="row"><a class="ln" data-n="400" href="#" title="Add a note referencing line 400">400</a><span class="code">    ///         agent is blocked immediately even with a stale `agentDelegationEnabled == true`.</span></span>
+<span class="row"><a class="ln" data-n="401" href="#" title="Add a note referencing line 401">401</a><span class="code">    /// @dev Declared in the shared base so the Ops-side setters and the instance compile the</span></span>
+<span class="row"><a class="ln" data-n="402" href="#" title="Add a note referencing line 402">402</a><span class="code">    ///      identical gate. `msg.sender` is preserved across `delegatecall`, so `owner()` (Ownable's</span></span>
+<span class="row"><a class="ln" data-n="403" href="#" title="Add a note referencing line 403">403</a><span class="code">    ///      shared fixed slot), `agentDelegationEnabled` and `masterRegistry` resolve against the</span></span>
+<span class="row"><a class="ln" data-n="404" href="#" title="Add a note referencing line 404">404</a><span class="code">    ///      instance's state.</span></span>
+<span class="row"><a class="ln" data-n="405" href="#" title="Add a note referencing line 405">405</a><span class="code">    function _requireOwnerOrAgent() internal view {</span></span>
+<span class="row"><a class="ln" data-n="406" href="#" title="Add a note referencing line 406">406</a><span class="code">        if (msg.sender == owner()) return;</span></span>
+<span class="row"><a class="ln" data-n="407" href="#" title="Add a note referencing line 407">407</a><span class="code">        if (agentDelegationEnabled &amp;&amp; masterRegistry.isAgent(msg.sender)) return;</span></span>
+<span class="row"><a class="ln" data-n="408" href="#" title="Add a note referencing line 408">408</a><span class="code">        revert Unauthorized();</span></span>
+<span class="row"><a class="ln" data-n="409" href="#" title="Add a note referencing line 409">409</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="410" href="#" title="Add a note referencing line 410">410</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="411" href="#" title="Add a note referencing line 411">411</a><span class="code">    // ┌──────────────────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="412" href="#" title="Add a note referencing line 412">412</a><span class="code">    // │       Band lookup (shared)           │</span></span>
+<span class="row"><a class="ln" data-n="413" href="#" title="Add a note referencing line 413">413</a><span class="code">    // └──────────────────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="414" href="#" title="Add a note referencing line 414">414</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="415" href="#" title="Add a note referencing line 415">415</a><span class="code">    /// @dev The single band-range walk for this instance. Non-reverting so the three callers each</span></span>
+<span class="row"><a class="ln" data-n="416" href="#" title="Add a note referencing line 416">416</a><span class="code">    ///      pick their own failure mode: `ERC404BondingOps.mintDown` reverts `NotBandId`,</span></span>
+<span class="row"><a class="ln" data-n="417" href="#" title="Add a note referencing line 417">417</a><span class="code">    ///      `ERC404BondingInstance.coinBalanceOf` sums, and `_afterNFTTransfers` skips. One walk keeps</span></span>
+<span class="row"><a class="ln" data-n="418" href="#" title="Add a note referencing line 418">418</a><span class="code">    ///      the escrow amount from drifting between call sites. O(bandCount), fixed at seal.</span></span>
+<span class="row"><a class="ln" data-n="419" href="#" title="Add a note referencing line 419">419</a><span class="code">    function _bandOf(uint256 id) internal view returns (bool found, uint256 idx, uint256 weight) {</span></span>
+<span class="row"><a class="ln" data-n="420" href="#" title="Add a note referencing line 420">420</a><span class="code">        uint256 n = tierBands.length;</span></span>
+<span class="row"><a class="ln" data-n="421" href="#" title="Add a note referencing line 421">421</a><span class="code">        for (uint256 i; i &lt; n; ++i) {</span></span>
+<span class="row"><a class="ln" data-n="422" href="#" title="Add a note referencing line 422">422</a><span class="code">            TierBand storage b = tierBands[i];</span></span>
+<span class="row"><a class="ln" data-n="423" href="#" title="Add a note referencing line 423">423</a><span class="code">            if (id &gt;= b.idStart &amp;&amp; id &lt;= b.idEnd) return (true, i, b.weight);</span></span>
+<span class="row"><a class="ln" data-n="424" href="#" title="Add a note referencing line 424">424</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="425" href="#" title="Add a note referencing line 425">425</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="426" href="#" title="Add a note referencing line 426">426</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="427" href="#" title="Add a note referencing line 427">427</a><span class="code">    // ┌────────────────────────────────────────────────┐</span></span>
+<span class="row"><a class="ln" data-n="428" href="#" title="Add a note referencing line 428">428</a><span class="code">    // │  Burn-safety hook (shared, hot path)           │</span></span>
+<span class="row"><a class="ln" data-n="429" href="#" title="Add a note referencing line 429">429</a><span class="code">    // └────────────────────────────────────────────────┘</span></span>
+<span class="row"><a class="ln" data-n="430" href="#" title="Add a note referencing line 430">430</a><span class="code">    // Declared in the shared base: `_afterNFTTransfers` is an internal DN404 hook, reached by a plain</span></span>
+<span class="row"><a class="ln" data-n="431" href="#" title="Add a note referencing line 431">431</a><span class="code">    // internal jump from `_mint` / `_mintNext` / `_burn` / `_transfer` / `_transferFromNFT`, never</span></span>
+<span class="row"><a class="ln" data-n="432" href="#" title="Add a note referencing line 432">432</a><span class="code">    // through `msg.data`. So the reroll/mintUp trampoline pattern does not apply: under `delegatecall`</span></span>
+<span class="row"><a class="ln" data-n="433" href="#" title="Add a note referencing line 433">433</a><span class="code">    // the code that runs is Ops's own, and if only the instance carried an override then</span></span>
+<span class="row"><a class="ln" data-n="434" href="#" title="Add a note referencing line 434">434</a><span class="code">    // `ERC404BondingOps.mintUp`'s escrow leg — the most likely place to burn a band NFT — would run</span></span>
+<span class="row"><a class="ln" data-n="435" href="#" title="Add a note referencing line 435">435</a><span class="code">    // with the hook disabled. Both contracts must compile the identical body, which the shared base</span></span>
+<span class="row"><a class="ln" data-n="436" href="#" title="Add a note referencing line 436">436</a><span class="code">    // guarantees.</span></span>
+<span class="row"><a class="ln" data-n="437" href="#" title="Add a note referencing line 437">437</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="438" href="#" title="Add a note referencing line 438">438</a><span class="code">    /// @dev Turning this on enables DN404's `from`/`to`/`ids` array construction at all five hook</span></span>
+<span class="row"><a class="ln" data-n="439" href="#" title="Add a note referencing line 439">439</a><span class="code">    ///      call sites (an unavoidable floor before any body of ours). `pure` narrows DN404's</span></span>
+<span class="row"><a class="ln" data-n="440" href="#" title="Add a note referencing line 440">440</a><span class="code">    ///      non-view declaration, which is legal and lets the compiler fold the branch.</span></span>
+<span class="row"><a class="ln" data-n="441" href="#" title="Add a note referencing line 441">441</a><span class="code">    function _useAfterNFTTransfers() internal pure override returns (bool) {</span></span>
+<span class="row"><a class="ln" data-n="442" href="#" title="Add a note referencing line 442">442</a><span class="code">        return true;</span></span>
+<span class="row"><a class="ln" data-n="443" href="#" title="Add a note referencing line 443">443</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="444" href="#" title="Add a note referencing line 444">444</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="445" href="#" title="Add a note referencing line 445">445</a><span class="code">    /// @notice The transfer rule: any coin-path debit burns your tier NFT and credits you its escrow.</span></span>
+<span class="row"><a class="ln" data-n="446" href="#" title="Add a note referencing line 446">446</a><span class="code">    ///         Only a deliberate ERC721 transfer moves the NFT itself.</span></span>
+<span class="row"><a class="ln" data-n="447" href="#" title="Add a note referencing line 447">447</a><span class="code">    /// @dev    DN404's direct-transfer optimization moves `min(sender burns,</span></span>
+<span class="row"><a class="ln" data-n="448" href="#" title="Add a note referencing line 448">448</a><span class="code">    ///         recipient mints)` ids straight off the sender's `owned` tail to the recipient instead of</span></span>
+<span class="row"><a class="ln" data-n="449" href="#" title="Add a note referencing line 449">449</a><span class="code">    ///         burning and re-minting. On a tiered instance that path can hand a tier NFT — and the</span></span>
+<span class="row"><a class="ln" data-n="450" href="#" title="Add a note referencing line 450">450</a><span class="code">    ///         `(w - 1) * unit` of coin escrowed behind it — to the recipient of an ERC20 transfer. The</span></span>
+<span class="row"><a class="ln" data-n="451" href="#" title="Add a note referencing line 451">451</a><span class="code">    ///         trigger is not the amount sent: the carry needs `min(burns, mints) &gt; 0`, so it fires only</span></span>
+<span class="row"><a class="ln" data-n="452" href="#" title="Add a note referencing line 452">452</a><span class="code">    ///         when the recipient crosses a whole-unit boundary. That is a condition the sender cannot</span></span>
+<span class="row"><a class="ln" data-n="453" href="#" title="Add a note referencing line 453">453</a><span class="code">    ///         see, control, or be warned about, which makes a 1-wei send able to move a whole</span></span>
+<span class="row"><a class="ln" data-n="454" href="#" title="Add a note referencing line 454">454</a><span class="code">    ///         denomination. The same path lets any ERC20 spender the holder has approved (a router, an</span></span>
+<span class="row"><a class="ln" data-n="455" href="#" title="Add a note referencing line 455">455</a><span class="code">    ///         aggregator, a bridge) take the denomination through `transferFrom`.</span></span>
+<span class="row"><a class="ln" data-n="456" href="#" title="Add a note referencing line 456">456</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="457" href="#" title="Add a note referencing line 457">457</a><span class="code">    ///         DN404's carry loop has no per-id hook, so there is no surgical "exclude tier ids" option;</span></span>
+<span class="row"><a class="ln" data-n="458" href="#" title="Add a note referencing line 458">458</a><span class="code">    ///         the policy gate is the whole mechanism. Turning it off routes every coin-path debit into</span></span>
+<span class="row"><a class="ln" data-n="459" href="#" title="Add a note referencing line 459">459</a><span class="code">    ///         burn-and-re-mint, where `_afterNFTTransfers` above credits the escrow back to the holder.</span></span>
+<span class="row"><a class="ln" data-n="460" href="#" title="Add a note referencing line 460">460</a><span class="code">    ///         The ERC721 face is a different function (`_transferFromNFT`) and is untouched — a</span></span>
+<span class="row"><a class="ln" data-n="461" href="#" title="Add a note referencing line 461">461</a><span class="code">    ///         deliberate sale still carries the id and its full denomination to the buyer.</span></span>
+<span class="row"><a class="ln" data-n="462" href="#" title="Add a note referencing line 462">462</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="463" href="#" title="Add a note referencing line 463">463</a><span class="code">    ///         The gate is tier-based, not global: an untiered collection cannot have this hazard, and</span></span>
+<span class="row"><a class="ln" data-n="464" href="#" title="Add a note referencing line 464">464</a><span class="code">    ///         making the direct-transfer loop unreachable for everyone would charge it roughly 35k gas</span></span>
+<span class="row"><a class="ln" data-n="465" href="#" title="Add a note referencing line 465">465</a><span class="code">    ///         per 3-NFT transfer to close a hazard it does not have. Untiered instances stay on the</span></span>
+<span class="row"><a class="ln" data-n="466" href="#" title="Add a note referencing line 466">466</a><span class="code">    ///         direct-transfer path; tiered instances pay roughly 12.7k gas per NFT moved on the coin</span></span>
+<span class="row"><a class="ln" data-n="467" href="#" title="Add a note referencing line 467">467</a><span class="code">    ///         path, the price of the rule.</span></span>
+<span class="row"><a class="ln" data-n="468" href="#" title="Add a note referencing line 468">468</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">    ///         Declared in the shared base for the same reason as `_useAfterNFTTransfers`: under</span></span>
+<span class="row"><a class="ln" data-n="470" href="#" title="Add a note referencing line 470">470</a><span class="code">    ///         `delegatecall` `ERC404BondingOps` runs its own compiled bytecode, so an override on the</span></span>
+<span class="row"><a class="ln" data-n="471" href="#" title="Add a note referencing line 471">471</a><span class="code">    ///         instance alone would leave `mintUp`'s escrow leg, reroll's coin round-trip and `stake`</span></span>
+<span class="row"><a class="ln" data-n="472" href="#" title="Add a note referencing line 472">472</a><span class="code">    ///         on the direct-transfer path.</span></span>
+<span class="row"><a class="ln" data-n="473" href="#" title="Add a note referencing line 473">473</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="474" href="#" title="Add a note referencing line 474">474</a><span class="code">    ///         `view`, not `pure` — it reads the ladder. The gate is `tierBands.length == 0` rather</span></span>
+<span class="row"><a class="ln" data-n="475" href="#" title="Add a note referencing line 475">475</a><span class="code">    ///         than `!_tiersSealed` because the two are equivalent and this one is free:</span></span>
+<span class="row"><a class="ln" data-n="476" href="#" title="Add a note referencing line 476">476</a><span class="code">    ///         `_afterNFTTransfers` above opens with `tierBands.length` on every transfer, so the gate</span></span>
+<span class="row"><a class="ln" data-n="477" href="#" title="Add a note referencing line 477">477</a><span class="code">    ///         hits an already-warm slot, while the seal flag sits in its own slot that nothing on the</span></span>
+<span class="row"><a class="ln" data-n="478" href="#" title="Add a note referencing line 478">478</a><span class="code">    ///         transfer path touches and would cost a cold read (about 2,000 gas more per transfer).</span></span>
+<span class="row"><a class="ln" data-n="479" href="#" title="Add a note referencing line 479">479</a><span class="code">    ///         Equivalence: `_tiersSealed` is set only by `initTierBands`,</span></span>
+<span class="row"><a class="ln" data-n="480" href="#" title="Add a note referencing line 480">480</a><span class="code">    ///         which reverts `InvalidBand` on an empty array (rolling the flag back) and otherwise</span></span>
+<span class="row"><a class="ln" data-n="481" href="#" title="Add a note referencing line 481">481</a><span class="code">    ///         pushes at least one band, and makes no external call between the two writes — so no</span></span>
+<span class="row"><a class="ln" data-n="482" href="#" title="Add a note referencing line 482">482</a><span class="code">    ///         caller can observe a sealed ladder with zero bands.</span></span>
+<span class="row"><a class="ln" data-n="483" href="#" title="Add a note referencing line 483">483</a><span class="code">    function _useDirectTransfersIfPossible() internal view override returns (bool) {</span></span>
+<span class="row"><a class="ln" data-n="484" href="#" title="Add a note referencing line 484">484</a><span class="code">        return tierBands.length == 0;</span></span>
+<span class="row"><a class="ln" data-n="485" href="#" title="Add a note referencing line 485">485</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="486" href="#" title="Add a note referencing line 486">486</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="487" href="#" title="Add a note referencing line 487">487</a><span class="code">    /// @notice Release the escrow behind any band NFT that DN404 just burned.</span></span>
+<span class="row"><a class="ln" data-n="488" href="#" title="Add a note referencing line 488">488</a><span class="code">    /// @dev Pull, never push. This runs in the middle of DN404's own accounting — every call site</span></span>
+<span class="row"><a class="ln" data-n="489" href="#" title="Add a note referencing line 489">489</a><span class="code">    ///      invokes it after the balance/ownership writes but while the caller's frame is still live.</span></span>
+<span class="row"><a class="ln" data-n="490" href="#" title="Add a note referencing line 490">490</a><span class="code">    ///      Moving value here (`_transfer`, mint, burn) would re-enter the bookkeeping that is</span></span>
+<span class="row"><a class="ln" data-n="491" href="#" title="Add a note referencing line 491">491</a><span class="code">    ///      mid-flight, so the hook only records: it credits</span></span>
+<span class="row"><a class="ln" data-n="492" href="#" title="Add a note referencing line 492">492</a><span class="code">    ///      `pendingEscrowRelease`, returns the id to its band's LIFO free list, and moves the amount out</span></span>
+<span class="row"><a class="ln" data-n="493" href="#" title="Add a note referencing line 493">493</a><span class="code">    ///      of `totalTierEscrow` into `totalPendingEscrowRelease`. No external calls, so it cannot</span></span>
+<span class="row"><a class="ln" data-n="494" href="#" title="Add a note referencing line 494">494</a><span class="code">    ///      reenter at all. `claimReleasedEscrow()` on the instance is what actually moves coin.</span></span>
+<span class="row"><a class="ln" data-n="495" href="#" title="Add a note referencing line 495">495</a><span class="code">    /// @dev Burn detection, read off the pinned dn404. The three array shapes DN404 builds are:</span></span>
+<span class="row"><a class="ln" data-n="496" href="#" title="Add a note referencing line 496">496</a><span class="code">    ///      mints → `from[i] == address(0)` (`_mint`, `_mintNext`, and the mint tail of `_transfer`);</span></span>
+<span class="row"><a class="ln" data-n="497" href="#" title="Add a note referencing line 497">497</a><span class="code">    ///      burns → `to[i] == address(0)` (`_burn` and the burn segment of `_transfer`); plain</span></span>
+<span class="row"><a class="ln" data-n="498" href="#" title="Add a note referencing line 498">498</a><span class="code">    ///      transfers → both non-zero (the direct segment of `_transfer`, and `_transferFromNFT`, which</span></span>
+<span class="row"><a class="ln" data-n="499" href="#" title="Add a note referencing line 499">499</a><span class="code">    ///      cannot carry `to == 0` because it reverts `TransferToZeroAddress` first). So</span></span>
+<span class="row"><a class="ln" data-n="500" href="#" title="Add a note referencing line 500">500</a><span class="code">    ///      `to[i] == address(0)` is exactly "this id ceased to exist". A band id merely changing</span></span>
+<span class="row"><a class="ln" data-n="501" href="#" title="Add a note referencing line 501">501</a><span class="code">    ///      hands is not a release — escrow follows the id — which is why the test is on `to`, not</span></span>
+<span class="row"><a class="ln" data-n="502" href="#" title="Add a note referencing line 502">502</a><span class="code">    ///      on `from`.</span></span>
+<span class="row"><a class="ln" data-n="503" href="#" title="Add a note referencing line 503">503</a><span class="code">    /// @dev Hot path. Ordering is by cost: a memory compare (`to[i]`) before a storage compare, and the</span></span>
+<span class="row"><a class="ln" data-n="504" href="#" title="Add a note referencing line 504">504</a><span class="code">    ///      whole body behind a single `tierBands.length` SLOAD that short-circuits every instance that</span></span>
+<span class="row"><a class="ln" data-n="505" href="#" title="Add a note referencing line 505">505</a><span class="code">    ///      never sealed a ladder. `floor_` is the lowest band's `idStart`; `initTierBands` seals</span></span>
+<span class="row"><a class="ln" data-n="506" href="#" title="Add a note referencing line 506">506</a><span class="code">    ///      bands ascending and strictly above `idLimit`, so `id &lt; floor` proves "ordinary id" in one</span></span>
+<span class="row"><a class="ln" data-n="507" href="#" title="Add a note referencing line 507">507</a><span class="code">    ///      comparison and no band walk happens for most transfers.</span></span>
+<span class="row"><a class="ln" data-n="508" href="#" title="Add a note referencing line 508">508</a><span class="code">    function _afterNFTTransfers(address[] memory from, address[] memory to, uint256[] memory ids)</span></span>
+<span class="row"><a class="ln" data-n="509" href="#" title="Add a note referencing line 509">509</a><span class="code">        internal</span></span>
+<span class="row"><a class="ln" data-n="510" href="#" title="Add a note referencing line 510">510</a><span class="code">        virtual</span></span>
+<span class="row"><a class="ln" data-n="511" href="#" title="Add a note referencing line 511">511</a><span class="code">        override</span></span>
+<span class="row"><a class="ln" data-n="512" href="#" title="Add a note referencing line 512">512</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="513" href="#" title="Add a note referencing line 513">513</a><span class="code">        uint256 bandCount = tierBands.length;</span></span>
+<span class="row"><a class="ln" data-n="514" href="#" title="Add a note referencing line 514">514</a><span class="code">        if (bandCount == 0) return;</span></span>
+<span class="row"><a class="ln" data-n="515" href="#" title="Add a note referencing line 515">515</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="516" href="#" title="Add a note referencing line 516">516</a><span class="code">        uint256 floor_ = tierBands[0].idStart;</span></span>
+<span class="row"><a class="ln" data-n="517" href="#" title="Add a note referencing line 517">517</a><span class="code">        uint256 unitSize = _unit();</span></span>
+<span class="row"><a class="ln" data-n="518" href="#" title="Add a note referencing line 518">518</a><span class="code">        uint256 released;</span></span>
+<span class="row"><a class="ln" data-n="519" href="#" title="Add a note referencing line 519">519</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="520" href="#" title="Add a note referencing line 520">520</a><span class="code">        uint256 n = ids.length;</span></span>
+<span class="row"><a class="ln" data-n="521" href="#" title="Add a note referencing line 521">521</a><span class="code">        for (uint256 i; i &lt; n; ++i) {</span></span>
+<span class="row"><a class="ln" data-n="522" href="#" title="Add a note referencing line 522">522</a><span class="code">            if (to[i] != address(0)) continue; // not a burn: mint or ordinary transfer</span></span>
+<span class="row"><a class="ln" data-n="523" href="#" title="Add a note referencing line 523">523</a><span class="code">            uint256 id = ids[i];</span></span>
+<span class="row"><a class="ln" data-n="524" href="#" title="Add a note referencing line 524">524</a><span class="code">            if (id &lt; floor_) continue; // ordinary id space — the O(1) early-out</span></span>
+<span class="row"><a class="ln" data-n="525" href="#" title="Add a note referencing line 525">525</a><span class="code">            (bool isBand, uint256 idx, uint256 weight) = _bandOf(id);</span></span>
+<span class="row"><a class="ln" data-n="526" href="#" title="Add a note referencing line 526">526</a><span class="code">            if (!isBand) continue; // above the ordinary space but between bands: not reachable, cheap</span></span>
+<span class="row"><a class="ln" data-n="527" href="#" title="Add a note referencing line 527">527</a><span class="code">            unchecked {</span></span>
+<span class="row"><a class="ln" data-n="528" href="#" title="Add a note referencing line 528">528</a><span class="code">                uint256 amount = (weight - 1) * unitSize; // weight &gt;= 2 is a seal invariant</span></span>
+<span class="row"><a class="ln" data-n="529" href="#" title="Add a note referencing line 529">529</a><span class="code">                address holder = from[i];</span></span>
+<span class="row"><a class="ln" data-n="530" href="#" title="Add a note referencing line 530">530</a><span class="code">                pendingEscrowRelease[holder] += amount;</span></span>
+<span class="row"><a class="ln" data-n="531" href="#" title="Add a note referencing line 531">531</a><span class="code">                released += amount;</span></span>
+<span class="row"><a class="ln" data-n="532" href="#" title="Add a note referencing line 532">532</a><span class="code">                bandFreed[idx].push(uint32(id)); // back on the free list; outstanding count falls with it</span></span>
+<span class="row"><a class="ln" data-n="533" href="#" title="Add a note referencing line 533">533</a><span class="code">                emit EscrowReleased(holder, id, amount);</span></span>
+<span class="row"><a class="ln" data-n="534" href="#" title="Add a note referencing line 534">534</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="535" href="#" title="Add a note referencing line 535">535</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="536" href="#" title="Add a note referencing line 536">536</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="537" href="#" title="Add a note referencing line 537">537</a><span class="code">        if (released != 0) {</span></span>
+<span class="row"><a class="ln" data-n="538" href="#" title="Add a note referencing line 538">538</a><span class="code">            // Checked arithmetic: every outstanding band id contributed exactly `(w - 1) * unit` to</span></span>
+<span class="row"><a class="ln" data-n="539" href="#" title="Add a note referencing line 539">539</a><span class="code">            // `totalTierEscrow` when `mintUp` issued it, and an id can only be burned once (the burn</span></span>
+<span class="row"><a class="ln" data-n="540" href="#" title="Add a note referencing line 540">540</a><span class="code">            // clears its ownership), so this cannot underflow; an underflow would be a broken</span></span>
+<span class="row"><a class="ln" data-n="541" href="#" title="Add a note referencing line 541">541</a><span class="code">            // invariant and reverting the transfer is the correct outcome.</span></span>
+<span class="row"><a class="ln" data-n="542" href="#" title="Add a note referencing line 542">542</a><span class="code">            totalTierEscrow -= released;</span></span>
+<span class="row"><a class="ln" data-n="543" href="#" title="Add a note referencing line 543">543</a><span class="code">            totalPendingEscrowRelease += released;</span></span>
+<span class="row"><a class="ln" data-n="544" href="#" title="Add a note referencing line 544">544</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="545" href="#" title="Add a note referencing line 545">545</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="546" href="#" title="Add a note referencing line 546">546</a><span class="code">}</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on src/factories/erc404/ERC404BondingStorage.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>

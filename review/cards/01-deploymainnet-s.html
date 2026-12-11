@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>script/DeployMainnet.s.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 1 of 53 — Deploy script — what runs tonight</div>
+  <header class="top">
+    <h1>script/DeployMainnet.s.sol</h1>
+    <p class="desc">The mainnet run itself: the five launch communities (CULT, MS2, SPX6900, MOG, ZAMM), their reference pools, the Safe, the salts, and the live 1% swap tithe.</p>
+  </header>
+  
+<div class="callout">
+  <h3>The swap tithe is not live the moment <code>DeployMainnet</code> lands</h3>
+  <p><code>DeployMainnet.s.sol</code>'s own header says the 1% tithe "ships LIVE at launch... not
+  deferred to a later <code>EnableAlignmentTithe</code> switch-on," and <code>DeployCore.sol</code> does
+  bake <code>hookFeeBips = 100</code> into the LP deployer module at deploy. But the module's
+  <code>alignmentHookFactory</code> starts at <code>address(0)</code> — the hook itself is not selected
+  until the separate <code>EnableAlignmentTithe</code> governed call, which per the runbook §4.6 can
+  only execute after the handover, and itself waits a second 24h Safe proposal. <strong>Every Uni-V4
+  collection that graduates before that call executes keeps no alignment hook, for good.</strong> Worth
+  confirming that sequencing — and that nothing ERC-404 launches before it lands — is still the plan.</p>
+</div>
+
+<div class="callout">
+  <h3>These five description strings are live app copy, not internal comments</h3>
+  <p>Confirmed by actually reading the app: <code>description</code> is a real field in
+  <code>AlignmentRegistryV1</code>'s on-chain struct, set here at registration and editable later by the
+  owner or an ambassador. The app fetches it (<code>useAlignmentTargets.ts</code>) and renders it as
+  plain text in two places — the vault-creation wizard's community picker, and the per-community page
+  under the title/logo. No markdown, no raw HTML, so no injection risk from the string itself — but
+  whatever is written here for CULT, MS2, SPX6900, MOG and ZAMM is what users actually read.</p>
+  <p style="margin-top:10px">
+  <strong>Rewritten in <code>script/DeployMainnet.s.sol</code>, deferring to each coin's own listed
+  description where one exists:</strong> CULT from coinranking's "about" copy (Milady Cult Coin, Milady
+  Maker's ecosystem token); SPX6900 from CoinGecko's own line ("a cultural memecoin... satirical...
+  challenge to the... S&amp;P 500"); MOG from CoinMarketCap/the project's own framing (community
+  memecoin, fair-launched on Uniswap in 2023). ZAMM has no comparable one-paragraph listed description
+  anywhere checked (CoinGecko, CoinMarketCap, Zerion all came back empty or price-only), so its line
+  stays protocol-technical, sourced from DefiLlama/RootData's write-up of its singleton design. MS2 is
+  this platform's own token, so there is nothing external to defer to; its line is unchanged. Read the
+  new lines in the card above and say if any miss the mark.</p>
+</div>
+
+  <section class="item" data-item="script/DeployMainnet.s.sol">
+    <div class="item-meta">175 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.20;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import { DeployCore, noKnownVenue } from "./DeployCore.sol";</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">import { MainnetAddresses } from "./MainnetAddresses.sol";</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">import { SepoliaSalts } from "./SepoliaSalts.sol";</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">import { RouteAcquirer } from "../src/shared/RouteAcquirer.sol";</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">/// @notice Mainnet deployment configuration.</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">///         Run with: forge script script/DeployMainnet.s.sol --account &lt;keystore&gt; \</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">///                   --rpc-url mainnet --broadcast --verify</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">///</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">///         Every external address this deploys against is stated in `script/MainnetAddresses.sol`,</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">///         which `DeployAnvil` reads too when it rehearses this deploy on a mainnet fork. What is set</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">///         here is what mainnet chooses rather than inherits: the salts, the governance Safe, the</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">///         roster, and the oracle/pool params.</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">///</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">///         Salts: one deployer and one salt set serve both chains. CreateX's guarded salt takes no</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">///         chain id (byte 20 is 0x00), so the same salt under the same deployer yields the same</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code">///         address on every chain, and the CREATE2 proxy that collides is per-chain; a set spent on</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code">///         Sepolia is unspent here. The set in `SepoliaSalts.sol` gives mainnet the addresses Sepolia</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">///         rehearsed. CreateX reverts `InvalidSalt` for any other sender.</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">///</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">///         `hookFeeBips` / `lpFeeRate` (the perpetual swap tithe) ship LIVE at launch, matching</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">///         Sepolia's rehearsed rate: decided 2026-11-10 by the owner — mainnet launches on 1% fees, not zero,</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">///         and not deferred to a later `EnableAlignmentTithe` switch-on. The rate is immutable per</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">///         hook, baked into its init code at graduation, so this is the number every pool graduating</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">///         from day one keeps for good.</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code">contract DeployMainnet is DeployCore {</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code">    function run() public virtual {</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code">        require(</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code">            msg.sender == SepoliaSalts.DEPLOYER,</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code">            "DeployMainnet: sender is not the deployer the salt set is bound to (see script/SepoliaSalts.sol)"</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code">        vm.startBroadcast();</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code">        deploy(msg.sender, _mainnetConfig());</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code">        vm.stopBroadcast();</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code">    // The curated launch roster: five communities, each already rehearsed on Sepolia under a</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code">    // fixture standing in for the mainnet address below (`SeedSepoliaShared._alignmentRoster`).</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code">    // Both vault families are opened for every target so a creator can align a collection to</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code">    // either venue. `communityPayout` is left unset for all five: each is pinned on the registry</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code">    // after deploy (`AlignmentRegistryV1.setCommunityPayout`), since a real-world payout address</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code">    // is operator input a deploy script cannot derive.</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code">    address internal constant CULT_TOKEN = 0x0000000000c5dc95539589fbD24BE07c6C14eCa4;</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code">    address internal constant MS2_TOKEN = 0x98Ed411B8cf8536657c660Db8aA55D9D4bAAf820;</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code">    address internal constant SPX6900_TOKEN = 0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C;</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code">    address internal constant MOG_TOKEN = 0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a;</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code">    address internal constant ZAMM_TOKEN = 0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED;</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code">    // The reference pools: each target's deepest WETH/token Uniswap V3 pool, whose 30-minute TWAP is</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">    // the price floor of every Uni and ZAMM vault's swaps (`AlignmentTargetConfig.referencePool`).</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">    // Measured on mainnet at block 26,572,060, the TWAP against the token's deep venue:</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">    //   CULT     1%   ~1,105 WETH, the pool `VaultAcquireLegFork` buys through</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">    //   SPX6900  0.3%    ~29 WETH, within 0.15% of the WETH/SPX V2 pair (~2,451 WETH)</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">    //   MOG      1%     ~1.2 WETH, within 0.8% of the WETH/MOG V2 pair (~1,164 WETH); the deepest V3 tier</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">    // ZAMM trades on no V3 pool; its market is a ZAMM pool, and the deploy pins that pool as a kind-1</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">    // reference from its known venue below. MS2 is left unpinned here, and its vaults cannot convert</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">    // until it is: its market is the hookless V4 CULT/MS2 1% pool, pinned afterwards as a kind-2</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">    // reference through CULT (`PinLaunchReferences`). MS2's only V3 pool (1%,</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">    // 0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402) is empty and sits at the minimum tick. See the runbook,</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">    // section 7.</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">    address internal constant CULT_REFERENCE_POOL = 0xC4ce8E63921b8B6cBdB8fCB6Bd64cC701Fb926f2;</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">    address internal constant SPX6900_REFERENCE_POOL = 0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3;</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">    address internal constant MOG_REFERENCE_POOL = 0x7832310Cd0de39c4cE0A635F34d9a4B5b47fd434;</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">    // ZAMM trades against native ETH on the original ZAMM deployment (V0), in the 1% pool keyed by</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">    // its Coins ledger entry: token1 is the Coins contract and id1 is the token's address, the ledger</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">    // the ZAMM ERC-20 reads its balances from. The quoter searches ZAMM by the ERC-20 key, so it</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">    // finds no route and the acquirer is told the pool by name. `RouteAcquirerFork.t.sol` pins it.</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">    uint256 internal constant ZAMM_V0_FEE_OR_HOOK = 100;</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">    function _mainnetConfig() internal pure returns (NetworkConfig memory cfg) {</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">        AlignmentTargetConfig[] memory targets = new AlignmentTargetConfig[](5);</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">        targets[0] = AlignmentTargetConfig({</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">            token: CULT_TOKEN,</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">            symbol: "CULT",</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">            name: "Remilia",</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">            description: "Milady Cult Coin, the ecosystem token of Remilia Corporation's Milady Maker community, and the community every collection on this platform descends from. A share of every aligned sale buys CULT and holds it as liquidity.",</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">            deployUniVault: true,</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">            deployZAMMVault: true,</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">            communityPayout: address(0),</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">            referencePool: CULT_REFERENCE_POOL,</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">            knownVenue: noKnownVenue()</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">        targets[1] = AlignmentTargetConfig({</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">            token: MS2_TOKEN,</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">            symbol: "MS2",</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">            name: "MS2",</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">            description: "This platform's own token. A share of every aligned sale buys MS2 and holds it as liquidity.",</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">            deployUniVault: true,</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">            deployZAMMVault: true,</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">            communityPayout: address(0),</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">            referencePool: address(0),</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">            knownVenue: noKnownVenue()</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">        targets[2] = AlignmentTargetConfig({</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">            token: SPX6900_TOKEN,</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">            symbol: "SPX",</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">            name: "SPX6900",</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">            description: "SPX6900, a cultural memecoin positioned as a satirical challenge to the S&amp;P 500, with no official team and no utility beyond its community. A creator can align a collection to it instead of the platform's own.",</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">            deployUniVault: true,</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">            deployZAMMVault: true,</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">            communityPayout: address(0),</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">            referencePool: SPX6900_REFERENCE_POOL,</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">            knownVenue: noKnownVenue()</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">        targets[3] = AlignmentTargetConfig({</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">            token: MOG_TOKEN,</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">            symbol: "MOG",</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">            name: "Mog Coin",</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">            description: "Mog Coin, a community-driven memecoin that fair-launched on Uniswap in 2023 around humor and meme culture rather than DeFi utility. A creator can align a collection to it instead of the platform's own.",</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">            deployUniVault: true,</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code">            deployZAMMVault: true,</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code">            communityPayout: address(0),</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code">            referencePool: MOG_REFERENCE_POOL,</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">            knownVenue: noKnownVenue()</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">        targets[4] = AlignmentTargetConfig({</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">            token: ZAMM_TOKEN,</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">            symbol: "ZAMM",</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">            name: "ZAMM",</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">            description: "ZAMM, a minimalist single-contract Ethereum AMM where one contract handles every pool, trade and token launch, and the venue this platform already routes one of its vault families through.",</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">            deployUniVault: true,</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">            deployZAMMVault: true,</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">            communityPayout: address(0),</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">            referencePool: address(0),</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">            knownVenue: RouteAcquirer.Venue({</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">                kind: RouteAcquirer.VenueKind.ZAMM_V0,</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">                feeOrHook: ZAMM_V0_FEE_OR_HOOK,</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">                tickSpacing: 0,</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">                coin: MainnetAddresses.COINS,</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">                coinId: uint256(uint160(ZAMM_TOKEN))</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">            })</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">        });</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">        cfg.chainId = 1;</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">        cfg.weth = MainnetAddresses.WETH;</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">        cfg.v4PoolManager = MainnetAddresses.V4_POOL_MANAGER;</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">        cfg.v3Factory = MainnetAddresses.V3_FACTORY;</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">        cfg.v2Factory = MainnetAddresses.V2_FACTORY;</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">        cfg.zamm = MainnetAddresses.ZAMM_V1;</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">        // ZAMM's market is the V0 1% pool keyed by its Coins entry (the target's known venue above), so</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">        // the deploy pins that pool as its reference price.</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">        cfg.zammV0 = MainnetAddresses.ZAMM_V0;</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">        cfg.zammCoins = MainnetAddresses.COINS;</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">        // The Aave endowment family. A zero stataToken gates the family off entirely (`DeployCore`</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">        // reads it as "this network has no endowment rail"). `cfg.aaveWeth` is unset: this token's</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">        // `asset()` is canonical WETH, so the field resolves to `cfg.weth` and `deploy()` asserts the match.</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">        cfg.aaveStataToken = MainnetAddresses.WETH_STATA_TOKEN;</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">        cfg.zrouter = MainnetAddresses.ZROUTER;</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">        cfg.zQuoter = MainnetAddresses.ZQUOTER;</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">        cfg.safe = 0xBCE7DF8d399F145745C660DecB9ef50CA723d262; // 1-of-1 Safe, sole owner (0x1821BD18CBdD267CE4e389f893dDFe7BEB333aB6)</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">        cfg.saltMasterRegistry = SepoliaSalts.MASTER_REGISTRY;</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">        cfg.saltTreasury = SepoliaSalts.TREASURY;</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">        cfg.saltQueueManager = SepoliaSalts.QUEUE_MANAGER;</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">        cfg.saltGlobalMsgReg = SepoliaSalts.GLOBAL_MSG_REG;</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">        cfg.saltAlignmentReg = SepoliaSalts.ALIGNMENT_REG;</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">        cfg.saltComponentReg = SepoliaSalts.COMPONENT_REG;</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">        cfg.priceDeviationBps = 500; // 5% — mainnet liquidity is deeper</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">        cfg.twapSeconds = 1800;</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">        cfg.zrouterFee = 3000;</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">        cfg.zrouterTickSpacing = 60;</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">        // The Uni vaults' tier is 1% / 200, the deepest native-ETH V4 tier for CULT, MS2, SPX6900 and MOG.</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">        // CULT's ETH 0.3% / 60 pool holds no liquidity and MS2's is not initialised, and a vault on a tier</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">        // with no liquidity cannot sell its collected token fees, so it reverts every convert after its</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">        // first. ZAMM holds no in-range V4 liquidity on either tier.</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">        cfg.uniVaultFee = 10000;</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">        cfg.uniVaultTickSpacing = 200;</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">        cfg.zammFeeOrHook = 30; // 0.3%; matches vault feeOrHook() and the Uni launch tier</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">        cfg.hookFeeBips = 100; // 1% of the ETH leg of every swap, to the pool's alignment vault — live at launch, see header</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">        cfg.lpFeeRate = 3000; // 0.3%</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">        cfg.alignmentTargets = targets;</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">        cfg.jsonOutputPath = "./deployments/mainnet.json";</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code">}</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on script/DeployMainnet.s.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>

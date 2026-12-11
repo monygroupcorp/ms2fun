@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>src/factories/erc404/hooks/UniAlignmentV4Hook.sol — launch review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #151a22; --panel-2: #1a2029; --border: #2a3240;
+    --text: #e6e9ef; --muted: #8b96a5; --accent: #5aa9ff; --code: #cdd6e4;
+    --ln: #566072; --note-bg: #10151c; --callout: #3a2a12; --callout-border: #a9741f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  main { padding: 20px 24px 100px; max-width: 980px; margin: 0 auto; }
+  .crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  header.top h1 { font-size: 19px; margin: 0 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header.top p.desc { color: var(--muted); font-size: 13.5px; max-width: 820px; line-height: 1.5; margin: 0 0 14px; }
+  .callout { background: var(--callout); border: 1px solid var(--callout-border); border-radius: 8px; padding: 14px 16px; margin: 0 0 18px; }
+  .callout h3 { margin: 0 0 8px; font-size: 13.5px; color: #ffcf8a; }
+  .callout p { margin: 0; font-size: 13px; line-height: 1.55; color: #f0e4cf; }
+  .callout code { background: #00000033; padding: 1px 5px; border-radius: 4px; }
+  section.item { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .item-meta { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 11.5px; color: var(--muted); }
+  pre.code-block { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 620px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; background: #0b0e13; }
+  .row { display: block; }
+  .row:hover { background: #1b2330; }
+  a.ln { display: inline-block; width: 46px; text-align: right; padding-right: 12px; color: var(--ln); user-select: none; }
+  a.ln:hover { color: var(--accent); text-decoration: underline; }
+  .row.tagged a.ln { color: #ffcf8a; font-weight: 600; }
+  .code { color: var(--code); white-space: pre; }
+  .note-wrap { padding: 14px 16px 16px; }
+  .note-wrap label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  textarea.note-box { width: 100%; min-height: 90px; background: var(--note-bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; resize: vertical; }
+  textarea.note-box:focus { outline: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb">Launch contract review — 2026-12-11 — file 43 of 53 — Gating and graduation modules</div>
+  <header class="top">
+    <h1>src/factories/erc404/hooks/UniAlignmentV4Hook.sol</h1>
+    <p class="desc">The hook itself — immutable fee, baked in at graduation, for good.</p>
+  </header>
+  
+  <section class="item" data-item="src/factories/erc404/hooks/UniAlignmentV4Hook.sol">
+    <div class="item-meta">570 lines</div>
+    <pre class="code-block"><span class="row"><a class="ln" data-n="1" href="#" title="Add a note referencing line 1">1</a><span class="code">// SPDX-License-Identifier: MIT</span></span>
+<span class="row"><a class="ln" data-n="2" href="#" title="Add a note referencing line 2">2</a><span class="code">pragma solidity ^0.8.20;</span></span>
+<span class="row"><a class="ln" data-n="3" href="#" title="Add a note referencing line 3">3</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="4" href="#" title="Add a note referencing line 4">4</a><span class="code">import { ReentrancyGuard } from "solady/utils/ReentrancyGuard.sol";</span></span>
+<span class="row"><a class="ln" data-n="5" href="#" title="Add a note referencing line 5">5</a><span class="code">import { Ownable } from "solady/auth/Ownable.sol";</span></span>
+<span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">import { Hooks } from "v4-core/libraries/Hooks.sol";</span></span>
+<span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">import { SafeCast } from "v4-core/libraries/SafeCast.sol";</span></span>
+<span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code">import { LPFeeLibrary } from "v4-core/libraries/LPFeeLibrary.sol";</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code">import { IHooks } from "v4-core/interfaces/IHooks.sol";</span></span>
+<span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code">import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";</span></span>
+<span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code">import { BalanceDelta } from "v4-core/types/BalanceDelta.sol";</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code">import { BeforeSwapDelta, BeforeSwapDeltaLibrary, toBeforeSwapDelta } from "v4-core/types/BeforeSwapDelta.sol";</span></span>
+<span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code">import { Currency, CurrencyLibrary } from "v4-core/types/Currency.sol";</span></span>
+<span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code">import { PoolKey } from "v4-core/types/PoolKey.sol";</span></span>
+<span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">import { IAlignmentVault } from "../../../interfaces/IAlignmentVault.sol";</span></span>
+<span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code">import { IMasterRegistry } from "../../../master/interfaces/IMasterRegistry.sol";</span></span>
+<span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code">import { IAlignmentHook } from "./IAlignmentHook.sol";</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code">/**</span></span>
+<span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code"> * @title UniAlignmentV4Hook</span></span>
+<span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code"> * @notice Uniswap v4 hook that collects alignment fees on swaps and sends them to the vault</span></span>
+<span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code"> * @dev Fees are sent directly to vault with project instance tracking for contribution metrics.</span></span>
+<span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code"> *      The fee is always taken in ETH, on all four swap shapes, and which callback can take it is decided</span></span>
+<span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code"> *      by v4: a beforeSwap return delta acts on the SPECIFIED currency and an afterSwap return delta on</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code"> *      the UNSPECIFIED one. So beforeSwap carries the dynamic LP fee override plus the tithe on the two</span></span>
+<span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code"> *      ETH-specified shapes (exact-input ETH buy, exact-output ETH-out sell), and afterSwap carries the</span></span>
+<span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code"> *      tithe on the two ETH-unspecified shapes (exact-output ETH buy, exact-input token sell).</span></span>
+<span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code"> *</span></span>
+<span class="row"><a class="ln" data-n="29" href="#" title="Add a note referencing line 29">29</a><span class="code"> *      On every shape the tithe is priced on ETH the swap actually moved. The two shapes afterSwap taxes</span></span>
+<span class="row"><a class="ln" data-n="30" href="#" title="Add a note referencing line 30">30</a><span class="code"> *      get that directly: `hookFeeBips` of the realised `BalanceDelta`. The two shapes beforeSwap taxes</span></span>
+<span class="row"><a class="ln" data-n="31" href="#" title="Add a note referencing line 31">31</a><span class="code"> *      cannot, because v4 fixes a hook's credit on the SPECIFIED currency before the swap runs and the</span></span>
+<span class="row"><a class="ln" data-n="32" href="#" title="Add a note referencing line 32">32</a><span class="code"> *      pool may then fill only part of the leg (`Pool.swap` stops at `sqrtPriceLimitX96`). Those take</span></span>
+<span class="row"><a class="ln" data-n="33" href="#" title="Add a note referencing line 33">33</a><span class="code"> *      `hookFeeBips` of the leg the swapper NAMED, and afterSwap re-reads the realised delta and reverts</span></span>
+<span class="row"><a class="ln" data-n="34" href="#" title="Add a note referencing line 34">34</a><span class="code"> *      unless the pool moved that leg whole. The two bases differ by the fee itself: shapes 2 and 3</span></span>
+<span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code"> *      tithe `hookFeeBips` of the pool's ETH leg, shapes 1 and 4 of the swapper's, which is the pool's</span></span>
+<span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code"> *      leg plus or minus the fee. A part-filled ETH-out sell charged on its name would take a large</span></span>
+<span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code"> *      share of the swapper's proceeds, or turn the sale into a net ETH outflow for the seller. See</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code"> *      `afterSwap` for why a refund is not available instead.</span></span>
+<span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code"> *      Hook fee (hookFeeBips) is immutable, set once at deploy.</span></span>
+<span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code"> *      LP fee (lpFeeRate) is owner-adjustable via setLpFeeRate(), and is capped by the contract itself</span></span>
+<span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code"> *      at {MAX_CONFIGURABLE_LP_FEE} rather than at v4's 100% ceiling, so no key can price the pool shut.</span></span>
+<span class="row"><a class="ln" data-n="42" href="#" title="Add a note referencing line 42">42</a><span class="code"> */</span></span>
+<span class="row"><a class="ln" data-n="43" href="#" title="Add a note referencing line 43">43</a><span class="code">contract UniAlignmentV4Hook is IAlignmentHook, ReentrancyGuard, Ownable {</span></span>
+<span class="row"><a class="ln" data-n="44" href="#" title="Add a note referencing line 44">44</a><span class="code">    using Hooks for IHooks;</span></span>
+<span class="row"><a class="ln" data-n="45" href="#" title="Add a note referencing line 45">45</a><span class="code">    using SafeCast for uint256;</span></span>
+<span class="row"><a class="ln" data-n="46" href="#" title="Add a note referencing line 46">46</a><span class="code">    using SafeCast for int128;</span></span>
+<span class="row"><a class="ln" data-n="47" href="#" title="Add a note referencing line 47">47</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="48" href="#" title="Add a note referencing line 48">48</a><span class="code">    error InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="49" href="#" title="Add a note referencing line 49">49</a><span class="code">    error HookFeeTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="50" href="#" title="Add a note referencing line 50">50</a><span class="code">    /// @notice The constructor's `_initialLpFeeRate` is above {MAX_CONFIGURABLE_LP_FEE}.</span></span>
+<span class="row"><a class="ln" data-n="51" href="#" title="Add a note referencing line 51">51</a><span class="code">    error LpFeeTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="52" href="#" title="Add a note referencing line 52">52</a><span class="code">    error PoolCurrency0MustBeNativeETH();</span></span>
+<span class="row"><a class="ln" data-n="53" href="#" title="Add a note referencing line 53">53</a><span class="code">    /// @notice The `PoolKey` this hook was called for is not the pool it was deployed to serve.</span></span>
+<span class="row"><a class="ln" data-n="54" href="#" title="Add a note referencing line 54">54</a><span class="code">    /// @dev The hook address is the only field of a v4 `PoolKey` that cannot be chosen freely, so every</span></span>
+<span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">    ///      other field has to be bound by the hook itself or anyone may `initialize` a SECOND pool on</span></span>
+<span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">    ///      this launch's hook and have its swaps taxed and credited here.</span></span>
+<span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">    error PoolNotBound();</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">    error InvalidTickSpacing();</span></span>
+<span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">    /// @notice `setLpFeeRate` was given a rate above {MAX_CONFIGURABLE_LP_FEE}.</span></span>
+<span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">    error RateTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">    error NoQueuedFees();</span></span>
+<span class="row"><a class="ln" data-n="62" href="#" title="Add a note referencing line 62">62</a><span class="code">    error VaultStillRegistered();</span></span>
+<span class="row"><a class="ln" data-n="63" href="#" title="Add a note referencing line 63">63</a><span class="code">    error VaultNotRegistered();</span></span>
+<span class="row"><a class="ln" data-n="64" href="#" title="Add a note referencing line 64">64</a><span class="code">    error TitheNotHalted();</span></span>
+<span class="row"><a class="ln" data-n="65" href="#" title="Add a note referencing line 65">65</a><span class="code">    /// @notice The pool did not move the whole ETH leg the swapper named, so the tithe `beforeSwap`</span></span>
+<span class="row"><a class="ln" data-n="66" href="#" title="Add a note referencing line 66">66</a><span class="code">    ///         charged against that name is worth more than `hookFeeBips` of the ETH that moved.</span></span>
+<span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">    /// @dev Reachable only on the two shapes where ETH is the SPECIFIED currency; see `afterSwap`.</span></span>
+<span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">    error NamedEthLegNotFilled();</span></span>
+<span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">    /// @notice The highest LP fee this hook will ever charge, in v4 fee units (hundredths of a basis</span></span>
+<span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">    ///         point, so 1_000_000 = 100%). 10_000 = 1%.</span></span>
+<span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">    /// @dev `beforeSwap` returns `lpFeeRate | OVERRIDE_FEE_FLAG`, so whoever holds `setLpFeeRate`</span></span>
+<span class="row"><a class="ln" data-n="74" href="#" title="Add a note referencing line 74">74</a><span class="code">    ///      decides what the next swap in this pool costs. v4's own bound, `LPFeeLibrary.MAX_LP_FEE`</span></span>
+<span class="row"><a class="ln" data-n="75" href="#" title="Add a note referencing line 75">75</a><span class="code">    ///      (100%), is a pool nobody can trade. The ceiling makes "this pool stays tradeable" a</span></span>
+<span class="row"><a class="ln" data-n="76" href="#" title="Add a note referencing line 76">76</a><span class="code">    ///      property of the contract rather than of who holds the key.</span></span>
+<span class="row"><a class="ln" data-n="77" href="#" title="Add a note referencing line 77">77</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="78" href="#" title="Add a note referencing line 78">78</a><span class="code">    ///      Why 10_000:</span></span>
+<span class="row"><a class="ln" data-n="79" href="#" title="Add a note referencing line 79">79</a><span class="code">    ///        * The pool trades at 3000 (0.3%): `zrouterFee` in every network config, the static pool</span></span>
+<span class="row"><a class="ln" data-n="80" href="#" title="Add a note referencing line 80">80</a><span class="code">    ///          fee the graduation module is constructed with, and the hook's initial `lpFeeRate`, so</span></span>
+<span class="row"><a class="ln" data-n="81" href="#" title="Add a note referencing line 81">81</a><span class="code">    ///          switching the tithe on changes what the pool takes and not what it charges.</span></span>
+<span class="row"><a class="ln" data-n="82" href="#" title="Add a note referencing line 82">82</a><span class="code">    ///        * 10_000 is the top of Uniswap's standard fee ladder (100 / 500 / 3000 / 10_000, in</span></span>
+<span class="row"><a class="ln" data-n="83" href="#" title="Add a note referencing line 83">83</a><span class="code">    ///          these units), leaving the whole ladder open as a retune.</span></span>
+<span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">    ///        * It bounds the total a swapper can be charged here. `hookFeeBips` is the separate,</span></span>
+<span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">    ///          immutable tithe on the ETH leg, quoted in bips out of 10_000 while this is quoted out</span></span>
+<span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">    ///          of 1_000_000; the two must not be conflated. With both at their maximum a swap costs</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">    ///          roughly 2%.</span></span>
+<span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">    ///        * `lpFeeRate` is a stored value moved only by an owner call, not a per-swap computation,</span></span>
+<span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">    ///          so no headroom is needed for a volatility response.</span></span>
+<span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">    ///      A constant, not a constructor bound: the hook factory mines each hook's address from an</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">    ///      init-code hash over every constructor argument, and a per-hook bound would hand the</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">    ///      ceiling to whoever calls the factory. As a constant it is identical on every hook and</span></span>
+<span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">    ///      readable from source.</span></span>
+<span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">    ///      Not an emergency stop: a punitive fee is a trading halt in all but name, and this protocol</span></span>
+<span class="row"><a class="ln" data-n="97" href="#" title="Add a note referencing line 97">97</a><span class="code">    ///      holds none (`MasterRegistryV1.revokeInstance`: a revocation "is not a trading halt, and</span></span>
+<span class="row"><a class="ln" data-n="98" href="#" title="Add a note referencing line 98">98</a><span class="code">    ///      this contract has no mechanism that is"). The emergency this hook has is a vault that can</span></span>
+<span class="row"><a class="ln" data-n="99" href="#" title="Add a note referencing line 99">99</a><span class="code">    ///      no longer accept, handled by `haltTithe` / `resumeTithe` (permissionless, gated on the</span></span>
+<span class="row"><a class="ln" data-n="100" href="#" title="Add a note referencing line 100">100</a><span class="code">    ///      registry, so they follow `deactivateVault`) and `rescueQueuedFees`.</span></span>
+<span class="row"><a class="ln" data-n="101" href="#" title="Add a note referencing line 101">101</a><span class="code">    uint24 public constant MAX_CONFIGURABLE_LP_FEE = 10_000;</span></span>
+<span class="row"><a class="ln" data-n="102" href="#" title="Add a note referencing line 102">102</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="103" href="#" title="Add a note referencing line 103">103</a><span class="code">    IPoolManager public immutable poolManager;</span></span>
+<span class="row"><a class="ln" data-n="104" href="#" title="Add a note referencing line 104">104</a><span class="code">    IAlignmentVault public immutable vault;</span></span>
+<span class="row"><a class="ln" data-n="105" href="#" title="Add a note referencing line 105">105</a><span class="code">    address public immutable weth;</span></span>
+<span class="row"><a class="ln" data-n="106" href="#" title="Add a note referencing line 106">106</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="107" href="#" title="Add a note referencing line 107">107</a><span class="code">    /// @notice The registry that says whether `vault` is still a vault the protocol curates.</span></span>
+<span class="row"><a class="ln" data-n="108" href="#" title="Add a note referencing line 108">108</a><span class="code">    /// @dev The hook's only oracle for "this vault is gone for good". `vault` is immutable and the</span></span>
+<span class="row"><a class="ln" data-n="109" href="#" title="Add a note referencing line 109">109</a><span class="code">    ///      vault flavors have no shared "can you still accept?" call, so a failed forward cannot tell</span></span>
+<span class="row"><a class="ln" data-n="110" href="#" title="Add a note referencing line 110">110</a><span class="code">    ///      a transient revert from a permanent one. `deactivateVault` is the protocol owner's lever</span></span>
+<span class="row"><a class="ln" data-n="111" href="#" title="Add a note referencing line 111">111</a><span class="code">    ///      for retiring a vault, and the same signal `LiquidityDeployerModule.flushPendingVaultCut`</span></span>
+<span class="row"><a class="ln" data-n="112" href="#" title="Add a note referencing line 112">112</a><span class="code">    ///      reads before returning a stashed graduation cut.</span></span>
+<span class="row"><a class="ln" data-n="113" href="#" title="Add a note referencing line 113">113</a><span class="code">    IMasterRegistry public immutable masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="114" href="#" title="Add a note referencing line 114">114</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="115" href="#" title="Add a note referencing line 115">115</a><span class="code">    /// @notice The project instance credited for this pool's swap-fee contributions; immutable. Not the</span></span>
+<span class="row"><a class="ln" data-n="116" href="#" title="Add a note referencing line 116">116</a><span class="code">    ///         per-swap `sender`: in Uniswap v4 `afterSwap`'s `sender` is whoever called</span></span>
+<span class="row"><a class="ln" data-n="117" href="#" title="Add a note referencing line 117">117</a><span class="code">    ///         `poolManager.swap()` inside the unlock callback (the router/periphery locker), never</span></span>
+<span class="row"><a class="ln" data-n="118" href="#" title="Add a note referencing line 118">118</a><span class="code">    ///         the end trader. Attributing fees to that address would misroute the vault yield and let</span></span>
+<span class="row"><a class="ln" data-n="119" href="#" title="Add a note referencing line 119">119</a><span class="code">    ///         a self-routing swapper farm benefactor credit. A hook serves one pool, so its</span></span>
+<span class="row"><a class="ln" data-n="120" href="#" title="Add a note referencing line 120">120</a><span class="code">    ///         benefactor is a fixed identity.</span></span>
+<span class="row"><a class="ln" data-n="121" href="#" title="Add a note referencing line 121">121</a><span class="code">    address public immutable benefactor;</span></span>
+<span class="row"><a class="ln" data-n="122" href="#" title="Add a note referencing line 122">122</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="123" href="#" title="Add a note referencing line 123">123</a><span class="code">    /// @notice Hook fee in basis points; immutable (100 = 1%)</span></span>
+<span class="row"><a class="ln" data-n="124" href="#" title="Add a note referencing line 124">124</a><span class="code">    uint256 public immutable hookFeeBips;</span></span>
+<span class="row"><a class="ln" data-n="125" href="#" title="Add a note referencing line 125">125</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="126" href="#" title="Add a note referencing line 126">126</a><span class="code">    /// @notice The alignment token that must be `currency1` of the pool this hook serves.</span></span>
+<span class="row"><a class="ln" data-n="127" href="#" title="Add a note referencing line 127">127</a><span class="code">    /// @dev Together with the native-ETH `currency0` check, `poolTickSpacing`, the dynamic-fee</span></span>
+<span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">    ///      requirement and this hook's own address (which v4 reads out of the key to route the call at</span></span>
+<span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">    ///      all), this pins every field of the `PoolKey`. Supplied by the graduation that deploys the</span></span>
+<span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">    ///      hook, and part of the hook's init-code hash, so a hook bound to a different pool is a</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">    ///      different hook at a different address.</span></span>
+<span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">    address public immutable poolToken;</span></span>
+<span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">    /// @notice The tick spacing of the pool this hook serves. See {poolToken}.</span></span>
+<span class="row"><a class="ln" data-n="135" href="#" title="Add a note referencing line 135">135</a><span class="code">    int24 public immutable poolTickSpacing;</span></span>
+<span class="row"><a class="ln" data-n="136" href="#" title="Add a note referencing line 136">136</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="137" href="#" title="Add a note referencing line 137">137</a><span class="code">    /// @notice LP fee rate; owner-configurable, overrides the pool's fee via beforeSwap</span></span>
+<span class="row"><a class="ln" data-n="138" href="#" title="Add a note referencing line 138">138</a><span class="code">    uint24 public lpFeeRate;</span></span>
+<span class="row"><a class="ln" data-n="139" href="#" title="Add a note referencing line 139">139</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="140" href="#" title="Add a note referencing line 140">140</a><span class="code">    event AlignmentFeeCollected(uint256 ethAmount, address indexed benefactor);</span></span>
+<span class="row"><a class="ln" data-n="141" href="#" title="Add a note referencing line 141">141</a><span class="code">    event AlignmentFeeQueued(uint256 ethAmount, address indexed benefactor);</span></span>
+<span class="row"><a class="ln" data-n="142" href="#" title="Add a note referencing line 142">142</a><span class="code">    event QueuedFeesForwarded(uint256 ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="143" href="#" title="Add a note referencing line 143">143</a><span class="code">    event TitheHalted(address indexed vault);</span></span>
+<span class="row"><a class="ln" data-n="144" href="#" title="Add a note referencing line 144">144</a><span class="code">    event TitheResumed(address indexed vault);</span></span>
+<span class="row"><a class="ln" data-n="145" href="#" title="Add a note referencing line 145">145</a><span class="code">    event QueuedFeesRescued(address indexed fromVault, address indexed toVault, uint256 ethAmount);</span></span>
+<span class="row"><a class="ln" data-n="146" href="#" title="Add a note referencing line 146">146</a><span class="code">    event LpFeeRateUpdated(uint24 newRate);</span></span>
+<span class="row"><a class="ln" data-n="147" href="#" title="Add a note referencing line 147">147</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="148" href="#" title="Add a note referencing line 148">148</a><span class="code">    /// @notice ETH held in hook pending retry after a failed vault.receiveContribution call</span></span>
+<span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">    uint256 public queuedFees;</span></span>
+<span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">    /// @notice While true the swap tithe is not charged at all: no take, no fee delta, nothing queued.</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">    /// @dev Set only while the registry says `vault` is no longer registered, and cleared only while it</span></span>
+<span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">    ///      says it is. It is a stored bool rather than a registry call so the swap hot path costs one</span></span>
+<span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">    ///      warm SLOAD instead of a cross-contract read.</span></span>
+<span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">    bool public titheHalted;</span></span>
+<span class="row"><a class="ln" data-n="156" href="#" title="Add a note referencing line 156">156</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="157" href="#" title="Add a note referencing line 157">157</a><span class="code">    constructor(</span></span>
+<span class="row"><a class="ln" data-n="158" href="#" title="Add a note referencing line 158">158</a><span class="code">        IPoolManager _poolManager,</span></span>
+<span class="row"><a class="ln" data-n="159" href="#" title="Add a note referencing line 159">159</a><span class="code">        IAlignmentVault _vault,</span></span>
+<span class="row"><a class="ln" data-n="160" href="#" title="Add a note referencing line 160">160</a><span class="code">        address _weth,</span></span>
+<span class="row"><a class="ln" data-n="161" href="#" title="Add a note referencing line 161">161</a><span class="code">        address _owner,</span></span>
+<span class="row"><a class="ln" data-n="162" href="#" title="Add a note referencing line 162">162</a><span class="code">        address _benefactor,</span></span>
+<span class="row"><a class="ln" data-n="163" href="#" title="Add a note referencing line 163">163</a><span class="code">        uint256 _hookFeeBips,</span></span>
+<span class="row"><a class="ln" data-n="164" href="#" title="Add a note referencing line 164">164</a><span class="code">        uint24 _initialLpFeeRate,</span></span>
+<span class="row"><a class="ln" data-n="165" href="#" title="Add a note referencing line 165">165</a><span class="code">        IMasterRegistry _masterRegistry,</span></span>
+<span class="row"><a class="ln" data-n="166" href="#" title="Add a note referencing line 166">166</a><span class="code">        address _poolToken,</span></span>
+<span class="row"><a class="ln" data-n="167" href="#" title="Add a note referencing line 167">167</a><span class="code">        int24 _poolTickSpacing</span></span>
+<span class="row"><a class="ln" data-n="168" href="#" title="Add a note referencing line 168">168</a><span class="code">    ) {</span></span>
+<span class="row"><a class="ln" data-n="169" href="#" title="Add a note referencing line 169">169</a><span class="code">        if (address(_poolManager) == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="170" href="#" title="Add a note referencing line 170">170</a><span class="code">        if (address(_vault) == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="171" href="#" title="Add a note referencing line 171">171</a><span class="code">        if (_weth == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="172" href="#" title="Add a note referencing line 172">172</a><span class="code">        if (_owner == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="173" href="#" title="Add a note referencing line 173">173</a><span class="code">        if (_benefactor == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="174" href="#" title="Add a note referencing line 174">174</a><span class="code">        if (address(_masterRegistry) == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="175" href="#" title="Add a note referencing line 175">175</a><span class="code">        // `currency0` is native ETH, so the alignment token is `currency1` and must sort above</span></span>
+<span class="row"><a class="ln" data-n="176" href="#" title="Add a note referencing line 176">176</a><span class="code">        // `address(0)`. A zero here would name a pool whose two currencies are the same, and leave</span></span>
+<span class="row"><a class="ln" data-n="177" href="#" title="Add a note referencing line 177">177</a><span class="code">        // `_requireBoundPool` binding nothing.</span></span>
+<span class="row"><a class="ln" data-n="178" href="#" title="Add a note referencing line 178">178</a><span class="code">        if (_poolToken == address(0)) revert InvalidAddress();</span></span>
+<span class="row"><a class="ln" data-n="179" href="#" title="Add a note referencing line 179">179</a><span class="code">        // v4 requires 1 &lt;= tickSpacing &lt;= 32767; a hook bound to a key outside that could never serve</span></span>
+<span class="row"><a class="ln" data-n="180" href="#" title="Add a note referencing line 180">180</a><span class="code">        // any pool.</span></span>
+<span class="row"><a class="ln" data-n="181" href="#" title="Add a note referencing line 181">181</a><span class="code">        if (_poolTickSpacing &lt;= 0 || _poolTickSpacing &gt; 32767) revert InvalidTickSpacing();</span></span>
+<span class="row"><a class="ln" data-n="182" href="#" title="Add a note referencing line 182">182</a><span class="code">        if (_hookFeeBips &gt; 10000) revert HookFeeTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="183" href="#" title="Add a note referencing line 183">183</a><span class="code">        // The same ceiling `setLpFeeRate` enforces. The constructed rate is chosen by whoever</span></span>
+<span class="row"><a class="ln" data-n="184" href="#" title="Add a note referencing line 184">184</a><span class="code">        // configures the graduation module, so an uncapped constructor could mint a pool untradeable</span></span>
+<span class="row"><a class="ln" data-n="185" href="#" title="Add a note referencing line 185">185</a><span class="code">        // from its first block.</span></span>
+<span class="row"><a class="ln" data-n="186" href="#" title="Add a note referencing line 186">186</a><span class="code">        if (_initialLpFeeRate &gt; MAX_CONFIGURABLE_LP_FEE) revert LpFeeTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="187" href="#" title="Add a note referencing line 187">187</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="188" href="#" title="Add a note referencing line 188">188</a><span class="code">        _initializeOwner(_owner);</span></span>
+<span class="row"><a class="ln" data-n="189" href="#" title="Add a note referencing line 189">189</a><span class="code">        poolManager = _poolManager;</span></span>
+<span class="row"><a class="ln" data-n="190" href="#" title="Add a note referencing line 190">190</a><span class="code">        vault = _vault;</span></span>
+<span class="row"><a class="ln" data-n="191" href="#" title="Add a note referencing line 191">191</a><span class="code">        weth = _weth;</span></span>
+<span class="row"><a class="ln" data-n="192" href="#" title="Add a note referencing line 192">192</a><span class="code">        benefactor = _benefactor;</span></span>
+<span class="row"><a class="ln" data-n="193" href="#" title="Add a note referencing line 193">193</a><span class="code">        hookFeeBips = _hookFeeBips;</span></span>
+<span class="row"><a class="ln" data-n="194" href="#" title="Add a note referencing line 194">194</a><span class="code">        lpFeeRate = _initialLpFeeRate;</span></span>
+<span class="row"><a class="ln" data-n="195" href="#" title="Add a note referencing line 195">195</a><span class="code">        masterRegistry = _masterRegistry;</span></span>
+<span class="row"><a class="ln" data-n="196" href="#" title="Add a note referencing line 196">196</a><span class="code">        poolToken = _poolToken;</span></span>
+<span class="row"><a class="ln" data-n="197" href="#" title="Add a note referencing line 197">197</a><span class="code">        poolTickSpacing = _poolTickSpacing;</span></span>
+<span class="row"><a class="ln" data-n="198" href="#" title="Add a note referencing line 198">198</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="199" href="#" title="Add a note referencing line 199">199</a><span class="code">        // Validate hook permissions — beforeSwap + afterSwap with return delta</span></span>
+<span class="row"><a class="ln" data-n="200" href="#" title="Add a note referencing line 200">200</a><span class="code">        Hooks.validateHookPermissions(</span></span>
+<span class="row"><a class="ln" data-n="201" href="#" title="Add a note referencing line 201">201</a><span class="code">            IHooks(address(this)),</span></span>
+<span class="row"><a class="ln" data-n="202" href="#" title="Add a note referencing line 202">202</a><span class="code">            Hooks.Permissions({</span></span>
+<span class="row"><a class="ln" data-n="203" href="#" title="Add a note referencing line 203">203</a><span class="code">                beforeInitialize: false,</span></span>
+<span class="row"><a class="ln" data-n="204" href="#" title="Add a note referencing line 204">204</a><span class="code">                afterInitialize: false,</span></span>
+<span class="row"><a class="ln" data-n="205" href="#" title="Add a note referencing line 205">205</a><span class="code">                beforeAddLiquidity: false,</span></span>
+<span class="row"><a class="ln" data-n="206" href="#" title="Add a note referencing line 206">206</a><span class="code">                afterAddLiquidity: false,</span></span>
+<span class="row"><a class="ln" data-n="207" href="#" title="Add a note referencing line 207">207</a><span class="code">                beforeRemoveLiquidity: false,</span></span>
+<span class="row"><a class="ln" data-n="208" href="#" title="Add a note referencing line 208">208</a><span class="code">                afterRemoveLiquidity: false,</span></span>
+<span class="row"><a class="ln" data-n="209" href="#" title="Add a note referencing line 209">209</a><span class="code">                beforeSwap: true,</span></span>
+<span class="row"><a class="ln" data-n="210" href="#" title="Add a note referencing line 210">210</a><span class="code">                afterSwap: true,</span></span>
+<span class="row"><a class="ln" data-n="211" href="#" title="Add a note referencing line 211">211</a><span class="code">                beforeDonate: false,</span></span>
+<span class="row"><a class="ln" data-n="212" href="#" title="Add a note referencing line 212">212</a><span class="code">                afterDonate: false,</span></span>
+<span class="row"><a class="ln" data-n="213" href="#" title="Add a note referencing line 213">213</a><span class="code">                beforeSwapReturnDelta: true,</span></span>
+<span class="row"><a class="ln" data-n="214" href="#" title="Add a note referencing line 214">214</a><span class="code">                afterSwapReturnDelta: true,</span></span>
+<span class="row"><a class="ln" data-n="215" href="#" title="Add a note referencing line 215">215</a><span class="code">                afterAddLiquidityReturnDelta: false,</span></span>
+<span class="row"><a class="ln" data-n="216" href="#" title="Add a note referencing line 216">216</a><span class="code">                afterRemoveLiquidityReturnDelta: false</span></span>
+<span class="row"><a class="ln" data-n="217" href="#" title="Add a note referencing line 217">217</a><span class="code">            })</span></span>
+<span class="row"><a class="ln" data-n="218" href="#" title="Add a note referencing line 218">218</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="219" href="#" title="Add a note referencing line 219">219</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="220" href="#" title="Add a note referencing line 220">220</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="221" href="#" title="Add a note referencing line 221">221</a><span class="code">    modifier onlyPoolManager() {</span></span>
+<span class="row"><a class="ln" data-n="222" href="#" title="Add a note referencing line 222">222</a><span class="code">        if (msg.sender != address(poolManager)) revert Unauthorized();</span></span>
+<span class="row"><a class="ln" data-n="223" href="#" title="Add a note referencing line 223">223</a><span class="code">        _;</span></span>
+<span class="row"><a class="ln" data-n="224" href="#" title="Add a note referencing line 224">224</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="225" href="#" title="Add a note referencing line 225">225</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="226" href="#" title="Add a note referencing line 226">226</a><span class="code">    /// @dev Binds every field of the `PoolKey` to the pool this hook was deployed to serve.</span></span>
+<span class="row"><a class="ln" data-n="227" href="#" title="Add a note referencing line 227">227</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="228" href="#" title="Add a note referencing line 228">228</a><span class="code">    ///      A v4 hook is reached through the key it is named in, and the caller of `initialize` chooses</span></span>
+<span class="row"><a class="ln" data-n="229" href="#" title="Add a note referencing line 229">229</a><span class="code">    ///      that key. Without the binding anyone could stand up a second pool (a worthless token</span></span>
+<span class="row"><a class="ln" data-n="230" href="#" title="Add a note referencing line 230">230</a><span class="code">    ///      against ETH) on this launch's hook, with its swaps taxed here and credited to this launch's</span></span>
+<span class="row"><a class="ln" data-n="231" href="#" title="Add a note referencing line 231">231</a><span class="code">    ///      benefactor. That drains nothing, since the `take` is charged back to that pool's own</span></span>
+<span class="row"><a class="ln" data-n="232" href="#" title="Add a note referencing line 232">232</a><span class="code">    ///      swapper through the returned delta, but an unbound hook is a surface with no reason to</span></span>
+<span class="row"><a class="ln" data-n="233" href="#" title="Add a note referencing line 233">233</a><span class="code">    ///      exist.</span></span>
+<span class="row"><a class="ln" data-n="234" href="#" title="Add a note referencing line 234">234</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="235" href="#" title="Add a note referencing line 235">235</a><span class="code">    ///      The five fields, and how each is pinned:</span></span>
+<span class="row"><a class="ln" data-n="236" href="#" title="Add a note referencing line 236">236</a><span class="code">    ///        * `hooks`   — by v4 itself: the PoolManager only calls the hook the key names.</span></span>
+<span class="row"><a class="ln" data-n="237" href="#" title="Add a note referencing line 237">237</a><span class="code">    ///        * `currency0` — native ETH, the invariant the fee maths depends on.</span></span>
+<span class="row"><a class="ln" data-n="238" href="#" title="Add a note referencing line 238">238</a><span class="code">    ///        * `currency1` — `poolToken`, the graduating launch's own coin.</span></span>
+<span class="row"><a class="ln" data-n="239" href="#" title="Add a note referencing line 239">239</a><span class="code">    ///        * `fee`       — the dynamic-fee flag. `beforeSwap` returns an LP-fee override, which v4</span></span>
+<span class="row"><a class="ln" data-n="240" href="#" title="Add a note referencing line 240">240</a><span class="code">    ///                      honors only on a dynamic-fee pool; a static-fee key would discard it.</span></span>
+<span class="row"><a class="ln" data-n="241" href="#" title="Add a note referencing line 241">241</a><span class="code">    ///        * `tickSpacing` — `poolTickSpacing`, the graduation module's own immutable.</span></span>
+<span class="row"><a class="ln" data-n="242" href="#" title="Add a note referencing line 242">242</a><span class="code">    ///</span></span>
+<span class="row"><a class="ln" data-n="243" href="#" title="Add a note referencing line 243">243</a><span class="code">    ///      The last two immutables are constructor arguments, so they are part of the init-code hash the</span></span>
+<span class="row"><a class="ln" data-n="244" href="#" title="Add a note referencing line 244">244</a><span class="code">    ///      factory mines and keys adoption on. A hook for a different pool is a different hook at a</span></span>
+<span class="row"><a class="ln" data-n="245" href="#" title="Add a note referencing line 245">245</a><span class="code">    ///      different address, so no rogue pool can bind first.</span></span>
+<span class="row"><a class="ln" data-n="246" href="#" title="Add a note referencing line 246">246</a><span class="code">    function _requireBoundPool(PoolKey calldata key) private view {</span></span>
+<span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">        if (Currency.unwrap(key.currency0) != address(0)) revert PoolCurrency0MustBeNativeETH();</span></span>
+<span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">        if (Currency.unwrap(key.currency1) != poolToken) revert PoolNotBound();</span></span>
+<span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">        if (key.fee != LPFeeLibrary.DYNAMIC_FEE_FLAG) revert PoolNotBound();</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">        if (key.tickSpacing != poolTickSpacing) revert PoolNotBound();</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">     * @notice Dynamic LP fee override + alignment fee collection on the ETH-SPECIFIED swap shapes</span></span>
+<span class="row"><a class="ln" data-n="255" href="#" title="Add a note referencing line 255">255</a><span class="code">     * @dev Two jobs, on every swap:</span></span>
+<span class="row"><a class="ln" data-n="256" href="#" title="Add a note referencing line 256">256</a><span class="code">     *      1. Return the owner-configurable `lpFeeRate` as the dynamic LP-fee override.</span></span>
+<span class="row"><a class="ln" data-n="257" href="#" title="Add a note referencing line 257">257</a><span class="code">     *      2. Tax the ETH side here, and only here, when ETH (currency0) is the SPECIFIED currency.</span></span>
+<span class="row"><a class="ln" data-n="258" href="#" title="Add a note referencing line 258">258</a><span class="code">     *         In v4 that is exactly `(amountSpecified &lt; 0) == zeroForOne`: the exact-input ETH-&gt;token buy</span></span>
+<span class="row"><a class="ln" data-n="259" href="#" title="Add a note referencing line 259">259</a><span class="code">     *         (shape 1) and the exact-output token-&gt;ETH sell (shape 4). An `afterSwap` return delta is</span></span>
+<span class="row"><a class="ln" data-n="260" href="#" title="Add a note referencing line 260">260</a><span class="code">     *         applied to the UNSPECIFIED currency (`Hooks.afterSwap` adds it to `hookDeltaUnspecified`),</span></span>
+<span class="row"><a class="ln" data-n="261" href="#" title="Add a note referencing line 261">261</a><span class="code">     *         so for these shapes it would land on the token and fail to settle against a</span></span>
+<span class="row"><a class="ln" data-n="262" href="#" title="Add a note referencing line 262">262</a><span class="code">     *         `take(currency0)`. `beforeSwap` can act on the SPECIFIED currency, so the fee is taken up</span></span>
+<span class="row"><a class="ln" data-n="263" href="#" title="Add a note referencing line 263">263</a><span class="code">     *         front in ETH and returned as a positive BeforeSwapDelta on the specified side, which v4</span></span>
+<span class="row"><a class="ln" data-n="264" href="#" title="Add a note referencing line 264">264</a><span class="code">     *         credits back to the hook on currency0, cancelling the take's debt.</span></span>
+<span class="row"><a class="ln" data-n="265" href="#" title="Add a note referencing line 265">265</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="266" href="#" title="Add a note referencing line 266">266</a><span class="code">     *         The base is `|amountSpecified|`, the ETH leg the swapper named, at the same `hookFeeBips`</span></span>
+<span class="row"><a class="ln" data-n="267" href="#" title="Add a note referencing line 267">267</a><span class="code">     *         the ETH-unspecified shapes pay. The sign of the adjustment follows v4's</span></span>
+<span class="row"><a class="ln" data-n="268" href="#" title="Add a note referencing line 268">268</a><span class="code">     *         `amountToSwap += hookDeltaSpecified`, so one branch serves both shapes:</span></span>
+<span class="row"><a class="ln" data-n="269" href="#" title="Add a note referencing line 269">269</a><span class="code">     *           * shape 1 (`amountSpecified &lt; 0`): the swapped-in amount shrinks by `feeAmount`. The</span></span>
+<span class="row"><a class="ln" data-n="270" href="#" title="Add a note referencing line 270">270</a><span class="code">     *             swapper pays exactly the ETH they specified and receives proportionally fewer tokens.</span></span>
+<span class="row"><a class="ln" data-n="271" href="#" title="Add a note referencing line 271">271</a><span class="code">     *           * shape 4 (`amountSpecified &gt; 0`): the swapped-out amount grows by `feeAmount`. The</span></span>
+<span class="row"><a class="ln" data-n="272" href="#" title="Add a note referencing line 272">272</a><span class="code">     *             swapper receives exactly the ETH they specified and pays the extra tokens the larger</span></span>
+<span class="row"><a class="ln" data-n="273" href="#" title="Add a note referencing line 273">273</a><span class="code">     *             output costs, as the exact-output buyer of shape 2 pays the tithe on top.</span></span>
+<span class="row"><a class="ln" data-n="274" href="#" title="Add a note referencing line 274">274</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="275" href="#" title="Add a note referencing line 275">275</a><span class="code">     *         Neither adjustment can flip the swap's exact-input/exact-output type, so v4's</span></span>
+<span class="row"><a class="ln" data-n="276" href="#" title="Add a note referencing line 276">276</a><span class="code">     *         `HookDeltaExceedsSwapAmount` guard cannot trip: a positive specified delta moves an</span></span>
+<span class="row"><a class="ln" data-n="277" href="#" title="Add a note referencing line 277">277</a><span class="code">     *         exact-input amount toward zero from below and an exact-output amount further above it.</span></span>
+<span class="row"><a class="ln" data-n="278" href="#" title="Add a note referencing line 278">278</a><span class="code">     *         At exactly 10000 bips the fee equals the named amount and an exact-input swap degenerates to</span></span>
+<span class="row"><a class="ln" data-n="279" href="#" title="Add a note referencing line 279">279</a><span class="code">     *         zero swapped, but the guard still holds: the delta lands on zero, never past it.</span></span>
+<span class="row"><a class="ln" data-n="280" href="#" title="Add a note referencing line 280">280</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="281" href="#" title="Add a note referencing line 281">281</a><span class="code">     *         A name is not a fill: `Pool.swap` stops at `sqrtPriceLimitX96` and returns what it moved,</span></span>
+<span class="row"><a class="ln" data-n="282" href="#" title="Add a note referencing line 282">282</a><span class="code">     *         so the named leg may be filled only in part after this fee is spent. `afterSwap` catches</span></span>
+<span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">     *         that by reading the realised delta and reverting.</span></span>
+<span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">    // slither-disable-next-line reentrancy-events</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">    function beforeSwap(address, PoolKey calldata key, IPoolManager.SwapParams calldata params, bytes calldata)</span></span>
+<span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">        onlyPoolManager</span></span>
+<span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">        returns (bytes4, BeforeSwapDelta, uint24)</span></span>
+<span class="row"><a class="ln" data-n="290" href="#" title="Add a note referencing line 290">290</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="291" href="#" title="Add a note referencing line 291">291</a><span class="code">        // Must be the pool this hook was deployed for, whole key (afterSwap makes the same check).</span></span>
+<span class="row"><a class="ln" data-n="292" href="#" title="Add a note referencing line 292">292</a><span class="code">        _requireBoundPool(key);</span></span>
+<span class="row"><a class="ln" data-n="293" href="#" title="Add a note referencing line 293">293</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="294" href="#" title="Add a note referencing line 294">294</a><span class="code">        uint24 feeOverride = lpFeeRate | LPFeeLibrary.OVERRIDE_FEE_FLAG;</span></span>
+<span class="row"><a class="ln" data-n="295" href="#" title="Add a note referencing line 295">295</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="296" href="#" title="Add a note referencing line 296">296</a><span class="code">        // ETH (currency0) is the specified currency exactly when (amountSpecified &lt; 0) == zeroForOne,</span></span>
+<span class="row"><a class="ln" data-n="297" href="#" title="Add a note referencing line 297">297</a><span class="code">        // shapes 1 and 4. Shapes 2 and 3 are taxed in afterSwap, so there is no double-tax.</span></span>
+<span class="row"><a class="ln" data-n="298" href="#" title="Add a note referencing line 298">298</a><span class="code">        // `titheHalted` skips the tax rather than taking and queueing it: once the vault is off the</span></span>
+<span class="row"><a class="ln" data-n="299" href="#" title="Add a note referencing line 299">299</a><span class="code">        // registry there is no destination, and charging the swapper would take ETH for nothing.</span></span>
+<span class="row"><a class="ln" data-n="300" href="#" title="Add a note referencing line 300">300</a><span class="code">        if (!titheHalted &amp;&amp; (params.amountSpecified &lt; 0) == params.zeroForOne) {</span></span>
+<span class="row"><a class="ln" data-n="301" href="#" title="Add a note referencing line 301">301</a><span class="code">            uint256 ethSpecified =</span></span>
+<span class="row"><a class="ln" data-n="302" href="#" title="Add a note referencing line 302">302</a><span class="code">                params.amountSpecified &lt; 0 ? uint256(-params.amountSpecified) : uint256(params.amountSpecified);</span></span>
+<span class="row"><a class="ln" data-n="303" href="#" title="Add a note referencing line 303">303</a><span class="code">            uint256 feeAmount = (ethSpecified * hookFeeBips) / 10000; // round down: favors swapper</span></span>
+<span class="row"><a class="ln" data-n="304" href="#" title="Add a note referencing line 304">304</a><span class="code">            if (feeAmount &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="305" href="#" title="Add a note referencing line 305">305</a><span class="code">                _collectAndForward(key.currency0, feeAmount);</span></span>
+<span class="row"><a class="ln" data-n="306" href="#" title="Add a note referencing line 306">306</a><span class="code">                // Positive specified delta: v4 moves the swapped amount by feeAmount and credits the</span></span>
+<span class="row"><a class="ln" data-n="307" href="#" title="Add a note referencing line 307">307</a><span class="code">                // hook feeAmount on currency0, cancelling the take's debt.</span></span>
+<span class="row"><a class="ln" data-n="308" href="#" title="Add a note referencing line 308">308</a><span class="code">                return (IHooks.beforeSwap.selector, toBeforeSwapDelta(feeAmount.toInt128(), int128(0)), feeOverride);</span></span>
+<span class="row"><a class="ln" data-n="309" href="#" title="Add a note referencing line 309">309</a><span class="code">            }</span></span>
+<span class="row"><a class="ln" data-n="310" href="#" title="Add a note referencing line 310">310</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="311" href="#" title="Add a note referencing line 311">311</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="312" href="#" title="Add a note referencing line 312">312</a><span class="code">        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, feeOverride);</span></span>
+<span class="row"><a class="ln" data-n="313" href="#" title="Add a note referencing line 313">313</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="314" href="#" title="Add a note referencing line 314">314</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="315" href="#" title="Add a note referencing line 315">315</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="316" href="#" title="Add a note referencing line 316">316</a><span class="code">     * @notice Collect the alignment fee on the ETH side when ETH is the UNSPECIFIED currency, and hold</span></span>
+<span class="row"><a class="ln" data-n="317" href="#" title="Add a note referencing line 317">317</a><span class="code">     *         the other two shapes to the fill their tithe was priced against</span></span>
+<span class="row"><a class="ln" data-n="318" href="#" title="Add a note referencing line 318">318</a><span class="code">     * @dev Takes the fee only for the two shapes where ETH (currency0) is unspecified: exact-output ETH</span></span>
+<span class="row"><a class="ln" data-n="319" href="#" title="Add a note referencing line 319">319</a><span class="code">     *      buy (shape 2) and exact-input token-&gt;ETH sell (shape 3). The afterSwap return-delta (which</span></span>
+<span class="row"><a class="ln" data-n="320" href="#" title="Add a note referencing line 320">320</a><span class="code">     *      v4 applies to the unspecified currency) then lands on ETH and settles against</span></span>
+<span class="row"><a class="ln" data-n="321" href="#" title="Add a note referencing line 321">321</a><span class="code">     *      `take(currency0)`. Those two are charged on `delta`, the ETH the swap actually moved, so they</span></span>
+<span class="row"><a class="ln" data-n="322" href="#" title="Add a note referencing line 322">322</a><span class="code">     *      are right whether the pool filled the whole swap or stopped short.</span></span>
+<span class="row"><a class="ln" data-n="323" href="#" title="Add a note referencing line 323">323</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="324" href="#" title="Add a note referencing line 324">324</a><span class="code">     *      When ETH is the SPECIFIED currency (shapes 1 and 4) beforeSwap has already taken the tithe, so</span></span>
+<span class="row"><a class="ln" data-n="325" href="#" title="Add a note referencing line 325">325</a><span class="code">     *      this takes nothing and returns 0, but it re-reads the realised delta and reverts unless the</span></span>
+<span class="row"><a class="ln" data-n="326" href="#" title="Add a note referencing line 326">326</a><span class="code">     *      pool moved the whole ETH leg beforeSwap priced the fee against. `Pool.swap` exits at</span></span>
+<span class="row"><a class="ln" data-n="327" href="#" title="Add a note referencing line 327">327</a><span class="code">     *      `sqrtPriceLimitX96` and returns `amountSpecified` minus whatever it could not fill, so a leg</span></span>
+<span class="row"><a class="ln" data-n="328" href="#" title="Add a note referencing line 328">328</a><span class="code">     *      naming more ETH than the pool holds in range comes back short while the fee charged against</span></span>
+<span class="row"><a class="ln" data-n="329" href="#" title="Add a note referencing line 329">329</a><span class="code">     *      the name does not.</span></span>
+<span class="row"><a class="ln" data-n="330" href="#" title="Add a note referencing line 330">330</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="331" href="#" title="Add a note referencing line 331">331</a><span class="code">     *      Reverting rather than reconciling, because v4 leaves no room to reconcile. A hook's credit on</span></span>
+<span class="row"><a class="ln" data-n="332" href="#" title="Add a note referencing line 332">332</a><span class="code">     *      the SPECIFIED currency is `beforeSwapDelta`'s, fixed before the swap runs; `Hooks.afterSwap`</span></span>
+<span class="row"><a class="ln" data-n="333" href="#" title="Add a note referencing line 333">333</a><span class="code">     *      adds this callback's return to `hookDeltaUnspecified` only, which on these two shapes is the</span></span>
+<span class="row"><a class="ln" data-n="334" href="#" title="Add a note referencing line 334">334</a><span class="code">     *      token. Nothing here can hand the swapper back ETH: the swapper's `amount0` is already</span></span>
+<span class="row"><a class="ln" data-n="335" href="#" title="Add a note referencing line 335">335</a><span class="code">     *      `realised - feeAmount` whatever this returns. Settling the excess to the manager, or taking</span></span>
+<span class="row"><a class="ln" data-n="336" href="#" title="Add a note referencing line 336">336</a><span class="code">     *      it out to the caller, would credit an address whose router settles the delta `swap()` handed</span></span>
+<span class="row"><a class="ln" data-n="337" href="#" title="Add a note referencing line 337">337</a><span class="code">     *      it and leave the unlock unbalanced. Reverting is right for shape 4 (an exact-output request</span></span>
+<span class="row"><a class="ln" data-n="338" href="#" title="Add a note referencing line 338">338</a><span class="code">     *      that cannot be honoured in full is not the trade asked for) and the lesser evil for shape 1</span></span>
+<span class="row"><a class="ln" data-n="339" href="#" title="Add a note referencing line 339">339</a><span class="code">     *      (as the realised spend falls toward zero the fee stays at `hookFeeBips` of the name, so the</span></span>
+<span class="row"><a class="ln" data-n="340" href="#" title="Add a note referencing line 340">340</a><span class="code">     *      effective rate is bounded only by 100% of what the buyer parted with).</span></span>
+<span class="row"><a class="ln" data-n="341" href="#" title="Add a note referencing line 341">341</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="342" href="#" title="Add a note referencing line 342">342</a><span class="code">     *      The check is tied to the charge, not the shape: a halted tithe and a fee that rounds to zero</span></span>
+<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">     *      both leave the swap exactly as v4 would have run it.</span></span>
+<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="345" href="#" title="Add a note referencing line 345">345</a><span class="code">    // slither-disable-next-line reentrancy-events</span></span>
+<span class="row"><a class="ln" data-n="346" href="#" title="Add a note referencing line 346">346</a><span class="code">    function afterSwap(</span></span>
+<span class="row"><a class="ln" data-n="347" href="#" title="Add a note referencing line 347">347</a><span class="code">        address, /* sender — v4 passes the router/locker, not the trader; we credit the fixed benefactor */</span></span>
+<span class="row"><a class="ln" data-n="348" href="#" title="Add a note referencing line 348">348</a><span class="code">        PoolKey calldata key,</span></span>
+<span class="row"><a class="ln" data-n="349" href="#" title="Add a note referencing line 349">349</a><span class="code">        IPoolManager.SwapParams calldata params,</span></span>
+<span class="row"><a class="ln" data-n="350" href="#" title="Add a note referencing line 350">350</a><span class="code">        BalanceDelta delta,</span></span>
+<span class="row"><a class="ln" data-n="351" href="#" title="Add a note referencing line 351">351</a><span class="code">        bytes calldata</span></span>
+<span class="row"><a class="ln" data-n="352" href="#" title="Add a note referencing line 352">352</a><span class="code">    ) external onlyPoolManager returns (bytes4, int128) {</span></span>
+<span class="row"><a class="ln" data-n="353" href="#" title="Add a note referencing line 353">353</a><span class="code">        _requireBoundPool(key);</span></span>
+<span class="row"><a class="ln" data-n="354" href="#" title="Add a note referencing line 354">354</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="355" href="#" title="Add a note referencing line 355">355</a><span class="code">        // ETH (currency0) is the specified currency exactly when (amountSpecified &lt; 0) == zeroForOne.</span></span>
+<span class="row"><a class="ln" data-n="356" href="#" title="Add a note referencing line 356">356</a><span class="code">        // For those shapes (1 and 4) beforeSwap has already taken the tithe, so this only holds that</span></span>
+<span class="row"><a class="ln" data-n="357" href="#" title="Add a note referencing line 357">357</a><span class="code">        // tithe to its fill.</span></span>
+<span class="row"><a class="ln" data-n="358" href="#" title="Add a note referencing line 358">358</a><span class="code">        bool ethIsSpecified = (params.amountSpecified &lt; 0) == params.zeroForOne;</span></span>
+<span class="row"><a class="ln" data-n="359" href="#" title="Add a note referencing line 359">359</a><span class="code">        if (ethIsSpecified) {</span></span>
+<span class="row"><a class="ln" data-n="360" href="#" title="Add a note referencing line 360">360</a><span class="code">            if (!titheHalted) _requireNamedEthLegFilled(params, delta);</span></span>
+<span class="row"><a class="ln" data-n="361" href="#" title="Add a note referencing line 361">361</a><span class="code">            return (IHooks.afterSwap.selector, int128(0));</span></span>
+<span class="row"><a class="ln" data-n="362" href="#" title="Add a note referencing line 362">362</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="363" href="#" title="Add a note referencing line 363">363</a><span class="code">        if (titheHalted) {</span></span>
+<span class="row"><a class="ln" data-n="364" href="#" title="Add a note referencing line 364">364</a><span class="code">            return (IHooks.afterSwap.selector, int128(0));</span></span>
+<span class="row"><a class="ln" data-n="365" href="#" title="Add a note referencing line 365">365</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="366" href="#" title="Add a note referencing line 366">366</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="367" href="#" title="Add a note referencing line 367">367</a><span class="code">        int128 amount0 = delta.amount0();</span></span>
+<span class="row"><a class="ln" data-n="368" href="#" title="Add a note referencing line 368">368</a><span class="code">        uint256 ethMoved = amount0 &lt; 0 ? uint256(uint128(-amount0)) : uint256(uint128(amount0));</span></span>
+<span class="row"><a class="ln" data-n="369" href="#" title="Add a note referencing line 369">369</a><span class="code">        uint256 feeAmount = (ethMoved * hookFeeBips) / 10000; // round down: favors swapper</span></span>
+<span class="row"><a class="ln" data-n="370" href="#" title="Add a note referencing line 370">370</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="371" href="#" title="Add a note referencing line 371">371</a><span class="code">        if (feeAmount &gt; 0) {</span></span>
+<span class="row"><a class="ln" data-n="372" href="#" title="Add a note referencing line 372">372</a><span class="code">            _collectAndForward(key.currency0, feeAmount);</span></span>
+<span class="row"><a class="ln" data-n="373" href="#" title="Add a note referencing line 373">373</a><span class="code">            return (IHooks.afterSwap.selector, feeAmount.toInt128());</span></span>
+<span class="row"><a class="ln" data-n="374" href="#" title="Add a note referencing line 374">374</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="375" href="#" title="Add a note referencing line 375">375</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="376" href="#" title="Add a note referencing line 376">376</a><span class="code">        return (IHooks.afterSwap.selector, int128(0));</span></span>
+<span class="row"><a class="ln" data-n="377" href="#" title="Add a note referencing line 377">377</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="378" href="#" title="Add a note referencing line 378">378</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="379" href="#" title="Add a note referencing line 379">379</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="380" href="#" title="Add a note referencing line 380">380</a><span class="code">     * @notice Require that the pool moved the whole ETH leg `beforeSwap` priced this swap's tithe against</span></span>
+<span class="row"><a class="ln" data-n="381" href="#" title="Add a note referencing line 381">381</a><span class="code">     * @dev Meaningful only on the two ETH-SPECIFIED shapes, and only once a fee has been taken;</span></span>
+<span class="row"><a class="ln" data-n="382" href="#" title="Add a note referencing line 382">382</a><span class="code">     *      `afterSwap` calls it under both conditions. `Hooks.beforeSwap` hands the pool</span></span>
+<span class="row"><a class="ln" data-n="383" href="#" title="Add a note referencing line 383">383</a><span class="code">     *      `amountToSwap = amountSpecified + feeAmount`, which shrinks an exact input and grows an exact</span></span>
+<span class="row"><a class="ln" data-n="384" href="#" title="Add a note referencing line 384">384</a><span class="code">     *      output, so the leg to fill is `|amountSpecified| -/+ feeAmount` on the respective sign. `delta`</span></span>
+<span class="row"><a class="ln" data-n="385" href="#" title="Add a note referencing line 385">385</a><span class="code">     *      is the pool's own realised delta, handed to `afterSwap` before v4 folds the hook's credit into</span></span>
+<span class="row"><a class="ln" data-n="386" href="#" title="Add a note referencing line 386">386</a><span class="code">     *      the swapper's, so `|delta.amount0()|` is what the pool moved, and anything short of the leg</span></span>
+<span class="row"><a class="ln" data-n="387" href="#" title="Add a note referencing line 387">387</a><span class="code">     *      means the swapper carries a fee priced on ETH that never moved.</span></span>
+<span class="row"><a class="ln" data-n="388" href="#" title="Add a note referencing line 388">388</a><span class="code">     * @param params The swap's original parameters, as v4 passes them to both callbacks.</span></span>
+<span class="row"><a class="ln" data-n="389" href="#" title="Add a note referencing line 389">389</a><span class="code">     * @param delta  The pool's realised balance delta for this swap.</span></span>
+<span class="row"><a class="ln" data-n="390" href="#" title="Add a note referencing line 390">390</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="391" href="#" title="Add a note referencing line 391">391</a><span class="code">    function _requireNamedEthLegFilled(IPoolManager.SwapParams calldata params, BalanceDelta delta) private view {</span></span>
+<span class="row"><a class="ln" data-n="392" href="#" title="Add a note referencing line 392">392</a><span class="code">        uint256 ethNamed =</span></span>
+<span class="row"><a class="ln" data-n="393" href="#" title="Add a note referencing line 393">393</a><span class="code">            params.amountSpecified &lt; 0 ? uint256(-params.amountSpecified) : uint256(params.amountSpecified);</span></span>
+<span class="row"><a class="ln" data-n="394" href="#" title="Add a note referencing line 394">394</a><span class="code">        // Recomputed rather than carried across the two callbacks: the inputs are `params` (the same</span></span>
+<span class="row"><a class="ln" data-n="395" href="#" title="Add a note referencing line 395">395</a><span class="code">        // struct in both) and an immutable, so no transient slot is needed that a nested swap could read.</span></span>
+<span class="row"><a class="ln" data-n="396" href="#" title="Add a note referencing line 396">396</a><span class="code">        uint256 feeAmount = (ethNamed * hookFeeBips) / 10000;</span></span>
+<span class="row"><a class="ln" data-n="397" href="#" title="Add a note referencing line 397">397</a><span class="code">        if (feeAmount == 0) return; // nothing was charged, so nothing can have been over-charged</span></span>
+<span class="row"><a class="ln" data-n="398" href="#" title="Add a note referencing line 398">398</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="399" href="#" title="Add a note referencing line 399">399</a><span class="code">        uint256 ethLeg = params.amountSpecified &lt; 0 ? ethNamed - feeAmount : ethNamed + feeAmount;</span></span>
+<span class="row"><a class="ln" data-n="400" href="#" title="Add a note referencing line 400">400</a><span class="code">        int128 amount0 = delta.amount0();</span></span>
+<span class="row"><a class="ln" data-n="401" href="#" title="Add a note referencing line 401">401</a><span class="code">        uint256 ethFilled = amount0 &lt; 0 ? uint256(uint128(-amount0)) : uint256(uint128(amount0));</span></span>
+<span class="row"><a class="ln" data-n="402" href="#" title="Add a note referencing line 402">402</a><span class="code">        if (ethFilled &lt; ethLeg) revert NamedEthLegNotFilled();</span></span>
+<span class="row"><a class="ln" data-n="403" href="#" title="Add a note referencing line 403">403</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="404" href="#" title="Add a note referencing line 404">404</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="405" href="#" title="Add a note referencing line 405">405</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="406" href="#" title="Add a note referencing line 406">406</a><span class="code">     * @notice Take `feeAmount` of ETH (currency0) from the PoolManager and forward it to the vault</span></span>
+<span class="row"><a class="ln" data-n="407" href="#" title="Add a note referencing line 407">407</a><span class="code">     * @dev Shared by beforeSwap (the ETH-specified shapes) and afterSwap (the ETH-unspecified ones), so</span></span>
+<span class="row"><a class="ln" data-n="408" href="#" title="Add a note referencing line 408">408</a><span class="code">     *      every shape's tithe queues, emits and credits the benefactor the same way. The `take` pulls ETH</span></span>
+<span class="row"><a class="ln" data-n="409" href="#" title="Add a note referencing line 409">409</a><span class="code">     *      to this hook (creating a currency0 debt the caller cancels via the returned delta), then the</span></span>
+<span class="row"><a class="ln" data-n="410" href="#" title="Add a note referencing line 410">410</a><span class="code">     *      ETH is forwarded to the vault as a contribution credited to the fixed benefactor. If the vault</span></span>
+<span class="row"><a class="ln" data-n="411" href="#" title="Add a note referencing line 411">411</a><span class="code">     *      call reverts, the ETH is queued in the hook for a flushQueuedFees() retry.</span></span>
+<span class="row"><a class="ln" data-n="412" href="#" title="Add a note referencing line 412">412</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="413" href="#" title="Add a note referencing line 413">413</a><span class="code">    function _collectAndForward(Currency currency0, uint256 feeAmount) internal {</span></span>
+<span class="row"><a class="ln" data-n="414" href="#" title="Add a note referencing line 414">414</a><span class="code">        poolManager.take(currency0, address(this), feeAmount);</span></span>
+<span class="row"><a class="ln" data-n="415" href="#" title="Add a note referencing line 415">415</a><span class="code">        (bool ok,) = address(vault).call{ value: feeAmount }(</span></span>
+<span class="row"><a class="ln" data-n="416" href="#" title="Add a note referencing line 416">416</a><span class="code">            abi.encodeCall(IAlignmentVault.receiveContribution, (currency0, feeAmount, benefactor))</span></span>
+<span class="row"><a class="ln" data-n="417" href="#" title="Add a note referencing line 417">417</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="418" href="#" title="Add a note referencing line 418">418</a><span class="code">        if (ok) {</span></span>
+<span class="row"><a class="ln" data-n="419" href="#" title="Add a note referencing line 419">419</a><span class="code">            emit AlignmentFeeCollected(feeAmount, benefactor);</span></span>
+<span class="row"><a class="ln" data-n="420" href="#" title="Add a note referencing line 420">420</a><span class="code">        } else {</span></span>
+<span class="row"><a class="ln" data-n="421" href="#" title="Add a note referencing line 421">421</a><span class="code">            queuedFees += feeAmount;</span></span>
+<span class="row"><a class="ln" data-n="422" href="#" title="Add a note referencing line 422">422</a><span class="code">            emit AlignmentFeeQueued(feeAmount, benefactor);</span></span>
+<span class="row"><a class="ln" data-n="423" href="#" title="Add a note referencing line 423">423</a><span class="code">        }</span></span>
+<span class="row"><a class="ln" data-n="424" href="#" title="Add a note referencing line 424">424</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="425" href="#" title="Add a note referencing line 425">425</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="426" href="#" title="Add a note referencing line 426">426</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="427" href="#" title="Add a note referencing line 427">427</a><span class="code">     * @notice Retry forwarding accumulated queued fees to the vault</span></span>
+<span class="row"><a class="ln" data-n="428" href="#" title="Add a note referencing line 428">428</a><span class="code">     * @dev Callable by anyone. Reverts if no queued fees or if vault still reverts.</span></span>
+<span class="row"><a class="ln" data-n="429" href="#" title="Add a note referencing line 429">429</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="430" href="#" title="Add a note referencing line 430">430</a><span class="code">     *      Also refuses once the registry has retired `vault`, which makes this and `rescueQueuedFees`</span></span>
+<span class="row"><a class="ln" data-n="431" href="#" title="Add a note referencing line 431">431</a><span class="code">     *      disjoint: while the vault is curated this is the only exit, and once it is not, the rescue is.</span></span>
+<span class="row"><a class="ln" data-n="432" href="#" title="Add a note referencing line 432">432</a><span class="code">     *      De-curation stops money reaching the vault, as in</span></span>
+<span class="row"><a class="ln" data-n="433" href="#" title="Add a note referencing line 433">433</a><span class="code">     *      `LiquidityDeployerModule.flushPendingVaultCut`.</span></span>
+<span class="row"><a class="ln" data-n="434" href="#" title="Add a note referencing line 434">434</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="435" href="#" title="Add a note referencing line 435">435</a><span class="code">    function flushQueuedFees() external nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="436" href="#" title="Add a note referencing line 436">436</a><span class="code">        uint256 amount = queuedFees;</span></span>
+<span class="row"><a class="ln" data-n="437" href="#" title="Add a note referencing line 437">437</a><span class="code">        if (amount == 0) revert NoQueuedFees();</span></span>
+<span class="row"><a class="ln" data-n="438" href="#" title="Add a note referencing line 438">438</a><span class="code">        if (!masterRegistry.isVaultRegistered(address(vault))) revert VaultNotRegistered();</span></span>
+<span class="row"><a class="ln" data-n="439" href="#" title="Add a note referencing line 439">439</a><span class="code">        queuedFees = 0;</span></span>
+<span class="row"><a class="ln" data-n="440" href="#" title="Add a note referencing line 440">440</a><span class="code">        // Credit the same fixed benefactor the live afterSwap path credits, not the hook itself.</span></span>
+<span class="row"><a class="ln" data-n="441" href="#" title="Add a note referencing line 441">441</a><span class="code">        vault.receiveContribution{ value: amount }(Currency.wrap(address(0)), amount, benefactor);</span></span>
+<span class="row"><a class="ln" data-n="442" href="#" title="Add a note referencing line 442">442</a><span class="code">        emit QueuedFeesForwarded(amount);</span></span>
+<span class="row"><a class="ln" data-n="443" href="#" title="Add a note referencing line 443">443</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="444" href="#" title="Add a note referencing line 444">444</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="445" href="#" title="Add a note referencing line 445">445</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="446" href="#" title="Add a note referencing line 446">446</a><span class="code">     * @notice Stop charging the swap tithe, once the registry says `vault` is no longer registered</span></span>
+<span class="row"><a class="ln" data-n="447" href="#" title="Add a note referencing line 447">447</a><span class="code">     * @dev Permissionless, and gated on the registry: it succeeds only if the protocol owner has</span></span>
+<span class="row"><a class="ln" data-n="448" href="#" title="Add a note referencing line 448">448</a><span class="code">     *      retired `vault` with `deactivateVault`. Otherwise every swap would be taxed into a vault</span></span>
+<span class="row"><a class="ln" data-n="449" href="#" title="Add a note referencing line 449">449</a><span class="code">     *      that can never accept, and the take would fall into `queuedFees`.</span></span>
+<span class="row"><a class="ln" data-n="450" href="#" title="Add a note referencing line 450">450</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="451" href="#" title="Add a note referencing line 451">451</a><span class="code">    function haltTithe() external {</span></span>
+<span class="row"><a class="ln" data-n="452" href="#" title="Add a note referencing line 452">452</a><span class="code">        if (masterRegistry.isVaultRegistered(address(vault))) revert VaultStillRegistered();</span></span>
+<span class="row"><a class="ln" data-n="453" href="#" title="Add a note referencing line 453">453</a><span class="code">        titheHalted = true;</span></span>
+<span class="row"><a class="ln" data-n="454" href="#" title="Add a note referencing line 454">454</a><span class="code">        emit TitheHalted(address(vault));</span></span>
+<span class="row"><a class="ln" data-n="455" href="#" title="Add a note referencing line 455">455</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="456" href="#" title="Add a note referencing line 456">456</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="457" href="#" title="Add a note referencing line 457">457</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="458" href="#" title="Add a note referencing line 458">458</a><span class="code">     * @notice Resume the swap tithe once `vault` is a registered vault again</span></span>
+<span class="row"><a class="ln" data-n="459" href="#" title="Add a note referencing line 459">459</a><span class="code">     * @dev The mirror of `haltTithe`, permissionless for the same reason: a reversed de-registration</span></span>
+<span class="row"><a class="ln" data-n="460" href="#" title="Add a note referencing line 460">460</a><span class="code">     *      must not leave the tithe off with only an owner able to turn it back on.</span></span>
+<span class="row"><a class="ln" data-n="461" href="#" title="Add a note referencing line 461">461</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="462" href="#" title="Add a note referencing line 462">462</a><span class="code">    function resumeTithe() external {</span></span>
+<span class="row"><a class="ln" data-n="463" href="#" title="Add a note referencing line 463">463</a><span class="code">        if (!masterRegistry.isVaultRegistered(address(vault))) revert VaultNotRegistered();</span></span>
+<span class="row"><a class="ln" data-n="464" href="#" title="Add a note referencing line 464">464</a><span class="code">        titheHalted = false;</span></span>
+<span class="row"><a class="ln" data-n="465" href="#" title="Add a note referencing line 465">465</a><span class="code">        emit TitheResumed(address(vault));</span></span>
+<span class="row"><a class="ln" data-n="466" href="#" title="Add a note referencing line 466">466</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="467" href="#" title="Add a note referencing line 467">467</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="468" href="#" title="Add a note referencing line 468">468</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">     * @notice Forward queued fees to another registered vault, after `vault` has been retired</span></span>
+<span class="row"><a class="ln" data-n="470" href="#" title="Add a note referencing line 470">470</a><span class="code">     * @dev The exit for fees queued against a dead vault. `vault` is immutable, so ETH queued against</span></span>
+<span class="row"><a class="ln" data-n="471" href="#" title="Add a note referencing line 471">471</a><span class="code">     *      a vault whose intake closed for good (`AlignmentEndowmentVault.migratePosition` is the</span></span>
+<span class="row"><a class="ln" data-n="472" href="#" title="Add a note referencing line 472">472</a><span class="code">     *      documented way) could otherwise only be retried into the same dead address.</span></span>
+<span class="row"><a class="ln" data-n="473" href="#" title="Add a note referencing line 473">473</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="474" href="#" title="Add a note referencing line 474">474</a><span class="code">     *      Not a sweep. The destination must be a vault the registry currently curates, and the</span></span>
+<span class="row"><a class="ln" data-n="475" href="#" title="Add a note referencing line 475">475</a><span class="code">     *      contribution is credited to the hook's immutable `benefactor`, as on the live path. It</span></span>
+<span class="row"><a class="ln" data-n="476" href="#" title="Add a note referencing line 476">476</a><span class="code">     *      moves the community's ETH between curated vaults and cannot move it to the owner, the</span></span>
+<span class="row"><a class="ln" data-n="477" href="#" title="Add a note referencing line 477">477</a><span class="code">     *      protocol treasury, or anywhere else; the owner chooses which curated vault, never whether</span></span>
+<span class="row"><a class="ln" data-n="478" href="#" title="Add a note referencing line 478">478</a><span class="code">     *      to take it.</span></span>
+<span class="row"><a class="ln" data-n="479" href="#" title="Add a note referencing line 479">479</a><span class="code">     *</span></span>
+<span class="row"><a class="ln" data-n="480" href="#" title="Add a note referencing line 480">480</a><span class="code">     *      Reachable only once the protocol owner has retired `vault` and the tithe is halted, so it</span></span>
+<span class="row"><a class="ln" data-n="481" href="#" title="Add a note referencing line 481">481</a><span class="code">     *      never diverts the tithe of a live vault and never races a `flushQueuedFees` that would work.</span></span>
+<span class="row"><a class="ln" data-n="482" href="#" title="Add a note referencing line 482">482</a><span class="code">     * @param destinationVault The registered vault to credit instead.</span></span>
+<span class="row"><a class="ln" data-n="483" href="#" title="Add a note referencing line 483">483</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="484" href="#" title="Add a note referencing line 484">484</a><span class="code">    function rescueQueuedFees(address destinationVault) external onlyOwner nonReentrant {</span></span>
+<span class="row"><a class="ln" data-n="485" href="#" title="Add a note referencing line 485">485</a><span class="code">        uint256 amount = queuedFees;</span></span>
+<span class="row"><a class="ln" data-n="486" href="#" title="Add a note referencing line 486">486</a><span class="code">        if (amount == 0) revert NoQueuedFees();</span></span>
+<span class="row"><a class="ln" data-n="487" href="#" title="Add a note referencing line 487">487</a><span class="code">        if (masterRegistry.isVaultRegistered(address(vault))) revert VaultStillRegistered();</span></span>
+<span class="row"><a class="ln" data-n="488" href="#" title="Add a note referencing line 488">488</a><span class="code">        if (!titheHalted) revert TitheNotHalted();</span></span>
+<span class="row"><a class="ln" data-n="489" href="#" title="Add a note referencing line 489">489</a><span class="code">        if (!masterRegistry.isVaultRegistered(destinationVault)) revert VaultNotRegistered();</span></span>
+<span class="row"><a class="ln" data-n="490" href="#" title="Add a note referencing line 490">490</a><span class="code">        queuedFees = 0;</span></span>
+<span class="row"><a class="ln" data-n="491" href="#" title="Add a note referencing line 491">491</a><span class="code">        IAlignmentVault(payable(destinationVault)).receiveContribution{ value: amount }(</span></span>
+<span class="row"><a class="ln" data-n="492" href="#" title="Add a note referencing line 492">492</a><span class="code">            Currency.wrap(address(0)), amount, benefactor</span></span>
+<span class="row"><a class="ln" data-n="493" href="#" title="Add a note referencing line 493">493</a><span class="code">        );</span></span>
+<span class="row"><a class="ln" data-n="494" href="#" title="Add a note referencing line 494">494</a><span class="code">        emit QueuedFeesRescued(address(vault), destinationVault, amount);</span></span>
+<span class="row"><a class="ln" data-n="495" href="#" title="Add a note referencing line 495">495</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="496" href="#" title="Add a note referencing line 496">496</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="497" href="#" title="Add a note referencing line 497">497</a><span class="code">    /**</span></span>
+<span class="row"><a class="ln" data-n="498" href="#" title="Add a note referencing line 498">498</a><span class="code">     * @notice Set the dynamic LP fee this hook overrides its pool with (owner only)</span></span>
+<span class="row"><a class="ln" data-n="499" href="#" title="Add a note referencing line 499">499</a><span class="code">     * @dev Bounded by {MAX_CONFIGURABLE_LP_FEE}, not by v4's `LPFeeLibrary.MAX_LP_FEE`; see that</span></span>
+<span class="row"><a class="ln" data-n="500" href="#" title="Add a note referencing line 500">500</a><span class="code">     *      constant for the number and the reasoning.</span></span>
+<span class="row"><a class="ln" data-n="501" href="#" title="Add a note referencing line 501">501</a><span class="code">     * @param _rate New LP fee rate in v4 fee units; at most MAX_CONFIGURABLE_LP_FEE (10_000 = 1%)</span></span>
+<span class="row"><a class="ln" data-n="502" href="#" title="Add a note referencing line 502">502</a><span class="code">     */</span></span>
+<span class="row"><a class="ln" data-n="503" href="#" title="Add a note referencing line 503">503</a><span class="code">    function setLpFeeRate(uint24 _rate) external onlyOwner {</span></span>
+<span class="row"><a class="ln" data-n="504" href="#" title="Add a note referencing line 504">504</a><span class="code">        if (_rate &gt; MAX_CONFIGURABLE_LP_FEE) revert RateTooHigh();</span></span>
+<span class="row"><a class="ln" data-n="505" href="#" title="Add a note referencing line 505">505</a><span class="code">        lpFeeRate = _rate;</span></span>
+<span class="row"><a class="ln" data-n="506" href="#" title="Add a note referencing line 506">506</a><span class="code">        emit LpFeeRateUpdated(_rate);</span></span>
+<span class="row"><a class="ln" data-n="507" href="#" title="Add a note referencing line 507">507</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="508" href="#" title="Add a note referencing line 508">508</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="509" href="#" title="Add a note referencing line 509">509</a><span class="code">    // ============================================</span></span>
+<span class="row"><a class="ln" data-n="510" href="#" title="Add a note referencing line 510">510</a><span class="code">    // Unused Hook Implementations (Stub Methods)</span></span>
+<span class="row"><a class="ln" data-n="511" href="#" title="Add a note referencing line 511">511</a><span class="code">    // ============================================</span></span>
+<span class="row"><a class="ln" data-n="512" href="#" title="Add a note referencing line 512">512</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="513" href="#" title="Add a note referencing line 513">513</a><span class="code">    function beforeInitialize(address, PoolKey calldata, uint160) external pure returns (bytes4) {</span></span>
+<span class="row"><a class="ln" data-n="514" href="#" title="Add a note referencing line 514">514</a><span class="code">        return IHooks.beforeInitialize.selector;</span></span>
+<span class="row"><a class="ln" data-n="515" href="#" title="Add a note referencing line 515">515</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="516" href="#" title="Add a note referencing line 516">516</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="517" href="#" title="Add a note referencing line 517">517</a><span class="code">    function afterInitialize(address, PoolKey calldata, uint160, int24) external pure returns (bytes4) {</span></span>
+<span class="row"><a class="ln" data-n="518" href="#" title="Add a note referencing line 518">518</a><span class="code">        return IHooks.afterInitialize.selector;</span></span>
+<span class="row"><a class="ln" data-n="519" href="#" title="Add a note referencing line 519">519</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="520" href="#" title="Add a note referencing line 520">520</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="521" href="#" title="Add a note referencing line 521">521</a><span class="code">    function beforeAddLiquidity(address, PoolKey calldata, IPoolManager.ModifyLiquidityParams calldata, bytes calldata)</span></span>
+<span class="row"><a class="ln" data-n="522" href="#" title="Add a note referencing line 522">522</a><span class="code">        external</span></span>
+<span class="row"><a class="ln" data-n="523" href="#" title="Add a note referencing line 523">523</a><span class="code">        pure</span></span>
+<span class="row"><a class="ln" data-n="524" href="#" title="Add a note referencing line 524">524</a><span class="code">        returns (bytes4)</span></span>
+<span class="row"><a class="ln" data-n="525" href="#" title="Add a note referencing line 525">525</a><span class="code">    {</span></span>
+<span class="row"><a class="ln" data-n="526" href="#" title="Add a note referencing line 526">526</a><span class="code">        return IHooks.beforeAddLiquidity.selector;</span></span>
+<span class="row"><a class="ln" data-n="527" href="#" title="Add a note referencing line 527">527</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="528" href="#" title="Add a note referencing line 528">528</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="529" href="#" title="Add a note referencing line 529">529</a><span class="code">    function afterAddLiquidity(</span></span>
+<span class="row"><a class="ln" data-n="530" href="#" title="Add a note referencing line 530">530</a><span class="code">        address,</span></span>
+<span class="row"><a class="ln" data-n="531" href="#" title="Add a note referencing line 531">531</a><span class="code">        PoolKey calldata,</span></span>
+<span class="row"><a class="ln" data-n="532" href="#" title="Add a note referencing line 532">532</a><span class="code">        IPoolManager.ModifyLiquidityParams calldata,</span></span>
+<span class="row"><a class="ln" data-n="533" href="#" title="Add a note referencing line 533">533</a><span class="code">        BalanceDelta,</span></span>
+<span class="row"><a class="ln" data-n="534" href="#" title="Add a note referencing line 534">534</a><span class="code">        BalanceDelta,</span></span>
+<span class="row"><a class="ln" data-n="535" href="#" title="Add a note referencing line 535">535</a><span class="code">        bytes calldata</span></span>
+<span class="row"><a class="ln" data-n="536" href="#" title="Add a note referencing line 536">536</a><span class="code">    ) external pure returns (bytes4, BalanceDelta) {</span></span>
+<span class="row"><a class="ln" data-n="537" href="#" title="Add a note referencing line 537">537</a><span class="code">        return (IHooks.afterAddLiquidity.selector, BalanceDelta.wrap(0));</span></span>
+<span class="row"><a class="ln" data-n="538" href="#" title="Add a note referencing line 538">538</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="539" href="#" title="Add a note referencing line 539">539</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="540" href="#" title="Add a note referencing line 540">540</a><span class="code">    function beforeRemoveLiquidity(</span></span>
+<span class="row"><a class="ln" data-n="541" href="#" title="Add a note referencing line 541">541</a><span class="code">        address,</span></span>
+<span class="row"><a class="ln" data-n="542" href="#" title="Add a note referencing line 542">542</a><span class="code">        PoolKey calldata,</span></span>
+<span class="row"><a class="ln" data-n="543" href="#" title="Add a note referencing line 543">543</a><span class="code">        IPoolManager.ModifyLiquidityParams calldata,</span></span>
+<span class="row"><a class="ln" data-n="544" href="#" title="Add a note referencing line 544">544</a><span class="code">        bytes calldata</span></span>
+<span class="row"><a class="ln" data-n="545" href="#" title="Add a note referencing line 545">545</a><span class="code">    ) external pure returns (bytes4) {</span></span>
+<span class="row"><a class="ln" data-n="546" href="#" title="Add a note referencing line 546">546</a><span class="code">        return IHooks.beforeRemoveLiquidity.selector;</span></span>
+<span class="row"><a class="ln" data-n="547" href="#" title="Add a note referencing line 547">547</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="548" href="#" title="Add a note referencing line 548">548</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="549" href="#" title="Add a note referencing line 549">549</a><span class="code">    function afterRemoveLiquidity(</span></span>
+<span class="row"><a class="ln" data-n="550" href="#" title="Add a note referencing line 550">550</a><span class="code">        address,</span></span>
+<span class="row"><a class="ln" data-n="551" href="#" title="Add a note referencing line 551">551</a><span class="code">        PoolKey calldata,</span></span>
+<span class="row"><a class="ln" data-n="552" href="#" title="Add a note referencing line 552">552</a><span class="code">        IPoolManager.ModifyLiquidityParams calldata,</span></span>
+<span class="row"><a class="ln" data-n="553" href="#" title="Add a note referencing line 553">553</a><span class="code">        BalanceDelta,</span></span>
+<span class="row"><a class="ln" data-n="554" href="#" title="Add a note referencing line 554">554</a><span class="code">        BalanceDelta,</span></span>
+<span class="row"><a class="ln" data-n="555" href="#" title="Add a note referencing line 555">555</a><span class="code">        bytes calldata</span></span>
+<span class="row"><a class="ln" data-n="556" href="#" title="Add a note referencing line 556">556</a><span class="code">    ) external pure returns (bytes4, BalanceDelta) {</span></span>
+<span class="row"><a class="ln" data-n="557" href="#" title="Add a note referencing line 557">557</a><span class="code">        return (IHooks.afterRemoveLiquidity.selector, BalanceDelta.wrap(0));</span></span>
+<span class="row"><a class="ln" data-n="558" href="#" title="Add a note referencing line 558">558</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="559" href="#" title="Add a note referencing line 559">559</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="560" href="#" title="Add a note referencing line 560">560</a><span class="code">    function beforeDonate(address, PoolKey calldata, uint256, uint256, bytes calldata) external pure returns (bytes4) {</span></span>
+<span class="row"><a class="ln" data-n="561" href="#" title="Add a note referencing line 561">561</a><span class="code">        return IHooks.beforeDonate.selector;</span></span>
+<span class="row"><a class="ln" data-n="562" href="#" title="Add a note referencing line 562">562</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="563" href="#" title="Add a note referencing line 563">563</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="564" href="#" title="Add a note referencing line 564">564</a><span class="code">    function afterDonate(address, PoolKey calldata, uint256, uint256, bytes calldata) external pure returns (bytes4) {</span></span>
+<span class="row"><a class="ln" data-n="565" href="#" title="Add a note referencing line 565">565</a><span class="code">        return IHooks.afterDonate.selector;</span></span>
+<span class="row"><a class="ln" data-n="566" href="#" title="Add a note referencing line 566">566</a><span class="code">    }</span></span>
+<span class="row"><a class="ln" data-n="567" href="#" title="Add a note referencing line 567">567</a><span class="code">&nbsp;</span></span>
+<span class="row"><a class="ln" data-n="568" href="#" title="Add a note referencing line 568">568</a><span class="code">    /// @notice Receive ETH from poolManager.take() before forwarding to vault</span></span>
+<span class="row"><a class="ln" data-n="569" href="#" title="Add a note referencing line 569">569</a><span class="code">    receive() external payable { }</span></span>
+<span class="row"><a class="ln" data-n="570" href="#" title="Add a note referencing line 570">570</a><span class="code">}</span></span></pre>
+    <div class="note-wrap">
+      <label for="note">Notes on src/factories/erc404/hooks/UniAlignmentV4Hook.sol — click a line number to tag it, or just write</label>
+      <textarea id="note" class="note-box" placeholder="Click a line number on the left to tag it, then write the note. Leave blank to pass this file with no comment."></textarea>
+    </div>
+  </section>
+</main>
+<script>
+(function() {
+  document.querySelectorAll('a.ln').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      e.preventDefault();
+      var ta = document.querySelector('textarea.note-box');
+      var n = a.getAttribute('data-n');
+      var row = a.closest('.row');
+      row.classList.add('tagged');
+      var prefix = 'L' + n + ': ';
+      var val = ta.value;
+      if (val.length && !val.endsWith('\n')) val += '\n';
+      ta.value = val + prefix;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  });
+})();
+</script>
+</body>
+</html>
