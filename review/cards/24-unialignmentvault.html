@@ -627,7 +627,7 @@
 <span class="row"><a class="ln" data-n="579" href="#" title="Add a note referencing line 579">579</a><span class="code">        return (ethCollected, tokenCollected);</span></span>
 <span class="row"><a class="ln" data-n="580" href="#" title="Add a note referencing line 580">580</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="581" href="#" title="Add a note referencing line 581">581</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="582" href="#" title="Add a note referencing line 582">582</a><span class="code">    /// @dev The DAO-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.</span></span>
+<span class="row"><a class="ln" data-n="582" href="#" title="Add a note referencing line 582">582</a><span class="code">    /// @dev The owner-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.</span></span>
 <span class="row"><a class="ln" data-n="583" href="#" title="Add a note referencing line 583">583</a><span class="code">    ///      A kind-1 reference is a ZAMM checkpoint, which only remembers the price when someone calls it, and</span></span>
 <span class="row"><a class="ln" data-n="584" href="#" title="Add a note referencing line 584">584</a><span class="code">    ///      a read averages from the newest observation at least the window old. Left to a keeper, an idle</span></span>
 <span class="row"><a class="ln" data-n="585" href="#" title="Add a note referencing line 585">585</a><span class="code">    ///      checkpoint's newest such observation can be days old, and the floor then averages over days.</span></span>
@@ -654,7 +654,7 @@
 <span class="row"><a class="ln" data-n="606" href="#" title="Add a note referencing line 606">606</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="607" href="#" title="Add a note referencing line 607">607</a><span class="code">    // slither-disable-next-line unused-return</span></span>
 <span class="row"><a class="ln" data-n="608" href="#" title="Add a note referencing line 608">608</a><span class="code">    /// @dev Floor a caller-supplied token-out minimum to a canonical-reference-derived value for the</span></span>
-<span class="row"><a class="ln" data-n="609" href="#" title="Add a note referencing line 609">609</a><span class="code">    ///      vault's ETH-&gt;token swap. Reads the DAO-pinned {ReferencePool} for this (target, token) from</span></span>
+<span class="row"><a class="ln" data-n="609" href="#" title="Add a note referencing line 609">609</a><span class="code">    ///      vault's ETH-&gt;token swap. Reads the owner-pinned {ReferencePool} for this (target, token) from</span></span>
 <span class="row"><a class="ln" data-n="610" href="#" title="Add a note referencing line 610">610</a><span class="code">    ///      the registry and prices it via the validator's pinned-pool TWAP path. Fails closed: an</span></span>
 <span class="row"><a class="ln" data-n="611" href="#" title="Add a note referencing line 611">611</a><span class="code">    ///      unset reference reverts {NoReferencePool}, and an unusable one reverts inside</span></span>
 <span class="row"><a class="ln" data-n="612" href="#" title="Add a note referencing line 612">612</a><span class="code">    ///      the oracle {ReferenceQuote.ethFor} reads, so a permissionless caller can never disable the floor by pointing at</span></span>

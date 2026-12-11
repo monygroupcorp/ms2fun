@@ -466,7 +466,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     }
 
     /// @dev Reject any route whose params are inconsistent with its venue; a malformed route (e.g. a UNI_V4
-    ///      leg with fee 0) would misroute a DAO convert.
+    ///      leg with fee 0) would misroute every vault's convert.
     function _validateRoute(AcquireRoute calldata route) private pure {
         if (route.venue == Venue.NONE) {
             // NONE clears the route; it must carry no params.

@@ -22,7 +22,7 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     /// @notice Oracle/TWAP validator wired into every deployed vault. The vault's swap floor is
     ///         inert when this is address(0), so a live deployment passes the shared validator.
     IVaultPriceValidator public immutable defaultPriceValidator;
-    /// @notice Registry wired into every deployed vault; source of the DAO-pinned canonical
+    /// @notice Registry wired into every deployed vault; source of the owner-pinned canonical
     ///         ReferencePool the vault's anti-sandwich floor reads (mirrors UniAlignmentVaultFactory).
     IAlignmentRegistry public immutable alignmentRegistry;
     /// @notice Acquirer wired into every vault deployed from now on. Storage, not immutable: the owner

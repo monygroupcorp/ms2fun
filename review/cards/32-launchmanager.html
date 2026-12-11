@@ -70,7 +70,7 @@
 <span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">        uint256 targetETH;</span></span>
 <span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">        uint256 unitPerNFT;</span></span>
 <span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">        uint256 liquidityReserveBps;</span></span>
-<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">        address curveComputer; // DAO-approved ICurveComputer for this preset</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">        address curveComputer; // owner-approved ICurveComputer for this preset</span></span>
 <span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">        bool active;</span></span>
 <span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">&nbsp;</span></span>
@@ -83,7 +83,7 @@
 <span class="row"><a class="ln" data-n="35" href="#" title="Add a note referencing line 35">35</a><span class="code">        _initializeOwner(_protocol);</span></span>
 <span class="row"><a class="ln" data-n="36" href="#" title="Add a note referencing line 36">36</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="37" href="#" title="Add a note referencing line 37">37</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">    /// @notice Set or update a graduation preset. Only callable by owner (DAO).</span></span>
+<span class="row"><a class="ln" data-n="38" href="#" title="Add a note referencing line 38">38</a><span class="code">    /// @notice Set or update a graduation preset. Only callable by owner.</span></span>
 <span class="row"><a class="ln" data-n="39" href="#" title="Add a note referencing line 39">39</a><span class="code">    /// @dev The reserve is validated against the preset's own curve computer, not a bound held here.</span></span>
 <span class="row"><a class="ln" data-n="40" href="#" title="Add a note referencing line 40">40</a><span class="code">    ///      The reserve fixes the pool parity target, and only a band narrower than (0, 10000) bps is</span></span>
 <span class="row"><a class="ln" data-n="41" href="#" title="Add a note referencing line 41">41</a><span class="code">    ///      solvable by a curve; a reserve outside it would store and read back but revert every</span></span>

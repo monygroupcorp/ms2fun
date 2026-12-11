@@ -6,7 +6,7 @@ import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol"
 import { IV4PriceCheckpoint } from "../../interfaces/IV4PriceCheckpoint.sol";
 
 /// @title ReferenceQuote
-/// @notice The ETH value of a target token at its DAO-pinned reference, whatever the reference's kind.
+/// @notice The ETH value of a target token at its owner-pinned reference, whatever the reference's kind.
 /// @dev Shared by the vaults' anti-sandwich floors. Fails closed throughout: an unset reference reverts
 ///      `NoReferencePool`, and an unusable one reverts inside the oracle it names, never a silent 0.
 library ReferenceQuote {

@@ -137,8 +137,8 @@
 <span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="91" href="#" title="Add a note referencing line 91">91</a><span class="code">    /**</span></span>
-<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">     * @notice Initialize the contract with a single owner (DAO address)</span></span>
-<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">     * @param _owner Address of the DAO or owner</span></span>
+<span class="row"><a class="ln" data-n="92" href="#" title="Add a note referencing line 92">92</a><span class="code">     * @notice Initialize the contract with a single owner</span></span>
+<span class="row"><a class="ln" data-n="93" href="#" title="Add a note referencing line 93">93</a><span class="code">     * @param _owner Address of the owner (the protocol Safe/Timelock)</span></span>
 <span class="row"><a class="ln" data-n="94" href="#" title="Add a note referencing line 94">94</a><span class="code">     */</span></span>
 <span class="row"><a class="ln" data-n="95" href="#" title="Add a note referencing line 95">95</a><span class="code">    function initialize(address _owner) public {</span></span>
 <span class="row"><a class="ln" data-n="96" href="#" title="Add a note referencing line 96">96</a><span class="code">        if (_initialized) revert AlreadyInitialized();</span></span>
@@ -176,7 +176,7 @@
 <span class="row"><a class="ln" data-n="128" href="#" title="Add a note referencing line 128">128</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="129" href="#" title="Add a note referencing line 129">129</a><span class="code">    // ============ Agent Management ============</span></span>
 <span class="row"><a class="ln" data-n="130" href="#" title="Add a note referencing line 130">130</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">    /// @notice Authorize or deauthorize a protocol agent (DAO only, via Timelock)</span></span>
+<span class="row"><a class="ln" data-n="131" href="#" title="Add a note referencing line 131">131</a><span class="code">    /// @notice Authorize or deauthorize a protocol agent (owner only, via Timelock)</span></span>
 <span class="row"><a class="ln" data-n="132" href="#" title="Add a note referencing line 132">132</a><span class="code">    function setAgent(address agent, bool authorized) external onlyOwner {</span></span>
 <span class="row"><a class="ln" data-n="133" href="#" title="Add a note referencing line 133">133</a><span class="code">        isAgent[agent] = authorized;</span></span>
 <span class="row"><a class="ln" data-n="134" href="#" title="Add a note referencing line 134">134</a><span class="code">        emit AgentUpdated(agent, authorized);</span></span>

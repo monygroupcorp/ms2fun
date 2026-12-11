@@ -40,7 +40,7 @@ interface IAlignmentRegistry {
         uint256 feeOrHook; // ZAMM
     }
 
-    /// @notice DAO-pinned deep reference pool whose TWAP is the price authority for a `(targetId, token)` pair.
+    /// @notice Owner-pinned deep reference pool whose TWAP is the price authority for a `(targetId, token)` pair.
     /// @dev The anti-sandwich vault floor reads this pool's own on-chain oracle TWAP, which an attacker
     ///      cannot move intra-transaction. The other side of the pair is always ETH, the injected WETH or native ETH (the floor
     ///      denominates in ETH), enforced by the setter. `kind` selects the venue's oracle read.

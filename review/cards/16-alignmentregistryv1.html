@@ -534,7 +534,7 @@
 <span class="row"><a class="ln" data-n="466" href="#" title="Add a note referencing line 466">466</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="467" href="#" title="Add a note referencing line 467">467</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="468" href="#" title="Add a note referencing line 468">468</a><span class="code">    /// @dev Reject any route whose params are inconsistent with its venue; a malformed route (e.g. a UNI_V4</span></span>
-<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">    ///      leg with fee 0) would misroute a DAO convert.</span></span>
+<span class="row"><a class="ln" data-n="469" href="#" title="Add a note referencing line 469">469</a><span class="code">    ///      leg with fee 0) would misroute every vault's convert.</span></span>
 <span class="row"><a class="ln" data-n="470" href="#" title="Add a note referencing line 470">470</a><span class="code">    function _validateRoute(AcquireRoute calldata route) private pure {</span></span>
 <span class="row"><a class="ln" data-n="471" href="#" title="Add a note referencing line 471">471</a><span class="code">        if (route.venue == Venue.NONE) {</span></span>
 <span class="row"><a class="ln" data-n="472" href="#" title="Add a note referencing line 472">472</a><span class="code">            // NONE clears the route; it must carry no params.</span></span>

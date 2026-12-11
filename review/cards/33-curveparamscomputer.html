@@ -63,8 +63,8 @@
 <span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code"> *      The curve shape is the pole gap `poleWad - 1e18`. It is SOLVED per collection from that</span></span>
 <span class="row"><a class="ln" data-n="16" href="#" title="Add a note referencing line 16">16</a><span class="code"> *      collection's `liquidityReserveBps`, not taken from storage: the pool opens at</span></span>
 <span class="row"><a class="ln" data-n="17" href="#" title="Add a note referencing line 17">17</a><span class="code"> *      `0.8 * (1 - r) / r` times the curve's average price (r = liquidityReserveBps / 1e4), so the</span></span>
-<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code"> *      shape that makes the curve end where the pool opens moves with the reserve, which is a</span></span>
-<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code"> *      DAO-settable preset field. `poleWad` below is the owner-settable starting probe for that</span></span>
+<span class="row"><a class="ln" data-n="18" href="#" title="Add a note referencing line 18">18</a><span class="code"> *      shape that makes the curve end where the pool opens moves with the reserve, which is an</span></span>
+<span class="row"><a class="ln" data-n="19" href="#" title="Add a note referencing line 19">19</a><span class="code"> *      owner-settable preset field. `poleWad` below is the owner-settable starting probe for that</span></span>
 <span class="row"><a class="ln" data-n="20" href="#" title="Add a note referencing line 20">20</a><span class="code"> *      solve; the post-solve parity assertion, not the stored value, is what governs the result.</span></span>
 <span class="row"><a class="ln" data-n="21" href="#" title="Add a note referencing line 21">21</a><span class="code"> *      See docs/spec/BONDING_CURVE_ARITHMETIC.md.</span></span>
 <span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code"> */</span></span>

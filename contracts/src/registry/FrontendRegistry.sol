@@ -10,7 +10,7 @@ import { IENSResolver } from "./interfaces/IENSResolver.sol";
  * @notice ENS controller and versioning system for the ms2.fun decentralized frontend.
  * @dev Maintains a global append-only release log. Each managed ENS name independently
  *      steers to any release. All mutations require Timelock (onlyOwner).
- *      UUPS upgradeable. Owner is the DAO via Timelock.
+ *      UUPS upgradeable. Owner is the protocol Safe via Timelock.
  *
  *      ENS roles:
  *        - Gnosis Safe = registrant (owns name NFT, sets controller)

@@ -6,10 +6,10 @@ import { IComponentRegistry } from "./interfaces/IComponentRegistry.sol";
 
 /**
  * @title ComponentRegistry
- * @notice Protocol-level registry for DAO-approved, user-selectable singleton contracts.
+ * @notice Protocol-level registry for owner-approved, user-selectable singleton contracts.
  * @dev Factories consult isApprovedComponent() at instance creation to validate user selections.
  *      First component type: gating modules (tag = keccak256("gating")).
- *      UUPS upgradeable. Owner is the DAO via Timelock.
+ *      UUPS upgradeable. Owner is the protocol Safe via Timelock.
  *      Revocation blocks new instance creation only — existing instances are unaffected.
  */
 contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
@@ -55,7 +55,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
     }
 
     // ┌─────────────────────────┐
-    // │   DAO Mutations         │
+    // │   Owner Mutations       │
     // └─────────────────────────┘
 
     /// @inheritdoc IComponentRegistry
@@ -67,7 +67,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
         componentName[component] = name;
         // A re-approval after a revoke must not append a second entry: the enumeration views filter on
         // `isApproved` alone and would return the address twice. The O(n) membership scan is over a
-        // small DAO-curated set and adds no storage slot, keeping the UUPS layout fixed.
+        // small owner-curated set and adds no storage slot, keeping the UUPS layout fixed.
         if (!_isEnumerated(component)) {
             allComponents.push(component);
         }

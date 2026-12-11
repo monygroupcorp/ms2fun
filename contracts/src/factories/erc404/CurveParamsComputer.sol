@@ -15,8 +15,8 @@ import { ICurveComputer } from "../../interfaces/ICurveComputer.sol";
  *      The curve shape is the pole gap `poleWad - 1e18`. It is SOLVED per collection from that
  *      collection's `liquidityReserveBps`, not taken from storage: the pool opens at
  *      `0.8 * (1 - r) / r` times the curve's average price (r = liquidityReserveBps / 1e4), so the
- *      shape that makes the curve end where the pool opens moves with the reserve, which is a
- *      DAO-settable preset field. `poleWad` below is the owner-settable starting probe for that
+ *      shape that makes the curve end where the pool opens moves with the reserve, which is an
+ *      owner-settable preset field. `poleWad` below is the owner-settable starting probe for that
  *      solve; the post-solve parity assertion, not the stored value, is what governs the result.
  *      See docs/spec/BONDING_CURVE_ARITHMETIC.md.
  */

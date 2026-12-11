@@ -579,7 +579,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         return (ethCollected, tokenCollected);
     }
 
-    /// @dev The DAO-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.
+    /// @dev The owner-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.
     ///      A kind-1 reference is a ZAMM checkpoint, which only remembers the price when someone calls it, and
     ///      a read averages from the newest observation at least the window old. Left to a keeper, an idle
     ///      checkpoint's newest such observation can be days old, and the floor then averages over days.
@@ -606,7 +606,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
 
     // slither-disable-next-line unused-return
     /// @dev Floor a caller-supplied token-out minimum to a canonical-reference-derived value for the
-    ///      vault's ETH->token swap. Reads the DAO-pinned {ReferencePool} for this (target, token) from
+    ///      vault's ETH->token swap. Reads the owner-pinned {ReferencePool} for this (target, token) from
     ///      the registry and prices it via the validator's pinned-pool TWAP path. Fails closed: an
     ///      unset reference reverts {NoReferencePool}, and an unusable one reverts inside
     ///      the oracle {ReferenceQuote.ethFor} reads, so a permissionless caller can never disable the floor by pointing at

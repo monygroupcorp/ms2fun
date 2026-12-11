@@ -70,7 +70,7 @@
 <span class="row"><a class="ln" data-n="22" href="#" title="Add a note referencing line 22">22</a><span class="code">    /// @notice Oracle/TWAP validator wired into every deployed vault. The vault's swap floor is</span></span>
 <span class="row"><a class="ln" data-n="23" href="#" title="Add a note referencing line 23">23</a><span class="code">    ///         inert when this is address(0), so a live deployment passes the shared validator.</span></span>
 <span class="row"><a class="ln" data-n="24" href="#" title="Add a note referencing line 24">24</a><span class="code">    IVaultPriceValidator public immutable defaultPriceValidator;</span></span>
-<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">    /// @notice Registry wired into every deployed vault; source of the DAO-pinned canonical</span></span>
+<span class="row"><a class="ln" data-n="25" href="#" title="Add a note referencing line 25">25</a><span class="code">    /// @notice Registry wired into every deployed vault; source of the owner-pinned canonical</span></span>
 <span class="row"><a class="ln" data-n="26" href="#" title="Add a note referencing line 26">26</a><span class="code">    ///         ReferencePool the vault's anti-sandwich floor reads (mirrors UniAlignmentVaultFactory).</span></span>
 <span class="row"><a class="ln" data-n="27" href="#" title="Add a note referencing line 27">27</a><span class="code">    IAlignmentRegistry public immutable alignmentRegistry;</span></span>
 <span class="row"><a class="ln" data-n="28" href="#" title="Add a note referencing line 28">28</a><span class="code">    /// @notice Acquirer wired into every vault deployed from now on. Storage, not immutable: the owner</span></span>

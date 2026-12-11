@@ -54,10 +54,10 @@
 <span class="row"><a class="ln" data-n="6" href="#" title="Add a note referencing line 6">6</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="7" href="#" title="Add a note referencing line 7">7</a><span class="code">/**</span></span>
 <span class="row"><a class="ln" data-n="8" href="#" title="Add a note referencing line 8">8</a><span class="code"> * @title ComponentRegistry</span></span>
-<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code"> * @notice Protocol-level registry for DAO-approved, user-selectable singleton contracts.</span></span>
+<span class="row"><a class="ln" data-n="9" href="#" title="Add a note referencing line 9">9</a><span class="code"> * @notice Protocol-level registry for owner-approved, user-selectable singleton contracts.</span></span>
 <span class="row"><a class="ln" data-n="10" href="#" title="Add a note referencing line 10">10</a><span class="code"> * @dev Factories consult isApprovedComponent() at instance creation to validate user selections.</span></span>
 <span class="row"><a class="ln" data-n="11" href="#" title="Add a note referencing line 11">11</a><span class="code"> *      First component type: gating modules (tag = keccak256("gating")).</span></span>
-<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code"> *      UUPS upgradeable. Owner is the DAO via Timelock.</span></span>
+<span class="row"><a class="ln" data-n="12" href="#" title="Add a note referencing line 12">12</a><span class="code"> *      UUPS upgradeable. Owner is the protocol Safe via Timelock.</span></span>
 <span class="row"><a class="ln" data-n="13" href="#" title="Add a note referencing line 13">13</a><span class="code"> *      Revocation blocks new instance creation only — existing instances are unaffected.</span></span>
 <span class="row"><a class="ln" data-n="14" href="#" title="Add a note referencing line 14">14</a><span class="code"> */</span></span>
 <span class="row"><a class="ln" data-n="15" href="#" title="Add a note referencing line 15">15</a><span class="code">contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {</span></span>
@@ -103,7 +103,7 @@
 <span class="row"><a class="ln" data-n="55" href="#" title="Add a note referencing line 55">55</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="56" href="#" title="Add a note referencing line 56">56</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="57" href="#" title="Add a note referencing line 57">57</a><span class="code">    // ┌─────────────────────────┐</span></span>
-<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">    // │   DAO Mutations         │</span></span>
+<span class="row"><a class="ln" data-n="58" href="#" title="Add a note referencing line 58">58</a><span class="code">    // │   Owner Mutations       │</span></span>
 <span class="row"><a class="ln" data-n="59" href="#" title="Add a note referencing line 59">59</a><span class="code">    // └─────────────────────────┘</span></span>
 <span class="row"><a class="ln" data-n="60" href="#" title="Add a note referencing line 60">60</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="61" href="#" title="Add a note referencing line 61">61</a><span class="code">    /// @inheritdoc IComponentRegistry</span></span>
@@ -115,7 +115,7 @@
 <span class="row"><a class="ln" data-n="67" href="#" title="Add a note referencing line 67">67</a><span class="code">        componentName[component] = name;</span></span>
 <span class="row"><a class="ln" data-n="68" href="#" title="Add a note referencing line 68">68</a><span class="code">        // A re-approval after a revoke must not append a second entry: the enumeration views filter on</span></span>
 <span class="row"><a class="ln" data-n="69" href="#" title="Add a note referencing line 69">69</a><span class="code">        // `isApproved` alone and would return the address twice. The O(n) membership scan is over a</span></span>
-<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">        // small DAO-curated set and adds no storage slot, keeping the UUPS layout fixed.</span></span>
+<span class="row"><a class="ln" data-n="70" href="#" title="Add a note referencing line 70">70</a><span class="code">        // small owner-curated set and adds no storage slot, keeping the UUPS layout fixed.</span></span>
 <span class="row"><a class="ln" data-n="71" href="#" title="Add a note referencing line 71">71</a><span class="code">        if (!_isEnumerated(component)) {</span></span>
 <span class="row"><a class="ln" data-n="72" href="#" title="Add a note referencing line 72">72</a><span class="code">            allComponents.push(component);</span></span>
 <span class="row"><a class="ln" data-n="73" href="#" title="Add a note referencing line 73">73</a><span class="code">        }</span></span>

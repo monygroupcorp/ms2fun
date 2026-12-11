@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @notice Protocol-level registry for DAO-approved, user-selectable singleton contracts.
+/// @notice Protocol-level registry for owner-approved, user-selectable singleton contracts.
 /// @dev Factories consult this at instance creation time to validate component selections.
 ///      Components are registered with an opaque tag (e.g. keccak256("gating")) for off-chain
 ///      filtering and a human-readable name for frontend display.
@@ -10,7 +10,7 @@ interface IComponentRegistry {
     event ComponentApproved(address indexed component, bytes32 indexed tag, string name);
     event ComponentRevoked(address indexed component);
 
-    // ── DAO-only mutations ─────────────────────────────────────────────────────
+    // ── Owner-only mutations ───────────────────────────────────────────────────
 
     /// @notice Approve a component for factory use.
     /// @param component The contract address to whitelist.

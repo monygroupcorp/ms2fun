@@ -197,7 +197,7 @@
 <span class="row"><a class="ln" data-n="149" href="#" title="Add a note referencing line 149">149</a><span class="code">    uint256 public maxPriceDeviationBps; // default 500 (5%)</span></span>
 <span class="row"><a class="ln" data-n="150" href="#" title="Add a note referencing line 150">150</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="151" href="#" title="Add a note referencing line 151">151</a><span class="code">    // ── Alignment target binding (set once at init) ──────────</span></span>
-<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">    /// @notice Registry holding the DAO-pinned canonical {ReferencePool} the anti-sandwich floor reads.</span></span>
+<span class="row"><a class="ln" data-n="152" href="#" title="Add a note referencing line 152">152</a><span class="code">    /// @notice Registry holding the owner-pinned canonical {ReferencePool} the anti-sandwich floor reads.</span></span>
 <span class="row"><a class="ln" data-n="153" href="#" title="Add a note referencing line 153">153</a><span class="code">    IAlignmentRegistry public alignmentRegistry;</span></span>
 <span class="row"><a class="ln" data-n="154" href="#" title="Add a note referencing line 154">154</a><span class="code">    /// @notice ID of the alignment target this vault serves; keys the reference-pool lookup.</span></span>
 <span class="row"><a class="ln" data-n="155" href="#" title="Add a note referencing line 155">155</a><span class="code">    uint256 public alignmentTargetId;</span></span>
@@ -296,7 +296,7 @@
 <span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">        // UniswapVaultPriceValidator so swaps are TWAP-floored.</span></span>
 <span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">        priceValidator = IVaultPriceValidator(_priceValidator);</span></span>
 <span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">        // Alignment target binding: the anti-sandwich floor resolves the DAO-pinned</span></span>
+<span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">        // Alignment target binding: the anti-sandwich floor resolves the owner-pinned</span></span>
 <span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">        // canonical ReferencePool from this registry keyed by (alignmentTargetId, alignmentToken).</span></span>
 <span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">        alignmentRegistry = _alignmentRegistry;</span></span>
 <span class="row"><a class="ln" data-n="254" href="#" title="Add a note referencing line 254">254</a><span class="code">        alignmentTargetId = _alignmentTargetId;</span></span>
@@ -725,7 +725,7 @@
 <span class="row"><a class="ln" data-n="677" href="#" title="Add a note referencing line 677">677</a><span class="code">        emit MaxPriceDeviationUpdated(bps);</span></span>
 <span class="row"><a class="ln" data-n="678" href="#" title="Add a note referencing line 678">678</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="679" href="#" title="Add a note referencing line 679">679</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="680" href="#" title="Add a note referencing line 680">680</a><span class="code">    /// @dev The DAO-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.</span></span>
+<span class="row"><a class="ln" data-n="680" href="#" title="Add a note referencing line 680">680</a><span class="code">    /// @dev The owner-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.</span></span>
 <span class="row"><a class="ln" data-n="681" href="#" title="Add a note referencing line 681">681</a><span class="code">    ///      A kind-1 reference is a ZAMM checkpoint, which only remembers the price when someone calls it, and</span></span>
 <span class="row"><a class="ln" data-n="682" href="#" title="Add a note referencing line 682">682</a><span class="code">    ///      a read averages from the newest observation at least the window old. Left to a keeper, an idle</span></span>
 <span class="row"><a class="ln" data-n="683" href="#" title="Add a note referencing line 683">683</a><span class="code">    ///      checkpoint's newest such observation can be days old, and the floor then averages over days.</span></span>
@@ -741,7 +741,7 @@
 <span class="row"><a class="ln" data-n="693" href="#" title="Add a note referencing line 693">693</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="694" href="#" title="Add a note referencing line 694">694</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="695" href="#" title="Add a note referencing line 695">695</a><span class="code">    /// @dev Floor a caller-supplied token-out minimum (ETH-&gt;token swap) to a canonical-reference-derived</span></span>
-<span class="row"><a class="ln" data-n="696" href="#" title="Add a note referencing line 696">696</a><span class="code">    ///      value. Reads the DAO-pinned {ReferencePool} for this (target, token) and prices it via the</span></span>
+<span class="row"><a class="ln" data-n="696" href="#" title="Add a note referencing line 696">696</a><span class="code">    ///      value. Reads the owner-pinned {ReferencePool} for this (target, token) and prices it via the</span></span>
 <span class="row"><a class="ln" data-n="697" href="#" title="Add a note referencing line 697">697</a><span class="code">    ///      validator's pinned-pool TWAP path. NO fail-open: an unset reference reverts {NoReferencePool}</span></span>
 <span class="row"><a class="ln" data-n="698" href="#" title="Add a note referencing line 698">698</a><span class="code">    ///      and an unusable one reverts inside the oracle {ReferenceQuote.ethFor} reads, so a permissionless caller cannot</span></span>
 <span class="row"><a class="ln" data-n="699" href="#" title="Add a note referencing line 699">699</a><span class="code">    ///      disable the floor. 1e18 is the reference token amount; the pinned quote is linear so the</span></span>

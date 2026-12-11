@@ -149,7 +149,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     uint256 public maxPriceDeviationBps; // default 500 (5%)
 
     // ── Alignment target binding (set once at init) ──────────
-    /// @notice Registry holding the DAO-pinned canonical {ReferencePool} the anti-sandwich floor reads.
+    /// @notice Registry holding the owner-pinned canonical {ReferencePool} the anti-sandwich floor reads.
     IAlignmentRegistry public alignmentRegistry;
     /// @notice ID of the alignment target this vault serves; keys the reference-pool lookup.
     uint256 public alignmentTargetId;
@@ -248,7 +248,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         // UniswapVaultPriceValidator so swaps are TWAP-floored.
         priceValidator = IVaultPriceValidator(_priceValidator);
 
-        // Alignment target binding: the anti-sandwich floor resolves the DAO-pinned
+        // Alignment target binding: the anti-sandwich floor resolves the owner-pinned
         // canonical ReferencePool from this registry keyed by (alignmentTargetId, alignmentToken).
         alignmentRegistry = _alignmentRegistry;
         alignmentTargetId = _alignmentTargetId;
@@ -677,7 +677,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit MaxPriceDeviationUpdated(bps);
     }
 
-    /// @dev The DAO-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.
+    /// @dev The owner-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.
     ///      A kind-1 reference is a ZAMM checkpoint, which only remembers the price when someone calls it, and
     ///      a read averages from the newest observation at least the window old. Left to a keeper, an idle
     ///      checkpoint's newest such observation can be days old, and the floor then averages over days.
@@ -693,7 +693,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     }
 
     /// @dev Floor a caller-supplied token-out minimum (ETH->token swap) to a canonical-reference-derived
-    ///      value. Reads the DAO-pinned {ReferencePool} for this (target, token) and prices it via the
+    ///      value. Reads the owner-pinned {ReferencePool} for this (target, token) and prices it via the
     ///      validator's pinned-pool TWAP path. NO fail-open: an unset reference reverts {NoReferencePool}
     ///      and an unusable one reverts inside the oracle {ReferenceQuote.ethFor} reads, so a permissionless caller cannot
     ///      disable the floor. 1e18 is the reference token amount; the pinned quote is linear so the
