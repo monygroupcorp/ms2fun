@@ -68,36 +68,17 @@ contract UniAlignmentV4Hook is IAlignmentHook, ReentrancyGuard, Ownable {
     error NamedEthLegNotFilled();
 
     /// @notice The highest LP fee this hook will ever charge, in v4 fee units (hundredths of a basis
-    ///         point, so 1_000_000 = 100%). 10_000 = 1%.
-    ///
+    ///         point; 10_000 = 1%, 1_000_000 = 100%).
     /// @dev `beforeSwap` returns `lpFeeRate | OVERRIDE_FEE_FLAG`, so whoever holds `setLpFeeRate`
-    ///      decides what the next swap in this pool costs. v4's own bound, `LPFeeLibrary.MAX_LP_FEE`
-    ///      (100%), is a pool nobody can trade. The ceiling makes "this pool stays tradeable" a
-    ///      property of the contract rather than of who holds the key.
-    ///
-    ///      Why 10_000:
-    ///        * The pool trades at 3000 (0.3%): `zrouterFee` in every network config, the static pool
-    ///          fee the graduation module is constructed with, and the hook's initial `lpFeeRate`, so
-    ///          switching the tithe on changes what the pool takes and not what it charges.
-    ///        * 10_000 is the top of Uniswap's standard fee ladder (100 / 500 / 3000 / 10_000, in
-    ///          these units), leaving the whole ladder open as a retune.
-    ///        * It bounds the total a swapper can be charged here. `hookFeeBips` is the separate,
-    ///          immutable tithe on the ETH leg, quoted in bips out of 10_000 while this is quoted out
-    ///          of 1_000_000; the two must not be conflated. With both at their maximum a swap costs
-    ///          roughly 2%.
-    ///        * `lpFeeRate` is a stored value moved only by an owner call, not a per-swap computation,
-    ///          so no headroom is needed for a volatility response.
-    ///
-    ///      A constant, not a constructor bound: the hook factory mines each hook's address from an
-    ///      init-code hash over every constructor argument, and a per-hook bound would hand the
-    ///      ceiling to whoever calls the factory. As a constant it is identical on every hook and
-    ///      readable from source.
-    ///
-    ///      Not an emergency stop: a punitive fee is a trading halt in all but name, and this protocol
-    ///      holds none (`MasterRegistryV1.revokeInstance`: a revocation "is not a trading halt, and
-    ///      this contract has no mechanism that is"). The emergency this hook has is a vault that can
-    ///      no longer accept, handled by `haltTithe` / `resumeTithe` (permissionless, gated on the
-    ///      registry, so they follow `deactivateVault`) and `rescueQueuedFees`.
+    ///      decides what the next swap costs; this ceiling makes "the pool stays tradeable" a property
+    ///      of the contract rather than of who holds that key, unlike v4's own bound
+    ///      (`LPFeeLibrary.MAX_LP_FEE`, 100%, which prices a pool shut). 10_000 is the top of Uniswap's
+    ///      standard fee ladder (100 / 500 / 3000 / 10_000), well above the pool's initial 3000, and is
+    ///      quoted out of 1_000_000 — a different scale from the immutable `hookFeeBips` tithe, quoted
+    ///      out of 10_000; the two must not be conflated. A constant rather than a constructor
+    ///      argument, because the hook factory mines each hook's address from an init-code hash over
+    ///      every constructor argument, and a per-hook bound would hand the ceiling to whoever calls
+    ///      the factory.
     uint24 public constant MAX_CONFIGURABLE_LP_FEE = 10_000;
 
     IPoolManager public immutable poolManager;

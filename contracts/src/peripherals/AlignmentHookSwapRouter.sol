@@ -14,45 +14,22 @@ import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
  * @title AlignmentHookSwapRouter
  * @notice Trades a graduated Uniswap-V4 pool whose key carries an alignment hook.
  *
- * @dev `LiquidityDeployerModule` graduates a collection into an ETH/token V4 pool. While
- *      `alignmentHookFactory` is unset that pool is hookless and static-fee, and the aggregator the app
- *      routes through trades it. Once the factory is set, graduation produces a different pool: the key
- *      carries the freshly-mined hook and its `fee` is `LPFeeLibrary.DYNAMIC_FEE_FLAG`, because the
- *      hook's `beforeSwap` returns an LP-fee override that V4 honors on dynamic-fee pools only. A
- *      `PoolKey` is identified by all five members, so a router that cannot name the hook and the dynamic
- *      fee names a pool that was never initialized.
+ * @dev A graduated collection's pool carries a hook once `alignmentHookFactory` is set, with a dynamic
+ *      fee the hook's `beforeSwap` prices per swap; the app's own aggregator cannot name a hook in its V4
+ *      entry point (and on mainnet is a third party's deployment), so this router ships from this repo's
+ *      source on every network instead, trading exactly the pool shape the hook binds to (native-ETH
+ *      `currency0`, the graduated token `currency1`) and nothing else. It holds one pool's delta per
+ *      call, no standing approvals, and no balance between calls, settling whatever
+ *      `IPoolManager.swap` reports rather than the amount requested — the hook moves part of that delta
+ *      itself, so the two rarely match.
  *
- *      The aggregator cannot name it: its V4 entry point takes a fee and a tick spacing and builds its
- *      key with `hooks: address(0)`, and on mainnet it is a third party's deployment. This router is
- *      therefore deployed from this repo's source on every network, next to the hook factory and the
- *      deployer module, so the path a testnet exercises is the path mainnet runs.
- *
- *      Scope is narrow. It trades one pool per call, holds no approvals beyond the transfer it makes
- *      inside the callback, keeps no balance between calls, and serves only the pool shape the alignment
- *      hook binds itself to: `currency0` native ETH, `currency1` the graduated token. That shape is
- *      enforced here, so a key the hook would reject is refused before any value moves. Hookless pools
- *      belong to the aggregator.
- *
- *      Settlement is delta-driven. A hookless swap owes exactly the amount it specified. This hook
- *      carries `beforeSwapReturnDelta` and `afterSwapReturnDelta` and takes its tithe by moving the
- *      caller's own deltas, so on an exact-output buy the ETH owed is more than the swap's own input, and
- *      on an exact-input buy part of the input never reaches the pool. `IPoolManager.swap` returns the
- *      caller's total delta with the hook deltas folded in, so this contract settles what the delta says;
- *      settling the requested amount would leave the unlock unbalanced and revert.
- *
- *      The price limit is not the caller's to choose; anything that builds its own `SwapParams` against
- *      one of these pools needs to know why. Every swap names the extreme sentinel for its direction,
- *      `TickMath.MIN_SQRT_PRICE + 1` when `zeroForOne` and `TickMath.MAX_SQRT_PRICE - 1` otherwise, so
- *      only exhausted liquidity can stop it short. On the two shapes the hook charges in `beforeSwap`,
- *      an exact-input ETH buy and an exact-output ETH sell, the tithe is priced on the ETH the caller
- *      named, because V4 fixes a hook's credit on the specified currency before the swap runs. A binding
- *      `sqrtPriceLimitX96`, or one order split across several pools, would leave the caller paying a fee
- *      priced on ETH the pool never moved, and no later callback can hand that ETH back. The hook
- *      therefore reverts `NamedEthLegNotFilled` rather than fill in part, unlike an unhooked V4 pool,
- *      where the same swap part-fills. To cap price impact here, use `amountLimit`: it is denominated in
- *      a currency the caller can reason about and is checked against the tithed result. The two shapes
- *      charged in `afterSwap` are priced on the realised delta and part-fill as usual, as does any swap
- *      the hook takes no fee on.
+ *      Every swap names the extreme `sqrtPriceLimitX96` sentinel for its direction rather than a
+ *      caller-chosen one: on the two shapes where the hook's tithe is priced on the ETH the caller
+ *      named (before the pool fills it), a binding limit could leave the pool filling only part of
+ *      that leg while the tithe is already charged on the whole of it, with no way to refund the
+ *      difference — so the swap reverts `NamedEthLegNotFilled` instead of partial-filling. `amountLimit`
+ *      is the real price-impact cap here, checked against the tithed result in a currency the caller
+ *      chose.
  */
 contract AlignmentHookSwapRouter is IUnlockCallback {
     using CurrencySettler for Currency;
