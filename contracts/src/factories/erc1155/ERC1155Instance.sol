@@ -60,9 +60,7 @@ import { IInstanceLifecycle, TYPE_ERC1155, STATE_MINTING } from "../../interface
  */
 // slither-disable-next-line missing-inheritance
 contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
-    // ┌─────────────────────────┐
-    // │         Types           │
-    // └─────────────────────────┘
+    // ============ Types ============
 
     enum PricingModel {
         UNLIMITED, // Unlimited supply, fixed price
@@ -93,9 +91,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         uint256 openTime; // Unix timestamp; 0 = open immediately
     }
 
-    // ┌─────────────────────────┐
-    // │      State Variables     │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     string public name;
     /// @notice Optional collection symbol (ERC1155 has no standard symbol; empty allowed).
@@ -209,9 +205,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
     event EditionScheduleSet(uint256 indexed editionId, uint256 closeTime, uint256 maxPerWallet);
     event ContractURIUpdated();
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ============ Constructor ============
 
     // ── Clone guard ───────────────────────────────────────────────────────
 
@@ -360,9 +354,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit TransferSingle(msg.sender, address(0), msg.sender, editionId, 1);
     }
 
-    // ┌─────────────────────────┐
-    // │   Edition Management    │
-    // └─────────────────────────┘
+    // ============ Edition Management ============
 
     /// @dev The owner-or-delegated-agent check every edition-management entry point shares.
     function _requireOwnerOrAgent() private view {
@@ -528,9 +520,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         return address(globalMessageRegistry);
     }
 
-    // ┌─────────────────────────┐
-    // │   Pricing Functions    │
-    // └─────────────────────────┘
+    // ============ Pricing Functions ============
 
     /**
      * @notice Get current price for an edition
@@ -570,9 +560,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         }
     }
 
-    // ┌─────────────────────────┐
-    // │    Minting Functions    │
-    // └─────────────────────────┘
+    // ============ Minting Functions ============
 
     /**
      * @notice Mint tokens with optional message
@@ -657,9 +645,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit Minted(msg.sender, editionId, amount, totalCost);
     }
 
-    // ┌─────────────────────────┐
-    // │   Withdraw Functions    │
-    // └─────────────────────────┘
+    // ============ Withdraw Functions ============
 
     /**
      * @notice Withdraw proceeds (1% protocol, 19% vault, 80% artist)
@@ -783,9 +769,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         if (received > 0) SmartTransferLib.smartTransferETH(owner(), received, weth);
     }
 
-    // ┌─────────────────────────┐
-    // │   ERC1155 Functions    │
-    // └─────────────────────────┘
+    // ============ ERC1155 Functions ============
 
     /**
      * @notice Transfer tokens
@@ -868,9 +852,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
                 || interfaceId == 0x0e89341c; // ERC-1155 metadata URI
     }
 
-    // ┌─────────────────────────┐
-    // │   Metadata Functions    │
-    // └─────────────────────────┘
+    // ============ Metadata Functions ============
 
     /**
      * @notice ERC-1155 metadata URI for an edition.
@@ -912,9 +894,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         return edition;
     }
 
-    // ┌─────────────────────────┐
-    // │   Style Management      │
-    // └─────────────────────────┘
+    // ============ Style Management ============
 
     /// @notice Set project-level style URI (creator only)
     function setStyle(string memory newStyleUri) external {
@@ -922,9 +902,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         styleUri = newStyleUri;
     }
 
-    // ┌─────────────────────────────────────┐
-    // │   ERC1155 Receiver Safety Checks    │
-    // └─────────────────────────────────────┘
+    // ============ ERC1155 Receiver Safety Checks ============
 
     /**
      * @dev Internal function to invoke onERC1155Received on a target address

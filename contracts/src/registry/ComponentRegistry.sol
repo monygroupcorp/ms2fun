@@ -13,17 +13,13 @@ import { IComponentRegistry } from "./interfaces/IComponentRegistry.sol";
  *      Revocation blocks new instance creation only — existing instances are unaffected.
  */
 contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
-    // ┌─────────────────────────┐
-    // │      Custom Errors      │
-    // └─────────────────────────┘
+    // ============ Custom Errors ============
 
     error InvalidAddress();
     error AlreadyApproved();
     error NotApproved();
 
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     bool private _initialized;
 
@@ -39,9 +35,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
     /// @notice All component addresses ever approved (includes revoked). Used for enumeration.
     address[] public allComponents;
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ============ Constructor ============
 
     constructor() {
         _initializeOwner(msg.sender);
@@ -54,9 +48,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
         _setOwner(_owner);
     }
 
-    // ┌─────────────────────────┐
-    // │   DAO Mutations         │
-    // └─────────────────────────┘
+    // ============ DAO Mutations ============
 
     /// @inheritdoc IComponentRegistry
     function approveComponent(address component, bytes32 tag, string calldata name) external onlyOwner {
@@ -81,9 +73,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
         emit ComponentRevoked(component);
     }
 
-    // ┌─────────────────────────┐
-    // │   Internal Helpers      │
-    // └─────────────────────────┘
+    // ============ Internal Helpers ============
 
     /// @dev True iff `component` already has an entry in the `allComponents` enumeration array.
     function _isEnumerated(address component) internal view returns (bool) {
@@ -94,9 +84,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
         return false;
     }
 
-    // ┌─────────────────────────┐
-    // │   View Functions        │
-    // └─────────────────────────┘
+    // ============ View Functions ============
 
     /// @inheritdoc IComponentRegistry
     function isApprovedComponent(address component) external view returns (bool) {

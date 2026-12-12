@@ -80,9 +80,7 @@ import { GatingScope } from "../../gating/IGatingModule.sol";
  *         shared slot) and every staker-keyed module call resolve against the instance's caller.
  */
 contract ERC404BondingOps is ERC404BondingStorage {
-    // ┌─────────────────────────┐
-    // │   Reroll (delegatecall) │
-    // └─────────────────────────┘
+    // ============ Reroll (delegatecall) ============
 
     /// @notice Reroll the caller's NFTs, keeping any exempted ids and every owned band NFT. Guarded by
     ///         `nonReentrant` (shared fixed slot, engages in the instance's context under delegatecall);
@@ -218,9 +216,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         }
     }
 
-    // ┌──────────────────────────────┐
-    // │  Token Tiers (delegatecall)  │
-    // └──────────────────────────────┘
+    // ============ Token Tiers (delegatecall) ============
     // Denominations, not sacrifice. A tier-N NFT is one DN404 unit of balance (DN404 reconciles
     // `ownedLength == balance / unit` on every transfer, so an NFT is never natively worth more) plus
     // `(w_N - 1) * unit` of the holder's own coin escrowed in the instance. Both ops are an in-place
@@ -459,9 +455,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         if (!ok || ret.length != 32 || abi.decode(ret, (uint256)) != 1) revert TierOpFailed();
     }
 
-    // ┌────────────────────────────────────────┐
-    // │      Value paths (delegatecall)        │
-    // └────────────────────────────────────────┘
+    // ============ Value paths (delegatecall) ============
     // Every dependency of the bodies below is shared storage in the base (`masterRegistry`,
     // `stakingModule`, `stakingActive`, `reserve`, `stakingReserve`, `weth`, the free-mint counters);
     // Ops has no constructor and no immutables, so nothing reads differently on this side.
@@ -589,9 +583,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         emit StakingRewardsClaimed(msg.sender, rewardAmount);
     }
 
-    // ┌────────────────────────────────────────┐
-    // │       Graduation (delegatecall)        │
-    // └────────────────────────────────────────┘
+    // ============ Graduation (delegatecall) ============
     // `deployLiquidity` carries the guards (`_requireOwnerOrAgent`, the bonding clock, `graduated`,
     // `reserve != 0`) and `nonReentrant` on this side only, resolving against the same `msg.sender`,
     // Ownable slot and shared reentrancy slot under delegatecall.
@@ -810,9 +802,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         return ICarveParamsSource(factory).effectiveCarveEth(raise, declared, carveRequestBps);
     }
 
-    // ┌────────────────────────────────────────┐
-    // │      Config paths (delegatecall)       │
-    // └────────────────────────────────────────┘
+    // ============ Config paths (delegatecall) ============
     // No value moves on any of these paths: no ETH transfer, no coin transfer, no curve arithmetic,
     // no staking liability. Every dependency is shared storage in the base (`factory`,
     // `masterRegistry`, `modules`, the tier ladder, the bonding clock), and `msg.sender` is preserved
@@ -1102,9 +1092,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         return allVaults.length != 0;
     }
 
-    // ┌─────────────────────────┐
-    // │  DN404 concrete stubs   │
-    // └─────────────────────────┘
+    // ============ DN404 concrete stubs ============
     // DN404 leaves name()/symbol()/_tokenURI() abstract. Ops must be concrete (it is deployed as the
     // shared delegatecall target), so it provides trivial stubs. Ops is never a token surface, so
     // these are never observed; they add code only, no storage.
