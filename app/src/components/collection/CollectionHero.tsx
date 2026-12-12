@@ -2,6 +2,7 @@ import { ART_BOX } from '../../lib/metadata'
 import type { ReactNode } from 'react'
 import { Link } from 'wouter'
 import { IpfsImage } from '../ui/IpfsImage'
+import { useFitWords } from '../ui/useFitWords'
 import {
   formatPrice,
   formatPriceTitle,
@@ -63,6 +64,7 @@ export function CollectionHero({
   chainId,
 }: CollectionHeroProps) {
   const title = metadata?.name || card.name || truncateAddress(instance)
+  const titleRef = useFitWords<HTMLHeadingElement>(title)
   const fallbackGlyph = card.name?.slice(0, 1).toUpperCase() || '✦'
   const minted = card.totalSupply ?? 0n
   const cap = card.maxSupply ?? 0n
@@ -84,7 +86,7 @@ export function CollectionHero({
         <p className={styles.kicker}>
           Collections{status ? ` / ${status}` : ''} · {activeNetworkName}
         </p>
-        <h1 className={styles.title} title={title}>
+        <h1 ref={titleRef} className={styles.title} title={title}>
           {title}
         </h1>
         <p className={styles.by}>

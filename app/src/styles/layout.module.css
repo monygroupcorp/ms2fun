@@ -27,9 +27,10 @@
 
 /* A display-size title (h1 and up) that carries a user-supplied name. The reset's global
    overflow-wrap: break-word splits a long first word at this size ("GODZAM" / "N"); wrap only at
-   the spaces between words instead. A single word wider than its column is cut with an ellipsis
-   per line, never split and never pushed past the viewport; overflow-x: clip (not hidden) keeps
-   descenders on the last line from being cut at line-height 1. */
+   the spaces between words instead. useFitWords (components/ui) shrinks the title until its widest
+   word fits; a word wider than its column even at the fit floor is cut with an ellipsis per line,
+   never split and never pushed past the viewport. overflow-x: clip (not hidden) keeps descenders
+   on the last line from being cut at line-height 1. */
 .displayTitle {
   overflow-wrap: normal;
   text-wrap: balance;
