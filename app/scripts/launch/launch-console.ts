@@ -324,6 +324,20 @@ function printReceipts(log: BroadcastLog | undefined, max = 6): void {
     say(`      … and ${log.receipts.length - max} more in the forge log`)
 }
 
+/**
+ * A previous broadcast of `script` that did not finish sending every transaction it planned: the
+ * console (or forge, or the RPC) died partway through. `forge --resume` picks up exactly where
+ * that broadcast left off — the same transactions it already computed, at the same nonces, nothing
+ * re-simulated — rather than this console asking forge to simulate and send a fresh batch, which
+ * for a script that is not idempotent against its own partial effects (a plain `new Timelock()`,
+ * or a step gated on a role the deployer no longer holds once an earlier step already moved it)
+ * would either duplicate what already landed or fail outright.
+ */
+function interruptedBroadcast(script: string): boolean {
+  const log = broadcastLog(script)
+  return !!log && log.receipts.length < log.transactions.length
+}
+
 // ───────────────────────────── what the chain says ─────────────────────────────
 
 interface DeployRecord {
@@ -352,6 +366,30 @@ function saveState(patch: LaunchState): void {
 
 const hasCode = async (a: Address) => ((await client.getCode({ address: a })) ?? '0x') !== '0x'
 const nz = (a: string | undefined): a is Address => !!a && BigInt(a) !== 0n
+
+/**
+ * The deployed Timelock. Every later stage needs this address, and nothing on chain names it (it
+ * is a plain `new Timelock()`, not a deterministic salt the deploy record carries), so the console
+ * is the only place it is remembered — in `STATE`, written once the Timelock stage parses the
+ * broadcast log. If that write is lost (the process dies between the broadcast landing and the
+ * save, or the state file itself is lost) while the Timelock is in fact live on chain, trusting
+ * `STATE` alone would make the console forget it and offer to deploy a second one. So a miss there
+ * falls back to the DeployTimelock broadcast log itself, which forge wrote independently of this
+ * process, and heals `STATE` once it finds a real, correctly-initialized Timelock there.
+ */
+async function timelockAddress(): Promise<Address | undefined> {
+  const saved = launchState().timelock
+  if (saved && (await hasCode(saved))) return saved
+  const found = broadcastLog('DeployTimelock.s.sol')?.receipts.find((r) => r.contractAddress)
+    ?.contractAddress as Address | undefined
+  if (!found || !(await hasCode(found))) return undefined
+  const delay = await client
+    .readContract({ address: found, abi: timelockAbi, functionName: 'minDelay' })
+    .catch(() => undefined)
+  if (delay !== MAINNET_TIMELOCK_DELAY) return undefined
+  saveState({ timelock: found })
+  return found
+}
 
 async function ownerOf(a: Address): Promise<Address | undefined> {
   try {
@@ -726,28 +764,15 @@ async function recordRun(): Promise<void> {
 // ── 4. timelock ──
 
 async function timelockStatus(): Promise<Status> {
-  const t = launchState().timelock
-  if (t && (await hasCode(t))) return { state: 'done', detail: `Timelock ${t}` }
+  const t = await timelockAddress()
+  if (t) return { state: 'done', detail: `Timelock ${t}` }
   if (!(await deployLanded(record()))) return { state: 'blocked', detail: 'after the deploy' }
+  if (interruptedBroadcast('DeployTimelock.s.sol'))
+    return { state: 'next', detail: 'INTERRUPTED: a previous broadcast did not land; forge can resume it' }
   return { state: 'next', detail: 'deploy the Timelock' }
 }
 
-async function timelockRun(): Promise<void> {
-  heading('TIMELOCK — DeployTimelock from the deployer (runbook §4.4)', [
-    `One contract: a 24h-delay Timelock whose only admin, proposer and canceller is the Safe ${SAFE}.`,
-    'Anyone may execute a ready operation. Governance from here on goes Safe → Timelock → protocol.',
-  ])
-  const env = { ...forgeEnv, SAFE_ADDRESS: SAFE }
-  const sim = forgeScript('script/DeployTimelock.s.sol', [], false)
-  if ((await run('forge', sim, { env, show: showForge(sim) })) !== 0)
-    return bad('the simulation failed')
-  if (!(await confirmWord('timelock', 'Broadcast DeployTimelock?')))
-    return say('  stopped; nothing was sent.')
-  const args = forgeScript('script/DeployTimelock.s.sol', [], true)
-  const stop = watchSender(2, 6000)
-  const code = await run('forge', args, { env, show: showForge(args) })
-  stop()
-  if (code !== 0) return bad(`forge exited ${code}`)
+async function timelockReadBack(): Promise<void> {
   const log = broadcastLog('DeployTimelock.s.sol')
   printReceipts(log)
   const t = log?.receipts.find((r) => r.contractAddress)?.contractAddress as Address | undefined
@@ -763,6 +788,39 @@ async function timelockRun(): Promise<void> {
   ok(`Timelock ${addr(t)}, delay ${delay}s`)
 }
 
+async function timelockRun(): Promise<void> {
+  heading('TIMELOCK — DeployTimelock from the deployer (runbook §4.4)', [
+    `One contract: a 24h-delay Timelock whose only admin, proposer and canceller is the Safe ${SAFE}.`,
+    'Anyone may execute a ready operation. Governance from here on goes Safe → Timelock → protocol.',
+  ])
+  const env = { ...forgeEnv, SAFE_ADDRESS: SAFE }
+  if (interruptedBroadcast('DeployTimelock.s.sol')) {
+    warn('a previous DeployTimelock broadcast did not finish sending every transaction.')
+    say('    forge can resume the run it was in the middle of, from its own broadcast log.')
+    if (!(await confirmWord('resume', 'Resume the interrupted DeployTimelock broadcast?'))) return
+    const args = [...forgeScript('script/DeployTimelock.s.sol', [], true), '--resume']
+    const stop = watchSender(2, 6000)
+    const code = await run('forge', args, { env, show: showForge(args) })
+    stop()
+    if (code !== 0) return bad(`forge exited ${code}; run the console again to see where it stands`)
+    return timelockReadBack()
+  }
+  const sim = forgeScript('script/DeployTimelock.s.sol', [], false)
+  if ((await run('forge', sim, { env, show: showForge(sim) })) !== 0)
+    return bad('the simulation failed')
+  if (!(await confirmWord('timelock', 'Broadcast DeployTimelock?')))
+    return say('  stopped; nothing was sent.')
+  const args = forgeScript('script/DeployTimelock.s.sol', [], true)
+  const stop = watchSender(2, 6000)
+  const code = await run('forge', args, { env, show: showForge(args) })
+  stop()
+  if (code !== 0)
+    return bad(
+      `forge exited ${code}. Run the console again: it will see what landed and offer to resume.`,
+    )
+  return timelockReadBack()
+}
+
 // ── governed batches (5 and 7) ──
 
 async function governedStatus(
@@ -770,7 +828,7 @@ async function governedStatus(
   effectDone: () => Promise<boolean>,
   blocked: () => Promise<string | undefined>,
 ): Promise<Status> {
-  const t = launchState().timelock
+  const t = await timelockAddress()
   if (!t || !b) return { state: 'blocked', detail: 'after the Timelock' }
   const why = await blocked()
   if (why) return { state: 'blocked', detail: why }
@@ -786,7 +844,7 @@ async function governedStatus(
 }
 
 async function governedRun(b: Batch, title: string, what: string[]): Promise<void> {
-  const t = launchState().timelock as Address
+  const t = (await timelockAddress()) as Address
   heading(title, what)
   const data = executionData(b)
   const proposeData = encodeFunctionData({
@@ -908,7 +966,7 @@ async function registriesOwnedByTimelock(r: DeployRecord, t: Address): Promise<b
 
 async function requestStatus(): Promise<Status> {
   const r = record()
-  const t = launchState().timelock
+  const t = await timelockAddress()
   return governedStatus(
     r && handoverBatch(r),
     async () => !!r && !!t && (await registriesOwnedByTimelock(r, t)),
@@ -933,16 +991,21 @@ async function requestRun(): Promise<void> {
 
 async function completeStatus(): Promise<Status> {
   const r = record()
-  const t = launchState().timelock
+  const t = await timelockAddress()
   if (!r || !t) return { state: 'blocked', detail: 'after the Timelock' }
   if (await registriesOwnedByTimelock(r, t))
     return { state: 'done', detail: 'the Timelock owns every registry' }
   const op = await operation(t, handoverBatch(r))
   if (op.state !== 3) return { state: 'blocked', detail: 'after part 1 executes' }
   const left = (await handoverExpiry(r, t)) - (await now())
-  return left > 0n
-    ? { state: 'next', detail: `complete it within ${duration(left)}` }
-    : { state: 'blocked', detail: 'EXPIRED: the 48h window passed; the request must be made again' }
+  if (left <= 0n)
+    return { state: 'blocked', detail: 'EXPIRED: the 48h window passed; the request must be made again' }
+  if (interruptedBroadcast('MigrateOwnership.s.sol'))
+    return {
+      state: 'next',
+      detail: `INTERRUPTED: a previous broadcast did not land; forge can resume it (${duration(left)} left)`,
+    }
+  return { state: 'next', detail: `complete it within ${duration(left)}` }
 }
 
 async function handoverExpiry(r: DeployRecord, t: Address): Promise<bigint> {
@@ -998,9 +1061,17 @@ function migrationEnv(r: DeployRecord, t: Address): NodeJS.ProcessEnv {
   return out
 }
 
+async function completeReadBack(env: NodeJS.ProcessEnv): Promise<void> {
+  printReceipts(broadcastLog('MigrateOwnership.s.sol'))
+  const v = ['script', 'script/MigrateOwnership.s.sol', '--sig', 'verify()', '--rpc-url', RPC]
+  if ((await run('forge', v, { env, show: showForge(v) })) !== 0)
+    return bad('verify() failed against the chain')
+  ok('ownership verified against the chain')
+}
+
 async function completeRun(): Promise<void> {
   const r = record() as DeployRecord
-  const t = launchState().timelock as Address
+  const t = (await timelockAddress()) as Address
   const left = (await handoverExpiry(r, t)) - (await now())
   heading(
     'HANDOVER, PART 2 — the deployer hands everything to the Timelock (runbook §4.5, phase 2)',
@@ -1012,6 +1083,19 @@ async function completeRun(): Promise<void> {
     ],
   )
   const env = migrationEnv(r, t)
+  if (interruptedBroadcast('MigrateOwnership.s.sol')) {
+    warn('a previous MigrateOwnership broadcast did not finish sending every transaction.')
+    say('    forge can resume the run it was in the middle of, from its own broadcast log: it')
+    say('    resends only what did not land, never re-simulating the steps already on chain (some')
+    say('    of which, like transferProtocolRole, would revert a second time from the deployer).')
+    if (!(await confirmWord('resume', 'Resume the interrupted MigrateOwnership broadcast?'))) return
+    const args = [...forgeScript('script/MigrateOwnership.s.sol', [], true), '--resume']
+    const stop = watchSender(0, 8000)
+    const code = await run('forge', args, { env, show: showForge(args) })
+    stop()
+    if (code !== 0) return bad(`forge exited ${code}; run the console again to see where it stands`)
+    return completeReadBack(env)
+  }
   const sim = forgeScript('script/MigrateOwnership.s.sol', [], false)
   if ((await run('forge', sim, { env, show: showForge(sim) })) !== 0)
     return bad('the simulation failed')
@@ -1021,12 +1105,11 @@ async function completeRun(): Promise<void> {
   const stop = watchSender(0, 8000)
   const code = await run('forge', args, { env, show: showForge(args) })
   stop()
-  if (code !== 0) return bad(`forge exited ${code}`)
-  printReceipts(broadcastLog('MigrateOwnership.s.sol'))
-  const v = ['script', 'script/MigrateOwnership.s.sol', '--sig', 'verify()', '--rpc-url', RPC]
-  if ((await run('forge', v, { env, show: showForge(v) })) !== 0)
-    return bad('verify() failed against the chain')
-  ok('ownership verified against the chain')
+  if (code !== 0)
+    return bad(
+      `forge exited ${code}. Run the console again: it will see what landed and offer to resume.`,
+    )
+  return completeReadBack(env)
 }
 
 // ── 7. tithe ──
@@ -1042,7 +1125,7 @@ async function titheOn(r: DeployRecord): Promise<boolean> {
 
 async function titheStatus(): Promise<Status> {
   const r = record()
-  const t = launchState().timelock
+  const t = await timelockAddress()
   return governedStatus(
     r && titheBatch(r),
     async () => !!r && (await titheOn(r)),
@@ -1177,7 +1260,7 @@ async function siteRun(): Promise<void> {
 // ── 9. validate ──
 
 async function validateRun(): Promise<void> {
-  const t = launchState().timelock
+  const t = await timelockAddress()
   heading('VALIDATE — ValidateMainnet reads the live deploy back (runbook §4.6.1)', [
     'Read-only. Registries at their salt addresses, the preset ladder, the Timelock and its roles, every',
     'owner, and every roster vault. Run it after the handover, after any governed change, and before',
