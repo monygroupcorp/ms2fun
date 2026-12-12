@@ -57,6 +57,7 @@
 }
 
 .title {
+  composes: displayTitle from '../styles/layout.module.css';
   font-family: var(--brand-font-display);
   font-size: var(--font-size-h1);
   font-weight: var(--font-weight-bold);

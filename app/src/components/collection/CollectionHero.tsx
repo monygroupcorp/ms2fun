@@ -84,7 +84,9 @@ export function CollectionHero({
         <p className={styles.kicker}>
           Collections{status ? ` / ${status}` : ''} · {activeNetworkName}
         </p>
-        <h1 className={styles.title}>{title}</h1>
+        <h1 className={styles.title} title={title}>
+          {title}
+        </h1>
         <p className={styles.by}>
           by{' '}
           <Link href={`/profile/${card.creator}`} className={styles.byLink}>

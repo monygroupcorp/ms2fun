@@ -233,7 +233,9 @@ function EditionDetail({ instance, id }: EditionDetailProps) {
         {/* The wall label — identity is the NUMBER, so the counter leads. */}
         <div className={styles.label}>
           <header className={styles.header}>
-            <h1 className={`ed-title ${styles.title}`}>{title}</h1>
+            <h1 className={`ed-title ${styles.title}`} title={title}>
+              {title}
+            </h1>
             <ShareLink
               url={canonicalShareUrl(collectionRoutePath(chainId, slug, `/edition/${edition.id}`))}
             />
