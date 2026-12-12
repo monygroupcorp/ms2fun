@@ -22,9 +22,7 @@ import { ICurationRegistry } from "./interfaces/ICurationRegistry.sol";
  *      who assembled it.
  */
 contract CurationRegistry is ICurationRegistry {
-    // ┌─────────────────────────┐
-    // │      Custom Errors      │
-    // └─────────────────────────┘
+    // ============ Custom Errors ============
 
     error InvalidURI();
     error UnknownCuration();
@@ -32,9 +30,7 @@ contract CurationRegistry is ICurationRegistry {
     error NotEditor();
     error InvalidCollaborator();
 
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     /// @dev Ids are dense and 1-based, so id 0 is always "no curation" and needs no sentinel.
     uint256 private _count;
@@ -43,9 +39,7 @@ contract CurationRegistry is ICurationRegistry {
     mapping(uint256 => mapping(address => bool)) private _collaborators;
     mapping(address => uint256[]) private _byCurator;
 
-    // ┌─────────────────────────┐
-    // │        Modifiers        │
-    // └─────────────────────────┘
+    // ============ Modifiers ============
 
     modifier known(uint256 id) {
         _requireKnown(id);
@@ -56,9 +50,7 @@ contract CurationRegistry is ICurationRegistry {
         if (id == 0 || id > _count) revert UnknownCuration();
     }
 
-    // ┌─────────────────────────┐
-    // │     Write Functions     │
-    // └─────────────────────────┘
+    // ============ Write Functions ============
 
     /// @inheritdoc ICurationRegistry
     function createCuration(string calldata uri) external returns (uint256 id) {
@@ -109,9 +101,7 @@ contract CurationRegistry is ICurationRegistry {
         emit CurationCollaboratorSet(id, collaborator, allowed);
     }
 
-    // ┌─────────────────────────┐
-    // │      Read Functions     │
-    // └─────────────────────────┘
+    // ============ Read Functions ============
 
     /// @inheritdoc ICurationRegistry
     function totalCurations() external view returns (uint256) {

@@ -114,9 +114,7 @@ interface ICarveParamsSource {
  * @notice AMM-agnostic ERC404 bonding token. Graduation delegates to an ILiquidityDeployerModule.
  */
 contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGraduationSkipNFTTarget {
-    // ┌─────────────────────────┐
-    // │         Types           │
-    // └─────────────────────────┘
+    // ============ Types ============
 
     /// @dev Factory-computed from profile + nftCount.
     struct BondingParams {
@@ -138,9 +136,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         address weth;
     }
 
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ============ State Variables ============
     // All instance state lives in the shared `ERC404BondingStorage` base so `ERC404BondingOps`
     // inherits a byte-identical layout and runs in this instance's storage under delegatecall.
     // Declare no state var here.
@@ -159,9 +155,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
     // and `ModuleSet` are declared in `ERC404BondingStorage`: their emitters run on the Ops side and
     // emit from this instance's address under delegatecall.
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ============ Constructor ============
 
     /// @param ops The shared, immutable `ERC404BondingOps` delegatecall target for the externalized
     ///        reroll body. Deployed BEFORE the master and passed here; non-upgradeable (no setter).
@@ -177,9 +171,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         _ops = ops;
     }
 
-    // ┌─────────────────────────┐
-    // │      Initialize         │
-    // └─────────────────────────┘
+    // ============ Initialize ============
 
     /**
      * @notice Initialize a clone instance. Called by factory immediately after cloning.
@@ -382,9 +374,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         if (!ok) revert FreeMintFailed();
     }
 
-    // ┌─────────────────────────┐
-    // │    Owner Functions      │
-    // └─────────────────────────┘
+    // ============ Owner Functions ============
 
     // `_requireOwnerOrAgent()` lives in the shared `ERC404BondingStorage` base so the Ops side and
     // this contract compile the identical gate.
@@ -455,9 +445,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         if (!ok) revert WithdrawDustFailed();
     }
 
-    // ┌─────────────────────────┐
-    // │   Staking Functions     │
-    // └─────────────────────────┘
+    // ============ Staking Functions ============
     // All three bodies live in `ERC404BondingOps` behind the discard-returndata trampoline.
     // `msg.sender` is preserved under `delegatecall`, so every staker-keyed module call
     // (`recordStake` / `recordUnstake` / `computeClaim`) is keyed to the caller, and the ETH payout
@@ -484,9 +472,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         if (!ok) revert ClaimRewardsFailed();
     }
 
-    // ┌─────────────────────────┐
-    // │    Buy/Sell Functions   │
-    // └─────────────────────────┘
+    // ============ Buy/Sell Functions ============
 
     // slither-disable-next-line reentrancy-benign,reentrancy-no-eth,timestamp
     function buyBonding(
@@ -601,9 +587,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         emit BondingSale(msg.sender, amount, netRefund, false);
     }
 
-    // ┌─────────────────────────┐
-    // │   Reroll Functionality  │
-    // └─────────────────────────┘
+    // ============ Reroll Functionality ============
 
     /// @notice Reroll selected NFTs. The body lives in the immutable `ERC404BondingOps` and is reached
     ///         by a discard-returndata delegatecall, so it runs in this instance's storage context.
@@ -621,9 +605,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         if (!ok) revert RerollFailed();
     }
 
-    // ┌─────────────────────────┐
-    // │   Token Tiers           │
-    // └─────────────────────────┘
+    // ============ Token Tiers ============
 
     /// @notice Mint up: convert `w_N` units' worth of holdings into one tier-N band NFT.
     /// @dev Same trampoline shape as reroll: the body lives in `ERC404BondingOps` and runs in this
@@ -710,9 +692,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         return (bandNextFree[idx] - tierBands[idx].idStart) - bandFreed[idx].length;
     }
 
-    // ┌─────────────────────────┐
-    // │  Liquidity Deployment   │
-    // └─────────────────────────┘
+    // ============ Liquidity Deployment ============
 
     /**
      * @notice Deploy liquidity via the pluggable ILiquidityDeployerModule, optionally taking the
@@ -790,9 +770,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         return TYPE_ERC404;
     }
 
-    // ┌─────────────────────────┐
-    // │   DN404 Overrides        │
-    // └─────────────────────────┘
+    // ============ DN404 Overrides ============
 
     function name() public view override returns (string memory) {
         return _name;

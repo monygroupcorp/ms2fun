@@ -17,9 +17,7 @@ import { IENSResolver } from "./interfaces/IENSResolver.sol";
  *        - FrontendRegistry = controller (calls setContenthash on resolver)
  */
 contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
-    // ┌─────────────────────────┐
-    // │      Custom Errors      │
-    // └─────────────────────────┘
+    // ============ Custom Errors ============
 
     error InvalidAddress();
     error AlreadyManaged();
@@ -27,9 +25,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
     error NodeNotManaged();
     error InvalidReleaseId();
 
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     bool private _initialized;
 
@@ -47,9 +43,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
     /// @notice Whether a node is currently managed
     mapping(bytes32 => bool) public isEnsNode;
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ============ Constructor ============
 
     constructor() {
         _initializeOwner(msg.sender);
@@ -64,9 +58,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
         ensResolver = IENSResolver(_ensResolver);
     }
 
-    // ┌─────────────────────────┐
-    // │   ENS Name Management   │
-    // └─────────────────────────┘
+    // ============ ENS Name Management ============
 
     function addEnsName(bytes32 node) external onlyOwner {
         if (isEnsNode[node]) revert AlreadyManaged();
@@ -92,9 +84,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
         emit EnsNameRemoved(node);
     }
 
-    // ┌─────────────────────────┐
-    // │     Release Management  │
-    // └─────────────────────────┘
+    // ============ Release Management ============
 
     /**
      * @notice Publish a new frontend release and deploy it to specified ENS nodes.
@@ -173,9 +163,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
         emit NodeUpdated(node, releaseId);
     }
 
-    // ┌─────────────────────────┐
-    // │      View Functions     │
-    // └─────────────────────────┘
+    // ============ View Functions ============
 
     function releaseCount() external view returns (uint256) {
         return _releases.length;

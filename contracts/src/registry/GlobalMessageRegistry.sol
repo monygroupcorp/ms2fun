@@ -16,9 +16,7 @@ import { IGlobalMessageRegistry } from "./interfaces/IGlobalMessageRegistry.sol"
  *      UUPS upgradeable. Owner is the Safe multisig via Timelock.
  */
 contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
-    // ┌─────────────────────────┐
-    // │      Custom Errors      │
-    // └─────────────────────────┘
+    // ============ Custom Errors ============
 
     error InvalidAddress();
     error InstanceMustBeCaller();
@@ -27,9 +25,7 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
     error NoETHToWithdraw();
     error ValueMismatch();
 
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     bool private _initialized;
     uint256 public messageCount;
@@ -41,9 +37,7 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
     ///      Appended after `masterRegistry` to preserve the UUPS storage layout.
     uint256 public postThreshold;
 
-    // ┌─────────────────────────┐
-    // │         Events          │
-    // └─────────────────────────┘
+    // ============ Events ============
 
     event MessagePosted(
         uint256 indexed messageId,
@@ -61,9 +55,7 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
     event ETHWithdrawn(address indexed to, uint256 amount);
     event PostThresholdSet(uint256 threshold);
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ============ Constructor ============
 
     constructor() {
         _initializeOwner(msg.sender);
@@ -78,9 +70,7 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
         masterRegistry = IMasterRegistry(_masterRegistry);
     }
 
-    // ┌─────────────────────────┐
-    // │    Write Functions      │
-    // └─────────────────────────┘
+    // ============ Write Functions ============
 
     /**
      * @notice Post a message on behalf of a user, called by an instance during an action
@@ -161,9 +151,7 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
         messageCount = id;
     }
 
-    // ┌─────────────────────────┐
-    // │   Configuration         │
-    // └─────────────────────────┘
+    // ============ Configuration ============
 
     function setMasterRegistry(address _masterRegistry) external onlyOwner {
         if (_masterRegistry == address(0)) revert InvalidAddress();
@@ -186,9 +174,7 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
         emit ETHWithdrawn(msg.sender, balance);
     }
 
-    // ┌─────────────────────────┐
-    // │   Internal              │
-    // └─────────────────────────┘
+    // ============ Internal ============
 
     function _post(address instance, address sender, bytes calldata messageData, uint256 value) internal {
         (uint8 messageType, uint256 refId, bytes32 actionRef, bytes32 metadata, string memory content) =

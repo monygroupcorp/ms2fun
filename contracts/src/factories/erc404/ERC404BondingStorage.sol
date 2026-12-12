@@ -183,9 +183,7 @@ interface IStakingTotals {
  *         boundary.
  */
 abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     bool internal _initialized;
 
@@ -378,9 +376,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
         return unit;
     }
 
-    // ┌──────────────────────────────────────────────────┐
-    // │       Staking-liability debit (shared)           │
-    // └──────────────────────────────────────────────────┘
+    // ============ Staking-liability debit (shared) ============
 
     /// @dev Debit the staking-liability reserve by ETH actually paid to a staker, clamped so it can
     ///      never underflow (the reserve is a conservative over-estimate; a payout may exceed the
@@ -390,9 +386,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
         stakingReserve = amount >= stakingReserve ? 0 : stakingReserve - amount;
     }
 
-    // ┌──────────────────────────────────────────────────┐
-    // │       Config auth gate (shared)                  │
-    // └──────────────────────────────────────────────────┘
+    // ============ Config auth gate (shared) ============
 
     /// @notice Authorize the caller for a non-custodial config/lifecycle action: the owner always,
     ///         or a platform-vetted agent when this instance has agent delegation enabled. Value-
@@ -409,9 +403,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
         revert Unauthorized();
     }
 
-    // ┌──────────────────────────────────────┐
-    // │       Band lookup (shared)           │
-    // └──────────────────────────────────────┘
+    // ============ Band lookup (shared) ============
 
     /// @dev The single band-range walk for this instance. Non-reverting so the three callers each
     ///      pick their own failure mode: `ERC404BondingOps.mintDown` reverts `NotBandId`,
@@ -425,9 +417,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
         }
     }
 
-    // ┌────────────────────────────────────────────────┐
-    // │  Burn-safety hook (shared, hot path)           │
-    // └────────────────────────────────────────────────┘
+    // ============ Burn-safety hook (shared, hot path) ============
     // Declared in the shared base: `_afterNFTTransfers` is an internal DN404 hook, reached by a plain
     // internal jump from `_mint` / `_mintNext` / `_burn` / `_transfer` / `_transferFromNFT`, never
     // through `msg.data`. So the reroll/mintUp trampoline pattern does not apply: under `delegatecall`

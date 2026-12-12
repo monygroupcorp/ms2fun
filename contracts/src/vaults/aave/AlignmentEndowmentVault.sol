@@ -86,9 +86,7 @@ interface IOwnable {
  *      `contracts/audits/2026-09-17-pre-testnet.md` §1.2 (T3) and F5-F7 (§1.4).
  */
 contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
-    // ┌─────────────────────────┐
-    // │      Custom Errors      │
-    // └─────────────────────────┘
+    // ============ Custom Errors ============
     // `AlreadyInitialized()` is inherited from solady Ownable.
     error InvalidAddress();
     error AmountMustBePositive();
@@ -126,9 +124,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     ///      under the floor (see the guard in `_deposit`); it clears when the crunch does.
     error RoundClosePending();
 
-    // ┌─────────────────────────┐
-    // │       Constants         │
-    // └─────────────────────────┘
+    // ============ Constants ============
     uint256 internal constant BPS = 10_000;
     /// @dev Protocol cut: exactly 1% of all yield. No setter.
     uint256 internal constant PROTOCOL_BPS = 100; // 1%
@@ -155,9 +151,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     ///      so `_closeRoundIfPriceCollapsed` withdraws it as corpus rather than leaving it to be read as yield.
     uint256 internal constant MIN_SHARE_PRICE_INVERSE = 1e9;
 
-    // ┌─────────────────────────┐
-    // │         Storage         │
-    // └─────────────────────────┘
+    // ============ Storage ============
     bool private _initialized;
     IStataToken public stataToken; // this clone's Aave position (waEthWETH)
     IWETH public weth;
@@ -238,9 +232,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     uint256 internal _totalYieldToTarget; // Σ target leg routed to the target sink
     uint256 internal _totalProtocolFees; // Σ protocol leg routed to protocolTreasury
 
-    // ┌─────────────────────────┐
-    // │         Events          │
-    // └─────────────────────────┘
+    // ============ Events ============
     event PrincipalDeposited(address indexed benefactor, uint256 amount, uint256 indexed targetId, uint256 timestamp);
     event YieldDistributed(uint256 creatorLeg, uint256 targetLeg, uint256 protocolLeg, uint256 timestamp);
     event YieldClaimed(address indexed benefactor, address indexed recipient, uint256 amount);
@@ -304,9 +296,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         IWETH(_weth).approve(_stataToken, type(uint256).max);
     }
 
-    // ┌─────────────────────────┐
-    // │   Intake (deposit)      │
-    // └─────────────────────────┘
+    // ============ Intake (deposit) ============
 
     /// @inheritdoc IAlignmentVault
     /// @dev Native ETH only (`currency` must be the zero Currency); `msg.value == amount`. Wraps to
@@ -403,9 +393,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         emit PrincipalDeposited(benefactor, amount, targetId, block.timestamp);
     }
 
-    // ┌─────────────────────────┐
-    // │   Yield (harvest)       │
-    // └─────────────────────────┘
+    // ============ Yield (harvest) ============
 
     /// @notice Realize the compounded Aave yield and split it 80 creator / 19 target / 1 protocol.
     ///         Permissionless — it only moves the fixed split to fixed destinations.
@@ -525,9 +513,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         creatorYieldRemainder = pot - cost;
     }
 
-    // ┌─────────────────────────┐
-    // │   Yield claim (creator) │
-    // └─────────────────────────┘
+    // ============ Yield claim (creator) ============
 
     /// @notice Pull-payment: withdraw a benefactor's accrued creator-yield purse in native ETH to the
     ///         benefactor's current owner (the creator). Callable by that owner or an approved platform
@@ -549,9 +535,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return amount;
     }
 
-    // ┌─────────────────────────┐
-    // │   Target fee flush      │
-    // └─────────────────────────┘
+    // ============ Target fee flush ============
 
     /// @notice Deliver the target-leg yield accrued while the target sink was unset to the current sink.
     /// @dev    Permissionless — the destination is always `_targetSink()`, never caller-supplied, so there
@@ -597,9 +581,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return amount;
     }
 
-    // ┌─────────────────────────┐
-    // │   Internal helpers      │
-    // └─────────────────────────┘
+    // ============ Internal helpers ============
 
     /// @dev Where this clone's target leg is owed, resolved at send time from the alignment registry's
     ///      `getCommunityPayout(targetId)` and nowhere else, the same single read the LP vault families do.
@@ -746,9 +728,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         totalPrincipal = value;
     }
 
-    // ┌─────────────────────────┐
-    // │   Admin                 │
-    // └─────────────────────────┘
+    // ============ Admin ============
 
     // There is deliberately no owner-side community-payout setter here. The target sink is the alignment
     // registry's answer alone (see `_targetSink`); the owner pins it there once and the address receiving
@@ -795,9 +775,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         emit Migrated(to, got);
     }
 
-    // ┌─────────────────────────────────────────┐
-    // │  Target-sovereign deployment            │
-    // └─────────────────────────────────────────┘
+    // ============ Target-sovereign deployment ============
 
     /// @notice The ETH-equivalent of the corpus an ambassador may `execute` against: the whole principal
     ///         balance.
@@ -1025,9 +1003,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return amount;
     }
 
-    // ┌─────────────────────────┐
-    // │   Stat surface          │
-    // └─────────────────────────┘
+    // ============ Stat surface ============
 
     /// @notice Live principal across all benefactors — the basis still in the Aave position.
     function totalPrincipalLocked() external view returns (uint256) {
@@ -1093,9 +1069,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return yieldPurse[benefactor] + live;
     }
 
-    // ┌─────────────────────────┐
-    // │   IAlignmentVault views │
-    // └─────────────────────────┘
+    // ============ IAlignmentVault views ============
     // Note: `alignmentToken()` (required by MasterRegistry.registerVault's staticcall) is the
     // auto-generated getter of the public `alignmentToken` storage var above — not in IAlignmentVault.
 
@@ -1171,9 +1145,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return benefactor;
     }
 
-    // ┌─────────────────────────┐
-    // │  Unsupported legacy API │
-    // └─────────────────────────┘
+    // ============ Unsupported legacy API ============
     // Endowment has no tradable shares / per-caller fee claims / delegation. The endowment claim path is
     // `claimYieldPurse()`; yield realization is `harvest()`.
 
