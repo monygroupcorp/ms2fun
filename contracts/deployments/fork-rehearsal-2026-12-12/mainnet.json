@@ -1,0 +1,61 @@
+{
+  "forkRehearsal": {
+    "channel": "mainnet-fork",
+    "forkBlock": "26613703",
+    "stampedAt": "2026-12-12T10:58:18.681Z",
+    "note": "Written against a local mainnet FORK. Every address below the six registries is fork-ephemeral and does not exist on mainnet."
+  },
+  "chainId": 1,
+  "contracts": {
+    "AlignmentHookSwapRouter": "0x165E4AD14d72b869D938b73BF654a26B37bf7747",
+    "AlignmentRegistry": "0x00000000005d8eB87DAb4fF3D6AA9b7c6381FEA3",
+    "AlignmentTargetRequestRegistry": "0x5524B257A9D5Da64a64159dE9bAd5162A86FF21A",
+    "ComponentRegistry": "0x0000000000A0022A42827319bE7F3CD40b5fEF9c",
+    "CurationRegistry": "0xc18C80CBBF64364C87E4afC5b3CB80c997c6bD53",
+    "CurveParamsComputer": "0x0695AfDF98A1d201fd39D6d32f26a99125cA8a1A",
+    "DeployBondEscrow": "0x5b77376DE1020158b95Ef73d841365f0b71f8D18",
+    "DynamicPricingModule": "0x48DD5eF6207f0C15Ab4DE633d859a2F1CF439aAf",
+    "ERC1155Instance": "0x70A5792551Fb66862d6feEd0f591Ebdf9E909c8E",
+    "ERC404BondingInstance": "0x42c86E4dAFc9A8AB24c7748B799905e95359d1ca",
+    "ERC404StakingModule": "0x9de27003cBa94f4441182F3CCc192015990540E4",
+    "FeaturedQueueManager": "0x0000000000D63383941E33A38082FF446712B259",
+    "GlobalMessageRegistry": "0x000000000016f898e9A381d0638c215Df95D3259",
+    "LaunchManager": "0x5339512BF10133fBB863201D82aCCDFa4C9967B2",
+    "MasterRegistry": "0x0000000000666868b0a9eC07fa495Da351718BcE",
+    "MetadataOverlayModule": "0x6B1Bcc07A3dF635A603C3727c98dE1683be43c68",
+    "MetadataResolverRouter": "0x26c5e4e76B8282C39f2f9cA9B33b283a770B1713",
+    "ModuleMerkleGating": "0x6Bc37343E807E659147f34B4e88d6f88501808C6",
+    "ModuleUniV4Deployer": "0x7dA4F72Cfab372f387Ba567b634D5EFe8cB60B5a",
+    "ModuleZAMMDeployer": "0xE825b0e5402a26c325E743e139F31557c55B6Bb3",
+    "ProfileRegistry": "0x72E3DDec5a8741c9D6aAa480AE3b51d640febE1a",
+    "ProtocolTreasury": "0x00000000004C604d01a8A75106e62365B0CA6D18",
+    "QueryAggregator": "0x637E604CC789FfA65da4a1b6C38Ac09d9EEd7f81",
+    "RouteAcquirer": "0x95E4A35f05559fb5D202319534d325c346693276",
+    "SeedAaveVault": "0xb6d21b578d861ACA417E5DB851a36F8e0355d0Eb",
+    "SeedUniVault": "0x557a734d6901154d5FB19E27e97865265f6EEE47",
+    "SeedZammVault": "0xd60F732EfF8D3cDF8486B1c81167E1D91c2645F9",
+    "TokenTierBandResolver": "0x96484Ecd3593076593113Ff90255134CdE47E313",
+    "UniTitheHookFactory": "0x666559c607e4F35b1bBAd29707aDcb37aca322Ed",
+    "UniswapVaultPriceValidator": "0x1F74d0A829670e1C3Aa44d0352eb8E6b8d8387Bc",
+    "V4PriceCheckpoint": "0x028aE2ea8232bB7718E5e704E6405e1598FD36A6",
+    "ZAMMReferenceCheckpointFactory": "0x9A888Ef250A257f7A40006BAe1E5D897b8902dEc",
+    "zQuoter": "0x0180Fe9Ae92Cd04dA670F974DE9d928EA69CfA66",
+    "zRouter": "0x000000000000FB114709235f1ccBFfb925F600e4"
+  },
+  "deployer": "0x000888695d3e361434f67D9dbd110f1A443822b9",
+  "factories": {
+    "AAVE": "0x9bcAe4d1c90b168f0C8A6653E3623aAD5F199162",
+    "ERC1155": "0xb6d4426a4a8Aa02d284A0Af8e2F382c42A43fe04",
+    "ERC404": "0x38702be024Ee6CE378ca616d875729E89763AB9b",
+    "ERC721": "0x9dc5bf125C5aAe6b2577E252c37C9783B2431D03",
+    "UNI": "0x738d890a9A25A7605c9eb7F2767Df4f46CD94ACf",
+    "ZAMM": "0xE34EB706499DD33608783a729e904d796507A017"
+  },
+  "instances": "[]",
+  "uniswap": {
+    "v2Factory": "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f",
+    "v3Factory": "0x1F98431c8aD98523631AE4a59f267346ea31F984",
+    "v4PoolManager": "0x000000000004444c5dc75cB358380D2e3dE08A90"
+  },
+  "vaults": "[{\"address\":\"0x557a734d6901154d5FB19E27e97865265f6EEE47\",\"type\":\"UNIv4\",\"alignmentToken\":\"0x0000000000c5dc95539589fbD24BE07c6C14eCa4\",\"targetId\":1},{\"address\":\"0x00244C094276D8c5f7BEc5C0B4B02614A1E43286\",\"type\":\"UNIv4\",\"alignmentToken\":\"0x98Ed411B8cf8536657c660Db8aA55D9D4bAAf820\",\"targetId\":2},{\"address\":\"0x005Ea2ab1244B6b2F2683eb2a30fa127e5aABAFC\",\"type\":\"UNIv4\",\"alignmentToken\":\"0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C\",\"targetId\":3},{\"address\":\"0xCE213Ea006D1134DAD0edb105f785bb60970994C\",\"type\":\"UNIv4\",\"alignmentToken\":\"0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a\",\"targetId\":4},{\"address\":\"0xF45EAe20e167B1a0B5974485FbAe173949dDa74A\",\"type\":\"UNIv4\",\"alignmentToken\":\"0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED\",\"targetId\":5},{\"address\":\"0xd60F732EfF8D3cDF8486B1c81167E1D91c2645F9\",\"type\":\"ZAMM\",\"alignmentToken\":\"0x0000000000c5dc95539589fbD24BE07c6C14eCa4\",\"targetId\":1},{\"address\":\"0x5C3753C7a59470330a2C78C4D093509517d5bc73\",\"type\":\"ZAMM\",\"alignmentToken\":\"0x98Ed411B8cf8536657c660Db8aA55D9D4bAAf820\",\"targetId\":2},{\"address\":\"0x857A9e7959ad1B1CD3c64e1Ce0be96D297aC03E3\",\"type\":\"ZAMM\",\"alignmentToken\":\"0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C\",\"targetId\":3},{\"address\":\"0x2aC65396f951F30369487e709E0d1763C0f10126\",\"type\":\"ZAMM\",\"alignmentToken\":\"0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a\",\"targetId\":4},{\"address\":\"0x9318202215768F582b92947C90Cb2d46365Eb6d2\",\"type\":\"ZAMM\",\"alignmentToken\":\"0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED\",\"targetId\":5},{\"address\":\"0xb6d21b578d861ACA417E5DB851a36F8e0355d0Eb\",\"type\":\"AaveEndowment\",\"alignmentToken\":\"0x0000000000c5dc95539589fbD24BE07c6C14eCa4\",\"targetId\":1},{\"address\":\"0x57bcA4804e8Be622610bc75D807c0c7E3Ea33129\",\"type\":\"AaveEndowment\",\"alignmentToken\":\"0x98Ed411B8cf8536657c660Db8aA55D9D4bAAf820\",\"targetId\":2},{\"address\":\"0x52D22D256766A9A1969d4C90f54dcc824D58A912\",\"type\":\"AaveEndowment\",\"alignmentToken\":\"0xE0f63A424a4439cBE457D80E4f4b51aD25b2c56C\",\"targetId\":3},{\"address\":\"0xDfF30189D5E3969AD563758B81659AAC64B572BF\",\"type\":\"AaveEndowment\",\"alignmentToken\":\"0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a\",\"targetId\":4},{\"address\":\"0xce607CD466F9231c77B8C781A645c3cDc5ab01E1\",\"type\":\"AaveEndowment\",\"alignmentToken\":\"0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED\",\"targetId\":5}]"
+}
