@@ -2,32 +2,25 @@
 pragma solidity ^0.8.20;
 
 /// @title IFactoryInstance
-/// @notice Minimal interface every factory-deployed instance must implement.
-///         The MasterRegistry verifies vault() and protocolTreasury() at registration time.
+/// @notice Minimal interface every factory-deployed instance MUST implement; the MasterRegistry checks
+///         {vault} and {protocolTreasury} at registration.
 interface IFactoryInstance {
-    /// @notice Returns the vault address this instance is aligned to
-    /// @return The vault contract address (must be non-zero and deployed)
+    /// @dev Returns the vault this instance is aligned to; non-zero and deployed.
     function vault() external view returns (address);
 
-    /// @notice Returns the protocol treasury address for fee routing
-    /// @return The treasury contract address (must be non-zero)
+    /// @dev Returns the protocol treasury fees route to; non-zero.
     function protocolTreasury() external view returns (address);
 
-    /// @notice Returns the instance creator (Ownable owner), the address every creator-facing payout leg
-    ///         pays. Declared here so a shared module can read the creator back through the instance.
-    /// @return The creator address
+    /// @dev Returns the instance creator (its Ownable owner), whom every creator-facing payout leg pays.
     function owner() external view returns (address);
 
-    /// @notice Returns the global message registry address
-    /// @return The registry contract address
+    /// @dev Returns the global message registry.
     function getGlobalMessageRegistry() external view returns (address);
 
-    /// @notice Migrate this instance to a new vault (must share the same alignment target)
-    /// @dev Only callable by instance owner. Updates active vault and appends to registry array.
-    /// @param newVault Address of the new registered vault to migrate to
+    /// @dev Migrates this instance to registered vault `newVault`, which shares its alignment target.
+    ///      Owner-only. The registry appends it to the instance's vault list.
     function migrateVault(address newVault) external;
 
-    /// @notice Claim fees from all vault positions this instance has ever held
-    /// @dev Iterates the registry vault array and calls claimFees() on each
+    /// @dev Claims fees from every vault this instance has held, per the registry's vault list.
     function claimAllFees() external;
 }

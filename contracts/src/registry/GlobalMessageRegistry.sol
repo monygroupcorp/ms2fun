@@ -6,15 +6,14 @@ import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
 import { IMasterRegistry } from "../master/interfaces/IMasterRegistry.sol";
 import { IGlobalMessageRegistry } from "./interfaces/IGlobalMessageRegistry.sol";
 
-/**
- * @title GlobalMessageRegistry
- * @notice Standalone social layer (post/reply/quote/react) decoupled from trade execution.
- * @dev Two entry points:
- *      - postForAction: called by registered instances to forward user messages atomically with actions
- *      - post: called directly by users, instance acts as channel
- *      All message data is emitted via events for off-chain indexing.
- *      UUPS upgradeable. Owner is the Safe multisig via Timelock.
- */
+/// @title GlobalMessageRegistry
+/// @notice Social layer (post, reply, quote, react) whose messages live only in {MessagePosted} events.
+///
+/// @dev Note:
+/// - {postForAction} is for instances from an approved factory, forwarding a user's message with a
+///   trade; {post} and {postBatch} are open to anyone, with any address as the channel.
+/// - Nothing is filtered on chain; `postThreshold` is a display-side lever for the indexer.
+/// - UUPS upgradeable; the owner is the Safe multisig via Timelock.
 contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
     // ============ Custom Errors ============
 
@@ -31,10 +30,9 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
     uint256 public messageCount;
     IMasterRegistry public masterRegistry;
 
-    /// @notice Spam lever. The feed indexes only posts whose attached `value` meets this threshold.
-    /// @dev Display-side filter ONLY — posting below it is NOT rejected on-chain (the chain stays
-    ///      censorship-resistant; raising the lever just hides cheap posts from the feed). Owner-set.
-    ///      Appended after `masterRegistry` to preserve the UUPS storage layout.
+    /// @dev Minimum attached `value` for the feed to index a post. Not enforced on chain.
+    ///
+    ///      Note: MUST stay after `masterRegistry` in the UUPS storage layout.
     uint256 public postThreshold;
 
     // ============ Events ============
@@ -72,13 +70,9 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
 
     // ============ Write Functions ============
 
-    /**
-     * @notice Post a message on behalf of a user, called by an instance during an action
-     * @dev Auth: msg.sender must be a registered instance, and instance == msg.sender
-     * @param sender The user performing the action
-     * @param instance The instance forwarding the message (must be msg.sender)
-     * @param messageData ABI-encoded (uint8 messageType, uint256 refId, bytes32 actionRef, bytes32 metadata, string content)
-     */
+    /// @dev Posts `messageData`, ABI-encoded `(uint8, uint256, bytes32, bytes32, string)`, for `sender`
+    ///      on channel `instance`. Reverts {InstanceMustBeCaller} unless `instance == msg.sender`, and
+    ///      {NotFromApprovedFactory} for an instance not from an approved factory.
     function postForAction(address sender, address instance, bytes calldata messageData) external payable override {
         if (instance != msg.sender) revert InstanceMustBeCaller();
         if (!masterRegistry.isInstanceFromApprovedFactory(msg.sender)) revert NotFromApprovedFactory();
@@ -87,16 +81,9 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
         _post(instance, sender, messageData, msg.value);
     }
 
-    /**
-     * @notice Post a message directly as a user — any address acts as channel
-     * @dev No auth on `instance` — any address is a valid channel. Indexer decides display.
-     * @param instance The channel address (registered instance, EOA, or any address)
-     * @param messageType Message type tag — see {MessageTypes} (src/libraries/MessageTypes.sol) for the canonical values
-     * @param refId Message ID being replied to / quoted / reacted to (0 for POST)
-     * @param actionRef Opaque reference for frontend (e.g., trade hash)
-     * @param metadata Opaque metadata for frontend
-     * @param content Message text
-     */
+    /// @dev Posts `content` from `msg.sender` on channel `instance`, any address. `messageType` takes
+    ///      a {MessageTypes} value; `refId` is the message replied to, quoted or reacted to (0 for a post).
+    ///      Emits a {MessagePosted} event.
     function post(
         address instance,
         uint8 messageType,
@@ -120,12 +107,8 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
         string content;
     }
 
-    /**
-     * @notice Batch multiple posts in a single transaction
-     * @dev All posts are attributed to msg.sender. Useful for batching reactions,
-     *      replies, and posts accumulated during a browsing session.
-     * @param posts Array of post parameters
-     */
+    /// @dev Posts every one of `posts` from `msg.sender`. Reverts {EmptyBatch} on none, {ValueMismatch}
+    ///      unless the per-post values sum to `msg.value`.
     function postBatch(PostParams[] calldata posts) external payable {
         uint256 len = posts.length;
         if (len == 0) revert EmptyBatch();
@@ -146,7 +129,6 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
                 posts[i].content
             );
         }
-        // Per-post values must account for exactly the ETH sent — no over/under-payment.
         if (valueSum != msg.value) revert ValueMismatch();
         messageCount = id;
     }
@@ -159,8 +141,7 @@ contract GlobalMessageRegistry is SafeOwnableUUPS, IGlobalMessageRegistry {
         emit MasterRegistrySet(_masterRegistry);
     }
 
-    /// @notice Raise/lower the spam lever. Feed indexes only posts with `value >= postThreshold`.
-    /// @dev Display-side filter; does not gate posting on-chain. Held on-chain as the single source of truth.
+    /// @dev Sets `postThreshold` to `v`. Owner-only. Emits a {PostThresholdSet} event.
     function setPostThreshold(uint256 v) external onlyOwner {
         postThreshold = v;
         emit PostThresholdSet(v);
