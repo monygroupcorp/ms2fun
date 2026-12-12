@@ -12,7 +12,7 @@ import { Currency } from "v4-core/types/Currency.sol";
 /// - A vault credits the `benefactor` it is given, not `msg.sender`.
 /// - `vaultType()` is non-empty and classifies the vault for governance.
 interface IAlignmentVault {
-    // ========== Events ==========
+    // ==== Events ====
 
     /// @dev Emitted when `benefactor` is credited with a contribution of `amount` ETH.
     event ContributionReceived(address indexed benefactor, uint256 amount);
@@ -23,7 +23,7 @@ interface IAlignmentVault {
     /// @dev Emitted when the vault's strategy adds `amount` to its accumulated fees.
     event FeesAccumulated(uint256 amount);
 
-    // ========== Fee Reception ==========
+    // ==== Fee Reception ====
 
     /// @dev Takes a contribution of `amount` in `currency` (native ETH is `address(0)`) and credits it to
     /// `benefactor`. Called by hooks, instances and meta-vaults. Emits a {ContributionReceived} event.
@@ -32,7 +32,7 @@ interface IAlignmentVault {
     /// @dev Accepts native ETH sent directly.
     receive() external payable;
 
-    // ========== Fee Claiming ==========
+    // ==== Fee Claiming ====
 
     /// @dev Pays the caller its share of accumulated fees not yet claimed. Returns the ETH paid.
     /// Emits a {FeesClaimed} event.
@@ -41,7 +41,7 @@ interface IAlignmentVault {
     /// @dev Returns the fees {claimFees} would pay `benefactor` now.
     function calculateClaimableAmount(address benefactor) external view returns (uint256);
 
-    // ========== Share Queries ==========
+    // ==== Share Queries ====
 
     /// @dev Returns `benefactor`'s lifetime contribution in ETH, which never decreases.
     function getBenefactorContribution(address benefactor) external view returns (uint256);
@@ -49,7 +49,7 @@ interface IAlignmentVault {
     /// @dev Returns `benefactor`'s shares, in vault-specific units.
     function getBenefactorShares(address benefactor) external view returns (uint256);
 
-    // ========== Vault Info ==========
+    // ==== Vault Info ====
 
     /// @dev Returns the non-empty vault type identifier governance classifies the vault by.
     function vaultType() external view returns (string memory);
@@ -63,14 +63,14 @@ interface IAlignmentVault {
     /// @dev Returns the shares issued across all benefactors, in vault-specific units.
     function totalShares() external view returns (uint256);
 
-    // ========== Capability Discovery ==========
+    // ==== Capability Discovery ====
 
     /// @dev Returns whether the vault supports `capability`, the `keccak256` of a capability name such as
     /// "YIELD_GENERATION", "GOVERNANCE", "STAKING_ENFORCEMENT", "SHARE_TRANSFER", "MULTI_ASSET" or
     /// "BENEFACTOR_DELEGATION".
     function supportsCapability(bytes32 capability) external view returns (bool);
 
-    // ========== Policy & Compliance ==========
+    // ==== Policy & Compliance ====
 
     /// @dev Returns the vault's policy, ABI-encoded in a vault-specific format; empty bytes means none.
     function currentPolicy() external view returns (bytes memory);
@@ -81,7 +81,7 @@ interface IAlignmentVault {
     /// @dev Emitted when the policy parameter `key` changes to the encoded `value`.
     event VaultPolicyUpdated(bytes32 indexed key, bytes value);
 
-    // ========== Benefactor Delegation ==========
+    // ==== Benefactor Delegation ====
 
     /// @dev Routes the caller's claimed fees to `delegate`; `address(0)` removes the delegation. The
     /// delegate receives fees and holds no shares.

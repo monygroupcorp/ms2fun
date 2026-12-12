@@ -23,7 +23,7 @@ interface IBondInstance {
  *        deadline.
  */
 contract DeployBondEscrow is Ownable, ReentrancyGuard {
-    // ── Errors ──────────────────────────────────────────────────────────────
+    // ==== Errors ====
     error InvalidAddress();
     error OnlyFactory();
     error NoBondValue();
@@ -36,7 +36,7 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
     error NotYetForfeitable();
     error BondTermsOutOfRange();
 
-    // ── Types ───────────────────────────────────────────────────────────────
+    // ==== Types ====
     struct Bond {
         address creator; // recorded refund recipient (the instance's `owner` / creator)
         uint256 amount; // escrowed ETH
@@ -47,7 +47,7 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
         uint32 graceDays; // days, as `graceDays` read at post
     }
 
-    // ── Immutable wiring ──────────────────────────────────────────────────────
+    // ==== Immutable wiring ====
     /// @notice The only address allowed to post bonds — the ERC404 factory choke point.
     address public immutable factory;
 
@@ -55,7 +55,7 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
     ///         rejecting recipient can never strand its bond.
     address public immutable weth;
 
-    // ── Storage ───────────────────────────────────────────────────────────────
+    // ==== Storage ====
     /// @notice Protocol treasury; forfeited bonds are deposited here tagged `BOND_FORFEIT`.
     address public protocolTreasury;
 
@@ -71,7 +71,7 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
     /// @notice instance => escrowed bond record.
     mapping(address => Bond) public bonds;
 
-    // ── Events ──────────────────────────────────────────────────────────────
+    // ==== Events ====
     event BondPosted(address indexed instance, address indexed creator, uint256 amount);
     event BondRefunded(address indexed instance, address indexed creator, uint256 amount);
     event BondForfeited(address indexed instance, address indexed creator, uint256 amount);
@@ -91,7 +91,7 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
         weth = _weth;
     }
 
-    // ── Escrow lifecycle ──────────────────────────────────────────────────────
+    // ==== Escrow lifecycle ====
 
     /// @notice Escrow `msg.value`, exactly `bondAmount`, as the bond for `instance`, refundable to
     ///         `creator`. Factory-only. Reverts if a bond is already posted. Emits {BondPosted}.
@@ -165,7 +165,7 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
         emit BondReleased(instance, creator, amount);
     }
 
-    // ── Owner levers ──────────────────────────────────────────────────────────
+    // ==== Owner levers ====
 
     function setProtocolTreasury(address _treasury) external onlyOwner {
         if (_treasury == address(0)) revert InvalidAddress();

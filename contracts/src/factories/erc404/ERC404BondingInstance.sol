@@ -61,7 +61,7 @@ import { IGatingModule, GatingScope } from "../../gating/IGatingModule.sol";
 import { IERC404StakingModule } from "../../interfaces/IERC404StakingModule.sol";
 import { SafeResolverLib } from "../../metadata/SafeResolverLib.sol";
 
-// ── Errors ────────────────────────────────────────────────────────────────────
+// ==== Errors ====
 // Errors raised by the Ops-side bodies, and the generic per-trampoline errors, are declared in
 // `ERC404BondingStorage.sol` so both sides compile them.
 error BondingNotActive();
@@ -100,7 +100,7 @@ interface ICarveParamsSource {
  * @notice AMM-agnostic ERC404 bonding token. Graduation delegates to an ILiquidityDeployerModule.
  */
 contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGraduationSkipNFTTarget {
-    // ============ Types ============
+    // ==== Types ====
 
     /// @dev Factory-computed from profile + nftCount.
     struct BondingParams {
@@ -122,7 +122,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         address weth;
     }
 
-    // ============ State Variables ============
+    // ==== State Variables ====
     // All instance state lives in `ERC404BondingStorage` so `ERC404BondingOps` shares a
     // byte-identical layout under delegatecall. Declare no state var here.
 
@@ -130,14 +130,14 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
     // the same shared Ops from the master's code.
     address internal immutable _ops;
 
-    // ── Events ────────────────────────────────────────────────────────────────
+    // ==== Events ====
     event BondingSale(address indexed user, uint256 amount, uint256 cost, bool isBuy);
     event BondingFeePaid(address indexed buyer, uint256 feeAmount);
 
     // Events emitted by Ops-side bodies are declared in `ERC404BondingStorage`; under delegatecall
     // they emit from this instance's address.
 
-    // ============ Constructor ============
+    // ==== Constructor ====
 
     /// @dev Sets the shared, immutable `ERC404BondingOps` delegatecall target to `ops` and locks the
     ///      master against initialization. Reverts {InvalidOps} if `ops` carries no code.
@@ -147,7 +147,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         _ops = ops;
     }
 
-    // ============ Initialize ============
+    // ==== Initialize ====
 
     /// @dev Initializes a clone, recording `msg.sender` as `factory` and linking the DN404 `mirror`
     ///      the factory just deployed. First caller wins; reverts {AlreadyInitialized} on a second call.
@@ -193,7 +193,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         _initializeDN404(bonding.maxSupply, address(this), mirror);
     }
 
-    // ── Config trampolines ────────────────────────────────────────────────────────────────────────
+    // ==== Config trampolines ====
     // Every trampoline in this contract follows one shape:
     //   * the body lives in `ERC404BondingOps` and runs in this instance's storage under
     //     `delegatecall`; selector and parameter types match, so raw `msg.data` forwards verbatim;
@@ -306,7 +306,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         if (!ok) revert FreeMintFailed();
     }
 
-    // ============ Owner Functions ============
+    // ==== Owner Functions ====
 
     // slither-disable-next-line low-level-calls,unused-return
     function setBondingOpenTime(uint256) external {
@@ -364,7 +364,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         if (!ok) revert WithdrawDustFailed();
     }
 
-    // ============ Staking Functions ============
+    // ==== Staking Functions ====
 
     /// @dev Stakes the caller's tokens, held by this contract while staked. Reverts {StakeFailed}.
     // slither-disable-next-line low-level-calls,unused-return
@@ -387,7 +387,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         if (!ok) revert ClaimRewardsFailed();
     }
 
-    // ============ Buy/Sell Functions ============
+    // ==== Buy/Sell Functions ====
 
     // slither-disable-next-line reentrancy-benign,reentrancy-no-eth,timestamp
     function buyBonding(
@@ -498,7 +498,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         emit BondingSale(msg.sender, amount, netRefund, false);
     }
 
-    // ============ Reroll Functionality ============
+    // ==== Reroll Functionality ====
 
     /// @dev Rerolls the caller's selected NFTs. Reverts {RerollFailed}.
     // slither-disable-next-line low-level-calls,unused-return
@@ -507,7 +507,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         if (!ok) revert RerollFailed();
     }
 
-    // ============ Token Tiers ============
+    // ==== Token Tiers ====
 
     /// @dev Converts `w_N` units' worth of holdings into one tier-N band NFT. Reverts {TierOpFailed}.
     // slither-disable-next-line low-level-calls,unused-return
@@ -577,7 +577,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         return (bandNextFree[idx] - tierBands[idx].idStart) - bandFreed[idx].length;
     }
 
-    // ============ Liquidity Deployment ============
+    // ==== Liquidity Deployment ====
 
     /// @dev Graduates through the `ILiquidityDeployerModule`, taking `carveRequestBps` of the
     ///      protocol carve allowance for the creator (0 takes none). Owner or delegated agent, not
@@ -617,13 +617,13 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         return ICarveParamsSource(factory).effectiveCarveEth(raise, declared, carveRequestBps);
     }
 
-    // ── IInstanceLifecycle ─────────────────────────────────────────────────────
+    // ==== IInstanceLifecycle ====
 
     function instanceType() external pure override returns (bytes32) {
         return TYPE_ERC404;
     }
 
-    // ============ DN404 Overrides ============
+    // ==== DN404 Overrides ====
 
     function name() public view override returns (string memory) {
         return _name;

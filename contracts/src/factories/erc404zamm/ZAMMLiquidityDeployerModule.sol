@@ -49,8 +49,8 @@ interface IZAMM {
 ///
 /// @dev Note:
 /// - Invariant: the graduation LP shares are minted to the instance and permanently locked. Neither
-///   this module nor the instance has any path that transfers, burns or removes them. This MUST NOT
-///   change. Pinned by `test/factories/LpLockInvariant.t.sol`.
+///   this module nor the instance has any path that transfers, burns or removes them, pinned by
+///   `test/factories/LpLockInvariant.t.sol`.
 /// - The graduated pool is untaxed: `feeOrHook` is a plain LP fee with no alignment hook.
 /// - Invariant: de-curation may destroy value but MUST NOT transfer it to the protocol. No
 ///   `isVaultRegistered`-false branch routes to `protocolTreasury`.
@@ -355,7 +355,7 @@ contract ZAMMLiquidityDeployerModule is ILiquidityDeployerModule, Ownable {
 
     receive() external payable { }
 
-    // ── IComponentModule ───────────────────────────────────────────────────────
+    // ==== IComponentModule ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;

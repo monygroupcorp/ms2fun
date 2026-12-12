@@ -48,7 +48,7 @@ interface IZAMMReferenceCheckpoint {
 ///   `MasterRegistryV1.setAlignmentRegistry` for vaults that resolve the registry live.
 /// - De-curation ({deactivateAlignmentTarget}) is one-way and does not block payout setting or rotation.
 contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
-    // ── Custom Errors ──
+    // ==== Custom Errors ====
     error InvalidAddress();
     error InvalidTitle();
     error NoAssets();
@@ -73,7 +73,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     error CommunityPayoutAlreadySet();
     error CommunityPayoutNotSet();
 
-    // ── Events ──
+    // ==== Events ====
     /// @dev A caller asked the protocol to deploy a curated vault for `token` under `targetId`.
     /// Informational only: it grants no authority and creates no vault.
     event VaultRequested(uint256 indexed targetId, address indexed token, address indexed requester);
@@ -110,7 +110,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     /// a pool id is read from. `address(0)` disables kind 2.
     address public immutable v4Checkpoint;
 
-    // ── State ──
+    // ==== State ====
     bool private _initialized;
     uint256 public nextAlignmentTargetId;
     mapping(uint256 => AlignmentTarget) public alignmentTargets;
@@ -120,7 +120,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     mapping(address => uint256[]) public tokenToTargetIds;
     mapping(uint256 => address) public communityPayout;
 
-    // ── Appended storage ──
+    // ==== Appended storage ====
     // Layout pinned by AlignmentRegistryUpgrade.t.sol.
     mapping(uint256 => mapping(address => AcquireRoute)) internal acquireRoutes;
 
@@ -148,7 +148,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         _setOwner(_owner);
     }
 
-    // ============ Authorization ============
+    // ==== Authorization ====
 
     /// @dev Passes if the caller is the owner or an ambassador of `targetId`; reverts `Unauthorized` otherwise.
     modifier onlyOwnerOrAmbassador(uint256 targetId) {
@@ -156,7 +156,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         _;
     }
 
-    // ============ Alignment Target Functions ============
+    // ==== Alignment Target Functions ====
 
     function registerAlignmentTarget(
         string memory title,
@@ -254,7 +254,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         emit AlignmentTargetUpdated(targetId);
     }
 
-    // ============ Ambassador Functions ============
+    // ==== Ambassador Functions ====
 
     function addAmbassador(uint256 targetId, address ambassador) external override onlyOwner {
         if (alignmentTargets[targetId].approvedAt == 0) revert TargetNotFound();
@@ -297,7 +297,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return alignmentTargetAmbassadors[targetId].length;
     }
 
-    // ============ Token Lookup ============
+    // ==== Token Lookup ====
 
     function isTokenInTarget(uint256 targetId, address token) external view override returns (bool) {
         AlignmentAsset[] storage assets = alignmentTargetAssets[targetId];
@@ -307,7 +307,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return false;
     }
 
-    // ============ Community Payout ============
+    // ==== Community Payout ====
 
     /// @dev Pins `targetId`'s community `payout`, once. Owner only. Reverts {CommunityPayoutAlreadySet} on a
     /// second call. Emits {CommunityPayoutSet}.
@@ -343,7 +343,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return communityPayout[targetId];
     }
 
-    // ============ Acquire Routing ============
+    // ==== Acquire Routing ====
 
     /// @dev Sets the acquisition `route` for `token` of active target `targetId`. Owner only.
     /// Emits {AcquireRouteSet}.
@@ -390,7 +390,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return false;
     }
 
-    // ============ Reference Pool ============
+    // ==== Reference Pool ====
 
     /// @dev Pins a kind-0 or kind-1 reference pool `ref` for `token` of active target `targetId`. Owner only.
     /// Reverts unless the kind's canonical factory names the pool, its pair is `{token, ETH}`, and it serves

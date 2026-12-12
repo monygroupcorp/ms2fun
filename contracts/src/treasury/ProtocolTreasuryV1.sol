@@ -15,7 +15,7 @@ import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
  *      - Protocol-owned liquidity lives in `ProtocolOwnedLiquidityV1`.
  */
 contract ProtocolTreasuryV1 is SafeOwnableUUPS {
-    // ============ Custom Errors ============
+    // ==== Custom Errors ====
     // Note: AlreadyInitialized() and Unauthorized() are inherited from Ownable
 
     error InvalidAddress();
@@ -24,7 +24,7 @@ contract ProtocolTreasuryV1 is SafeOwnableUUPS {
     error InvalidRecipient();
     error TransferFailed();
 
-    // ============ Revenue Tracking ============
+    // ==== Revenue Tracking ====
 
     // Ordinals are fixed so existing producers (e.g. DeployBondEscrow => BOND_FORFEIT) keep their
     // on-chain source tags. POL_FEES is produced by ProtocolOwnedLiquidityV1, not here.
@@ -64,14 +64,14 @@ contract ProtocolTreasuryV1 is SafeOwnableUUPS {
     // Reserved storage; growth is append-only below slot 8.
     uint256[50] private __gap;
 
-    // ============ Events ============
+    // ==== Events ====
 
     event RevenueReceived(Source indexed source, address indexed from, uint256 amount);
     event ETHWithdrawn(address indexed to, uint256 amount);
     event ERC20Withdrawn(address indexed token, address indexed to, uint256 amount);
     event ERC721Withdrawn(address indexed token, address indexed to, uint256 tokenId);
 
-    // ============ Initialization ============
+    // ==== Initialization ====
 
     function initialize(address _owner) external {
         if (_initialized) revert AlreadyInitialized();
@@ -80,7 +80,7 @@ contract ProtocolTreasuryV1 is SafeOwnableUUPS {
         _setOwner(_owner);
     }
 
-    // ============ Revenue Intake ============
+    // ==== Revenue Intake ====
 
     /// @notice Receive ETH with source attribution
     function deposit(Source source) external payable {
@@ -95,7 +95,7 @@ contract ProtocolTreasuryV1 is SafeOwnableUUPS {
         emit RevenueReceived(Source.OTHER, msg.sender, msg.value);
     }
 
-    // ============ Withdrawals (Owner Only) ============
+    // ==== Withdrawals (Owner Only) ====
 
     function withdrawETH(address to, uint256 amount) external onlyOwner {
         if (to == address(0)) revert InvalidRecipient();
@@ -122,14 +122,14 @@ contract ProtocolTreasuryV1 is SafeOwnableUUPS {
         emit ERC721Withdrawn(token, to, tokenId);
     }
 
-    // ============ ERC721 Receiver ============
+    // ==== ERC721 Receiver ====
 
     /// @notice Accept ERC721 safeTransfer
     function onERC721Received(address, address, uint256, bytes calldata) external pure returns (bytes4) {
         return this.onERC721Received.selector;
     }
 
-    // ============ Views ============
+    // ==== Views ====
 
     function getBalance() external view returns (uint256) {
         return address(this).balance;

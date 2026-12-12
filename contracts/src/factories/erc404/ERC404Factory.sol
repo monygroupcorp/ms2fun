@@ -131,7 +131,7 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
     ///         taken at create.
     address public deployBondEscrow;
 
-    // ── Graduation-carve params ───────────────────────────────────────────────
+    // ==== Graduation-carve params ====
     // The terms the next create is sealed onto (`_carveTermsOf`) and the wizard previews. A deployed
     // collection reads its own seal, never these.
 
@@ -565,7 +565,7 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         }
     }
 
-    // ── Admin ─────────────────────────────────────────────────────────────────
+    // ==== Admin ====
 
     function setProtocolTreasury(address _treasury) external onlyRoles(PROTOCOL_ROLE) {
         if (_treasury == address(0)) revert InvalidAddress();
@@ -679,7 +679,7 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         return (t.minPoolEth, RevenueSplitLib.BracketParams({ b1: t.b1, b2: t.b2, r1: t.r1, r2: t.r2, r3: t.r3 }));
     }
 
-    // ── IFactory ─────────────────────────────────────────────────────────────
+    // ==== IFactory ====
 
     function protocol() external view returns (address) {
         return owner();
@@ -695,7 +695,7 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         return req;
     }
 
-    // ── Utilities ────────────────────────────────────────────────────────────
+    // ==== Utilities ====
 
     /// @notice Preview the deterministic address for a given (creator, salt) pair.
     /// @dev Derives the salt through the same `CreateXSalt.permissioned` the deploy uses, so the

@@ -11,13 +11,13 @@ import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";
 import { IGlobalMessageRegistry } from "../../registry/interfaces/IGlobalMessageRegistry.sol";
 import { IGatingModule, GatingScope } from "../../gating/IGatingModule.sol";
 
-// ── Free mint errors ─────────────────────────────────────────────────────────
+// ==== Free mint errors ====
 error FreeMintDisabled();
 error FreeMintAlreadyClaimed();
 error FreeMintExhausted();
 error FreeMintExceedsSupply();
 
-// ── ERC1155Instance errors ───────────────────────────────────────────────────
+// ==== ERC1155Instance errors ====
 error InvalidName();
 error InvalidAddress();
 error Unauthorized();
@@ -66,7 +66,7 @@ import { IInstanceLifecycle, TYPE_ERC1155, STATE_MINTING } from "../../interface
 /// - Force-fed ETH cannot reach the creator: {withdraw} is capped at `totalProceeds - totalWithdrawn`.
 // slither-disable-next-line missing-inheritance
 contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
-    // ============ Types ============
+    // ==== Types ====
 
     enum PricingModel {
         UNLIMITED, // Unlimited supply, fixed price
@@ -97,7 +97,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         uint256 openTime; // Unix timestamp; 0 = open immediately
     }
 
-    // ============ State Variables ============
+    // ==== State Variables ====
 
     string public name;
     /// @dev Optional collection symbol (ERC1155 has no standard symbol; empty allowed).
@@ -202,9 +202,9 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
     event EditionScheduleSet(uint256 indexed editionId, uint256 closeTime, uint256 maxPerWallet);
     event ContractURIUpdated();
 
-    // ============ Constructor ============
+    // ==== Constructor ====
 
-    // ── Clone guard ───────────────────────────────────────────────────────
+    // ==== Clone guard ====
 
     /// @dev True for the implementation from the moment it is deployed, and for a clone from the
     ///      moment the factory initializes it.
@@ -275,13 +275,13 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
     /// `claimFees`; without it those claims revert.
     receive() external payable { }
 
-    // ── IInstanceLifecycle ─────────────────────────────────────────────────────
+    // ==== IInstanceLifecycle ====
 
     function instanceType() external pure override returns (bytes32) {
         return TYPE_ERC1155;
     }
 
-    // ── Free mint ─────────────────────────────────────────────────────────────
+    // ==== Free mint ====
 
     /// @dev Sets the collection-level gating `scope`. Factory only, once.
     ///
@@ -344,7 +344,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit TransferSingle(msg.sender, address(0), msg.sender, editionId, 1);
     }
 
-    // ============ Edition Management ============
+    // ==== Edition Management ====
 
     /// @dev The owner-or-delegated-agent check every edition-management entry point shares.
     function _requireOwnerOrAgent() private view {
@@ -481,7 +481,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         return address(globalMessageRegistry);
     }
 
-    // ============ Pricing Functions ============
+    // ==== Pricing Functions ====
 
     /// @dev Returns the price of the next token of `editionId`.
     function getCurrentPrice(uint256 editionId) public view returns (uint256 price) {
@@ -512,7 +512,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         }
     }
 
-    // ============ Minting Functions ============
+    // ==== Minting Functions ====
 
     /// @dev Mints `amount` tokens of `editionId` to the caller for at most `maxCost` (0 = capped by
     /// `msg.value` only), refunding the excess. A non-empty `messageData` is posted to the global
@@ -586,7 +586,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit Minted(msg.sender, editionId, amount, totalCost);
     }
 
-    // ============ Withdraw Functions ============
+    // ==== Withdraw Functions ====
 
     /// @dev Splits `amount` of mint proceeds 1% protocol / 19% vault / 80% creator. Owner only.
     /// Reverts {InsufficientBalance} past `totalProceeds - totalWithdrawn`. Emits {Withdrawn}.
@@ -683,7 +683,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         if (received > 0) SmartTransferLib.smartTransferETH(owner(), received, weth);
     }
 
-    // ============ ERC1155 Functions ============
+    // ==== ERC1155 Functions ====
 
     /// @dev ERC-1155 single transfer. Emits {TransferSingle}.
     function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes memory data) external {
@@ -750,7 +750,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
                 || interfaceId == 0x0e89341c; // ERC-1155 metadata URI
     }
 
-    // ============ Metadata Functions ============
+    // ==== Metadata Functions ====
 
     /// @dev Returns edition `id`'s metadata URI, or the empty string for an unknown `id`.
     function uri(uint256 id) external view returns (string memory) {
@@ -778,7 +778,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         return edition;
     }
 
-    // ============ Style Management ============
+    // ==== Style Management ====
 
     /// @dev Sets the collection's `styleUri`. Owner or delegated agent.
     function setStyle(string memory newStyleUri) external {
@@ -786,7 +786,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         styleUri = newStyleUri;
     }
 
-    // ============ ERC1155 Receiver Safety Checks ============
+    // ==== ERC1155 Receiver Safety Checks ====
 
     /// @dev Reverts {ERC1155RejectedTokens} unless a contract `to` answers `onERC1155Received` with its
     /// selector.

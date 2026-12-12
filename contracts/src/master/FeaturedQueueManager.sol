@@ -22,7 +22,7 @@ import { SmartTransferLib } from "../libraries/SmartTransferLib.sol";
 ///   the master registry.
 // slither-disable-next-line missing-inheritance
 contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
-    // ── Custom Errors ─────────────────────────────────────────────────────
+    // ==== Custom Errors ====
     error InvalidAddress();
     error InstanceNotRegistered();
     error AlreadyFeatured();
@@ -41,7 +41,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
     error TreasuryNotSet();
     error SlotStillActive();
 
-    // ── Data ───────────────────────────────────────────────────────────────
+    // ==== Data ====
 
     struct FeaturedSlot {
         address renter;
@@ -50,7 +50,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         uint256 expiresAt; // visibility cutoff
     }
 
-    // ── State ──────────────────────────────────────────────────────────────
+    // ==== State ====
 
     IMasterRegistry public masterRegistry;
 
@@ -70,7 +70,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
 
     bool private _initialized;
 
-    // ── Events ─────────────────────────────────────────────────────────────
+    // ==== Events ====
 
     event FeaturedRented(
         address indexed instance,
@@ -91,7 +91,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
     event ProtocolTreasuryUpdated(address indexed oldTreasury, address indexed newTreasury);
     event MasterRegistrySet(address indexed registry);
 
-    // ── Constructor / Init ─────────────────────────────────────────────────
+    // ==== Constructor / Init ====
 
     constructor() {
         _initializeOwner(msg.sender);
@@ -113,7 +113,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         maxFeaturedSize = 100;
     }
 
-    // ── Core Write Functions ───────────────────────────────────────────────
+    // ==== Core Write Functions ====
 
     /// @dev Features `instance` for `duration` seconds and adds `rankBoost` to its decayed rank. Requires
     ///      `msg.value >= durationCost + rankBoost`; refunds the excess. Reverts {AlreadyFeatured} while a
@@ -201,7 +201,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         emit DurationRenewed(instance, msg.sender, additionalDuration, cost, slots[instance].expiresAt);
     }
 
-    // ── Read Functions ─────────────────────────────────────────────────────
+    // ==== Read Functions ====
 
     /// @dev Returns up to `limit` visible instances from `offset`, sorted by effective rank descending,
     ///      and the `total` visible count.
@@ -281,7 +281,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         return (dailyRate * duration) / 1 days; // round down: favors renter
     }
 
-    // ── Internal Helpers ───────────────────────────────────────────────────
+    // ==== Internal Helpers ====
 
     /// @dev Returns `slot.rankScore * (1 - dailyDecayRate/10000) ** (elapsed / 1 days)`, continuous in
     ///      elapsed seconds. A rate of 0 keeps rank; 10000 or more reads 0 after any elapsed time.
@@ -408,7 +408,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         }
     }
 
-    // ── Admin ──────────────────────────────────────────────────────────────
+    // ==== Admin ====
 
     function setMasterRegistry(address _masterRegistry) external onlyOwner {
         if (_masterRegistry == address(0)) revert InvalidAddress();

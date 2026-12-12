@@ -41,7 +41,7 @@ library RevenueSplitLib {
         revert UnknownVaultFamily(vaultType);
     }
 
-    // ── Graduation carve-out ───────────────────────────────────────────────────
+    // ==== Graduation carve-out ====
 
     /// @dev Bracket parameters for the creator carve allowance; the rate falls as the raise grows.
     struct BracketParams {

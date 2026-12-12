@@ -84,24 +84,18 @@ If the literal does not equal the expression, the comment is wrong.
 **Cross-references in braces.** Name another member as `{name}` or `{Contract.member}`, and an
 event as "Emits a {Transfer} event." A name in a comment is a promise that the name exists.
 
-**Section banners: a plain line, a fixed vocabulary.** In a contract with more than one section,
-mark it with a single commented line, the name in Title Case:
+**Section banners: one plain line, a fixed vocabulary.** In a contract with more than one section,
+mark it with a single commented line, the name in Title Case between four equals signs:
 
 ```solidity
-// ============ Custom Errors ============
+// ==== Custom Errors ====
 ```
 
-or, the other plain form already in this codebase, the name left-aligned between dash rules:
-
-```solidity
-// ── Custom Errors ──────────────────────────────────────────────────────
-```
-
-Pick one of the two per file and keep it for every banner in that file. Use the names Solady uses
-where they fit (Custom Errors, Events, Constants, Storage, Constructor, Initializer, Public Update
-Functions, Public Read Functions, Internal Functions, Private Helpers, Modifiers), and a plain
-domain name otherwise (Harvest, Graduation). A box-drawing banner (`┌─…─┐` / `│ x │` / `└─…─┘`)
-is replaced by one of these two; neither takes the other's shape.
+This is the one banner form in `contracts/src`. Use the names Solady uses where they fit (Custom
+Errors, Events, Constants, Storage, Constructor, Initializer, Public Update Functions, Public Read
+Functions, Internal Functions, Private Helpers, Modifiers), and a plain domain name otherwise
+(Harvest, Graduation). A box-drawing banner (`┌─…─┐` / `│ x │` / `└─…─┘`) or a dash rule
+(`// ── x ──...`) is replaced by this form, not by a second plain style of its own.
 
 **Inside assembly, narrate.** Assembly does not read like Solidity, so a short comment per step is
 expected there (`// Clean the upper 96 bits.`, `// Store the new value.`). Outside assembly, an
@@ -124,9 +118,9 @@ about the code as it is:
 - **A why no reader would guess:** "intentionally kept the same as OpenZeppelin's Ownable to be
   compatible with indexers" (Solady, on `OwnershipTransferred`).
 
-Even then, a member's comment is one or two short paragraphs. When a design needs more, the rule
-belongs in the contract header's `Note:` list and the member names it; the argument for it belongs
-in `docs/`, and the contract does not cite it.
+Even then, a member's comment is a few lines. When a design needs a page, the page belongs in the
+contract header's `Note:` list or an ADR under `docs/decisions/`, and the member's comment points
+there.
 
 ## The smells
 
@@ -135,7 +129,7 @@ A review flags these. Each finding names the smell.
 | id | smell | what it looks like | cost |
 |---|---|---|---|
 | **D** | Drift | A comment names a member, error, test, file, selector, slot or number that does not exist or does not match the code beside it. | Wrong. A reader who trusts it is misled. Fix first. |
-| **P** | Process or history | Audit finding numbers or reports cited as authority, ADR numbers, ticket ids, dates, "was", "now", "no longer", "deliberately kept", what a refactor changed. | Points at private history. Git holds the past and `audits/` holds audit status. |
+| **P** | Process or history | Audit finding numbers or reports cited as authority, ticket ids, dates, "was", "now", "no longer", "deliberately kept", what a refactor changed. | Points at private history. Git holds the past and `audits/` holds audit status. |
 | **X** | Duplicate explanation | The same reason at a function and its callers, an error and its thrower, an interface and its implementation, a header and a storage slot, or two sibling contracts. | Copies drift apart. Only one gets updated. |
 | **E** | Essay | A member's comment of many paragraphs; a design argument on a storage slot; a multi-paragraph `@notice`. | Buries the line that matters. |
 | **R** | Restates the code | A line that only repeats the name; `@param`/`@return` that echo name and type; an inline comment outside assembly that reads the next line aloud. | Noise, and a new place for drift. |

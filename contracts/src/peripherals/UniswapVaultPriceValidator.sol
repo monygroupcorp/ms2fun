@@ -9,7 +9,7 @@ import { TickMath } from "v4-core/libraries/TickMath.sol";
 import { LiquidityAmounts } from "../libraries/v4/LiquidityAmounts.sol";
 import { FullMath } from "v4-core/libraries/FullMath.sol";
 
-// ========== External Protocol Interfaces ==========
+// ==== External Protocol Interfaces ====
 
 /// @notice Uniswap V3 Factory interface
 interface IUniswapV3Factory {

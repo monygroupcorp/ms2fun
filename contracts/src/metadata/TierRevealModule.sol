@@ -96,7 +96,7 @@ contract TierRevealModule is IMetadataResolver, Ownable {
         return tiers[inst].length;
     }
 
-    // ── Internal ────────────────────────────────────────────────────────────────
+    // ==== Internal ====
 
     /// @dev Returns whether `id` falls in one of `inst`'s tiers, and that tier. O(tiers).
     function _tierForId(address inst, uint256 id) internal view returns (bool, Tier memory) {
@@ -117,7 +117,7 @@ contract TierRevealModule is IMetadataResolver, Ownable {
         return IStakedBalanceReader(sm).stakedBalance(inst, holder);
     }
 
-    // ── IComponentModule self-description (wizard) ──────────────────────────────
+    // ==== IComponentModule self-description (wizard) ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;
