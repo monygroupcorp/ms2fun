@@ -32,7 +32,7 @@ import { IProtocolOwnedLiquidity } from "../../interfaces/IProtocolOwnedLiquidit
 /// - Owns `unlockCallback`, so V4 bytecode is not embedded in the instance. Pool fee and tick
 ///   spacing are immutables.
 /// - Invariant: the graduation position is owned by this module, which has NO entry point that
-///   removes, decreases or burns it. Do NOT add one. Pinned by `test/factories/LpLockInvariant.t.sol`.
+///   removes, decreases or burns it, pinned by `test/factories/LpLockInvariant.t.sol`.
 /// - LP fees are outside that lock: {collectLpFees} pokes the position with a zero liquidity delta;
 ///   the ETH side goes to the instance's alignment vault, the coin side to its creator.
 /// - Invariant: de-curation may destroy value; it MUST NOT transfer value to the protocol. No
