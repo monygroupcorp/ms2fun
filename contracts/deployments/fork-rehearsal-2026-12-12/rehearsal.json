@@ -3,12 +3,12 @@
     "channel": "mainnet-fork",
     "note": "Fork only. Nothing here was broadcast to mainnet."
   },
-  "startedAt": "2026-12-12T10:57:57.916Z",
-  "finishedAt": "2026-12-12T11:10:29.880Z",
-  "commit": "a24a3feecc60ea63f20a854a0d510942f4804f81",
-  "workingTreeDirty": true,
-  "forkBlock": "26613703",
-  "forkBaseFeeWei": "58286122",
+  "startedAt": "2026-12-12T12:04:17.026Z",
+  "finishedAt": "2026-12-12T12:17:24.281Z",
+  "commit": "d9e554472d86a79bcb4777e35ffe8cd1eb5e1666",
+  "workingTreeDirty": false,
+  "forkBlock": "26614033",
+  "forkBaseFeeWei": "50649132",
   "deployer": "0x000888695d3e361434f67D9dbd110f1A443822b9",
   "safe": "0xBCE7DF8d399F145745C660DecB9ef50CA723d262",
   "timelock": "0x67fd15ef48b890242158bb7fa1eef1f57dfb1196",
@@ -32,7 +32,7 @@
       {
         "step": "DeployMainnet",
         "txs": 120,
-        "gas": "97424982"
+        "gas": "97473235"
       },
       {
         "step": "DeployTimelock",
@@ -72,12 +72,12 @@
       {
         "step": "collections: mint, withdraw, buy out, graduate",
         "txs": 4,
-        "gas": "7642143"
+        "gas": "4730683"
       },
       {
         "step": "acquirer rotation: deploy the second acquirer",
         "txs": 1,
-        "gas": "962953"
+        "gas": "962941"
       },
       {
         "step": "acquirer rotation: Safe proposes",
@@ -107,7 +107,7 @@
       {
         "step": "acquirer rotation: CULT Uni vault, convert 2",
         "txs": 1,
-        "gas": "1707220"
+        "gas": "1712731"
       },
       {
         "step": "reference pools: CULT Uni vault, contribution",
@@ -117,7 +117,7 @@
       {
         "step": "reference pools: CULT Uni vault, convert",
         "txs": 1,
-        "gas": "1705432"
+        "gas": "1708873"
       },
       {
         "step": "reference pools: MS2 Uni vault, contribution",
@@ -132,7 +132,7 @@
       {
         "step": "reference pools: SPX6900 Uni vault, convert",
         "txs": 1,
-        "gas": "4239317"
+        "gas": "4239245"
       },
       {
         "step": "reference pools: MOG Uni vault, contribution",
@@ -142,7 +142,7 @@
       {
         "step": "reference pools: MOG Uni vault, convert",
         "txs": 1,
-        "gas": "9775417"
+        "gas": "9775373"
       },
       {
         "step": "reference pools: ZAMM Uni vault, contribution",
@@ -157,21 +157,21 @@
     ],
     "deployer": {
       "txs": 151,
-      "gas": "99456384",
-      "spentAtForkBaseFeeWei": "511937243313471",
-      "at1GweiEth": "0.099456384",
-      "at30GweiEth": "2.98369152"
+      "gas": "99504637",
+      "spentAtForkBaseFeeWei": "725807826352723",
+      "at1GweiEth": "0.099504637",
+      "at30GweiEth": "2.98513911"
     },
-    "total": "133315457"
+    "total": "130461074"
   },
   "collections": {
     "coinBurned": "59340544",
     "creatorGainedEth": "275",
-    "erc1155": "0xFa2CDAD82Aa68f3e1E7808401F4d791c10Afe9aA",
+    "erc1155": "0x5111D301E89327f4757Dd5413a65E7840e6a1515",
     "erc1155CreatorPaid": "8000000000000000",
     "erc1155MintCost": "10000000000000000",
     "erc1155Withdrawn": "10000000000000000",
-    "erc404": "0x4959913ADee47B2Ab24E15E82A5BD460A7efF84e",
+    "erc404": "0x8E64Ae724A5c3926E1B8F14D99F95c69F88D9bDf",
     "erc404BuyCost": "5050000000000000033",
     "erc404Hooked": true,
     "erc404LpLeg": "4000000000000000027",
@@ -255,7 +255,7 @@
         "lpUnitsBefore": "1895182805957350698427",
         "lpUnitsAfter": "2003642533763251584828",
         "pendingEthAfterWei": "454161098010434",
-        "gasUsed": "1707220"
+        "gasUsed": "1712731"
       }
     ],
     "newAcquirerResidual": {
@@ -278,7 +278,7 @@
         "tokenReceived": "366041958357301527313472",
         "lpUnitsBefore": "2003642533763251584828",
         "lpUnitsAfter": "2098968568200581984752",
-        "gasUsed": "1705432"
+        "gasUsed": "1708873"
       }
     },
     {
@@ -304,10 +304,10 @@
       "convert": {
         "contributionWei": "50000000000000000",
         "ethSwappedWei": "25000000000000000",
-        "tokenReceived": "15414839922",
+        "tokenReceived": "15477845431",
         "lpUnitsBefore": "0",
-        "lpUnitsAfter": "19575724403862",
-        "gasUsed": "4239317"
+        "lpUnitsAfter": "19607361114472",
+        "gasUsed": "4239245"
       }
     },
     {
@@ -321,17 +321,17 @@
       "convert": {
         "contributionWei": "50000000000000000",
         "ethSwappedWei": "25000000000000000",
-        "tokenReceived": "828036379064581847702645713",
+        "tokenReceived": "808741915995128227454833819",
         "lpUnitsBefore": "0",
         "lpUnitsAfter": "3906990178403026173514",
-        "gasUsed": "9775417"
+        "gasUsed": "9775373"
       }
     },
     {
       "symbol": "ZAMM",
       "token": "0xE9b1cFEA55BAA219e34301f2F31b9FD0921664ED",
       "targetId": 5,
-      "pool": "0xDEa49b2DaC18506d1d4d6F53C27f3d116B677cfa",
+      "pool": "0xD7789Cbd7Ef325553715516cE639AF63BC8eAe61",
       "kind": 1,
       "twapWindow": 1800,
       "uniVault": "0xF45EAe20e167B1a0B5974485FbAe173949dDa74A",

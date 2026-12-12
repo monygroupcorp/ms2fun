@@ -31,6 +31,7 @@
     "chain:check:sepolia": "tsx scripts/dev-chain/check-sepolia.ts",
     "chain:stop:sepolia": "bash scripts/dev-chain/stop-sepolia.sh",
     "chain:rehearse:mainnet": "tsx scripts/dev-chain/fork-rehearsal-mainnet.ts",
+    "launch": "tsx scripts/launch/launch-console.ts",
     "tithe:report": "tsx scripts/tithe-report.ts",
     "walk:ledger": "tsx scripts/walk-ledger.ts",
     "ipfs:latency": "tsx scripts/ipfs-gateway-latency.ts",

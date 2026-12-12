@@ -1,8 +1,8 @@
 {
   "forkRehearsal": {
     "channel": "mainnet-fork",
-    "forkBlock": "26613703",
-    "stampedAt": "2026-12-12T10:58:18.681Z",
+    "forkBlock": "26614033",
+    "stampedAt": "2026-12-12T12:04:40.521Z",
     "note": "Written against a local mainnet FORK. Every address below the six registries is fork-ephemeral and does not exist on mainnet."
   },
   "chainId": 1,
