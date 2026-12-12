@@ -16,19 +16,16 @@ library ReferenceQuote {
     /// @dev `AlignmentRegistryV1.V4_REFERENCE`.
     uint8 internal constant V4_REFERENCE = 2;
 
-    /// @notice A convert found its V4 reference without enough recent history to price from, recorded the pool,
-    ///         and stopped without converting. Retry the convert: from cold the reference reads once three such
-    ///         records stand about five minutes apart and the first is a window old.
+    /// @dev A convert found its V4 reference short of recent history, recorded the pool, and stopped
+    /// without converting. Retrying the convert warms the checkpoint until it covers `window`.
     event ReferenceWarming(address indexed checkpoint, bytes32 indexed poolId, uint32 window);
 
-    /// @notice Whether `ref`, the reference read for `(targetId, token)`, can price a convert now.
-    /// @dev Only a V4 reference can be not ready: its checkpoint knows only what callers have recorded. This records
-    ///      the pool on every call, so each convert against it is also a mark, and then reads the window the same
-    ///      way the floor will. The record never feeds this read (a record weighs nothing in its own block), so a
-    ///      checkpoint short of history stays short of it until a later block: the read fails, this returns false,
-    ///      and the caller returns without reverting so the record is kept. The readiness test is the checkpoint's
-    ///      own coverage floor over the pinned window, a freshness test: records that exist but are older than the
-    ///      window do not count. Anything else the read reverts with is passed through.
+    /// @dev Records the pool on `ref`'s V4 checkpoint and returns whether it can price a convert now.
+    /// Returns true for a non-V4 or unset reference. Returns false and emits {ReferenceWarming} when the
+    /// checkpoint lacks fresh coverage of the window; any other read failure is re-thrown.
+    ///
+    /// Note: A record weighs nothing in its own block, so a short checkpoint stays short until a later
+    /// block. The caller MUST return without reverting on false, or the record is lost.
     // slither-disable-next-line unused-return
     function v4Ready(
         IAlignmentRegistry registry,

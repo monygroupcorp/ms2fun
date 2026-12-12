@@ -73,9 +73,9 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
     /// @notice Tracks revoked instances. Revoked instances are invisible to all existence/legitimacy reads.
     mapping(address => bool) public revokedInstances;
 
-    /// @notice nameHash => instance. The reverse of `nameHashes`, for slug resolution.
-    /// @dev Storage is append-only behind the proxy, so this stays the last state var. Kept alongside
-    ///      the public `nameHashes`.
+    /// @dev nameHash => instance, the reverse of `nameHashes`, for slug resolution.
+    ///
+    /// Note: Storage behind the proxy is append-only, so this MUST stay the last state variable.
     mapping(bytes32 => address) public instanceByNameHash;
 
     // Events
@@ -205,22 +205,13 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit InstanceMetadataUpdated(instance, uri);
     }
 
-    /// @notice Revoke a registered instance. Owner only, and permanent: there is no un-revoke path.
-    /// @dev    What the flag reaches:
-    ///         - Honored: `getInstanceInfo` reverts `NotRegistered`; `isRegisteredInstance` and
-    ///           `isInstanceFromApprovedFactory` both return false. Those are the existence and
-    ///           legitimacy reads, so anything gating on them stops seeing the instance.
-    ///         - Not honored: name resolution. `resolveName` still returns the instance's address so its
-    ///           slug stays reserved (see that function).
-    ///         - Not honored: trade execution. Every ERC-404 / ERC-1155 / ERC-721 instance forwards a
-    ///           user's comment to `GlobalMessageRegistry.postForAction` on its buy / sell / mint / bid
-    ///           path, and that call gates on `isInstanceFromApprovedFactory`. The instances pre-check the
-    ///           same read and skip the post rather than revert, so revocation silences a revoked
-    ///           instance's comments without stopping its trades. Revocation is a listing decision, not a
-    ///           trading halt, and this contract has no mechanism that is. `GlobalMessageRegistry.post`
-    ///           is permissionless in any case.
-    ///         Recovery means registering a new instance under a new name; the revoked instance's
-    ///         `nameHash` stays claimed in `nameHashes`.
+    /// @dev Permanently revokes `instance`. Owner only. Reverts {NotRegistered} for an unknown instance.
+    /// Emits {InstanceRevoked}.
+    ///
+    /// Note: Afterwards `getInstanceInfo` reverts and `isRegisteredInstance` and
+    /// `isInstanceFromApprovedFactory` return false. Instances check that read and skip the comment post
+    /// rather than revert, so revocation silences an instance's comments, never its trades. {resolveName}
+    /// still reserves its name.
     function revokeInstance(address instance) external override onlyOwner {
         if (instanceInfo[instance].instance == address(0)) revert NotRegistered();
         revokedInstances[instance] = true;
@@ -252,12 +243,8 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         if (instanceVault == address(0)) revert InstanceHasNoVault();
         if (instanceVault != vault) revert VaultMismatch();
         if (instanceVault.code.length == 0) revert VaultNotDeployed();
-        // Vault-registry gate: the alignment tithe must only route to a vault the registry has registered
-        // and alignment-validated; a code.length check alone lets a creator bind an instance to any
-        // contract exposing the vault surface and redirect the tithe off-curation. Uses the full
-        // registered && active && target-active predicate (`_vaultRegistered`, the same one
-        // `isVaultRegistered` exposes), since this is the sole vault-legitimacy gate for ERC1155/721
-        // collections and the two-flag subset would let them bind a de-curated vault.
+        // The tithe routes only to a registered vault of an active target; a code check alone would let a
+        // creator bind any contract exposing the vault surface. The sole such gate for ERC1155/721.
         if (!_vaultRegistered(vault)) revert UnregisteredVault();
 
         address instanceTreasury = IFactoryInstance(instance).protocolTreasury();
@@ -341,14 +328,8 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
 
     // ============ Vault Registry ============
 
-    /**
-     * @notice Register a vault (callable by active factory or owner)
-     * @param vault Vault address
-     * @param creator Address credited as vault creator
-     * @param name Vault name
-     * @param metadataURI Metadata URI
-     * @param targetId Alignment target ID
-     */
+    /// @dev Registers `vault`, credited to `creator`, under alignment target `targetId`. Callable by an
+    /// active factory or the owner.
     // slither-disable-next-line timestamp
     function registerVault(
         address vault,
@@ -393,23 +374,16 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         return vaultInfo[vault];
     }
 
-    /// @notice Whether a vault is registered AND its bound alignment target is still active.
-    /// @dev Composite read across two independently-mutated `active` flags: the vault's own
-    ///      (`vaultInfo[vault].active`, toggled by `deactivateVault`) and its bound alignment target's
-    ///      (`AlignmentRegistryV1`, toggled by `deactivateAlignmentTarget`). Registration validates
-    ///      target-active only at bind time, and a target can be revoked afterwards; re-checking here keeps
-    ///      a vault of a revoked target from being bound by new ERC404 instances (`ERC404Factory` gates
-    ///      the graduation-tithe vault on this read). Composing the read, rather than mutating
-    ///      `vaultInfo[vault].active` on target deactivation, keeps both flags truthful and covers every
-    ///      vault of a revoked target at once.
+    /// @dev Returns whether `vault` passes {_vaultRegistered}, the gate the graduation tithe checks.
     // slither-disable-next-line timestamp
     function isVaultRegistered(address vault) external view override returns (bool) {
         return _vaultRegistered(vault);
     }
 
-    /// @dev The vault-legitimacy predicate: registered, flag-active, and its alignment target still
-    ///      active. The external `isVaultRegistered` read and the write-path gates (`registerInstance`,
-    ///      `migrateVault`) all route through here, so no path accepts a vault of a revoked target.
+    /// @dev Returns whether `vault` is registered, active, and bound to a still-active alignment target.
+    ///
+    /// Note: The two `active` flags are composed at read time rather than one being written on target
+    /// deactivation, so revoking a target covers every vault of it at once. Every vault gate routes here.
     // slither-disable-next-line timestamp
     function _vaultRegistered(address vault) internal view returns (bool) {
         return registeredVaults[vault] && vaultInfo[vault].active
@@ -428,19 +402,14 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
     function migrateVault(address instance, address newVault) external override {
         if (msg.sender != instance) revert Unauthorized();
         if (instanceInfo[instance].instance == address(0)) revert NotRegistered();
-        // Same predicate as `registerInstance`, so migration cannot bind a revoked-target vault either
-        // (the genesis-targetId match below also pins the target).
         if (!_vaultRegistered(newVault)) revert FactoryNotActive();
 
         address[] storage vaults = instanceInfo[instance].vaults;
         uint256 genesisTargetId = vaultInfo[vaults[0]].targetId;
         if (vaultInfo[newVault].targetId != genesisTargetId) revert VaultMismatch();
 
-        // Family choke-point: buyers paid in under a promise. An endowment collection tithes into a
-        // permanent Aave position whose yield streams to the community; a liquidity collection tithes into
-        // a pool with different exposure (impermanent loss, sell pressure, MEV). Swapping one for the other
-        // changes what the tithe is, not merely where it sits, so the new vault must share the genesis
-        // vault's family.
+        // Buyers paid in under the genesis vault's family (endowment or liquidity); swapping families
+        // would change what the tithe is, not only where it sits.
         if (_isVaultLiquidityFamily(newVault) != _isVaultLiquidityFamily(vaults[0])) {
             revert VaultFamilyMismatch();
         }
@@ -471,9 +440,8 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         return abi.decode(data, (address));
     }
 
-    /// @dev Resolve a vault's revenue-split family from its self-reported `vaultType()`, exactly as the
-    ///      settlement instances do (`ERC1155Instance.withdraw` / `ERC721AuctionInstance.settleAuction`).
-    ///      An unrecognized family reverts `UnknownVaultFamily`, per the loud-fail policy in `RevenueSplitLib`.
+    /// @dev Returns whether `vault`'s self-reported `vaultType()` is a liquidity family. An unknown
+    /// family reverts in `RevenueSplitLib`.
     function _isVaultLiquidityFamily(address vault) internal view returns (bool) {
         return RevenueSplitLib.isLiquidityFamily(IAlignmentVault(payable(vault)).vaultType());
     }

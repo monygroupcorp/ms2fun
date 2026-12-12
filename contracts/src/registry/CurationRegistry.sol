@@ -4,23 +4,17 @@ pragma solidity ^0.8.24;
 import { MetadataUtils } from "../shared/libraries/MetadataUtils.sol";
 import { ICurationRegistry } from "./interfaces/ICurationRegistry.sol";
 
-/**
- * @title CurationRegistry
- * @notice Minimal, ownerless, non-upgradeable registry of curations — named, published sets of
- *         collections and pieces that any address can assemble.
- * @dev Same shape as `ProfileRegistry`: no owner, no upgrade path, no admin surface, no fee. Every
- *      other way onto a noesis discovery surface needs something the caller must first have or buy
- *      (a deployed instance, a featured-queue rental); selection needs neither, so `createCuration`
- *      takes no value, checks no registry, and admits any address.
- *
- *      The chain holds the minimum selection needs: curator, last write, on-view flag, and one
- *      pointer at the JSON carrying the name, the note and the set (ADR-0004). The set stays off-chain
- *      so a curation of two pieces and one of two hundred cost the same to publish.
- *
- *      A collaborator may repoint the curation (assembling is the shared act); only the curator may
- *      retire it or change who collaborates. The record never transfers: a curation permanently names
- *      who assembled it.
- */
+/// @title CurationRegistry
+/// @notice Ownerless, non-upgradeable registry of curations: named, published sets of collections and
+/// pieces that any address can assemble.
+///
+/// @dev Note:
+/// - No owner, upgrade path, admin surface or fee: `createCuration` takes no value, checks no registry
+///   and admits any address.
+/// - On chain: curator, last write, on-view flag, and one URI to the JSON carrying the name, note and
+///   set. The set stays off chain, so publishing costs the same at any size.
+/// - A collaborator may repoint the URI; only the curator may retire it or change collaborators. The
+///   record never transfers.
 contract CurationRegistry is ICurationRegistry {
     // ============ Custom Errors ============
 
@@ -134,17 +128,9 @@ contract CurationRegistry is ICurationRegistry {
         return who == _curations[id].curator || _collaborators[id][who];
     }
 
-    /**
-     * @inheritdoc ICurationRegistry
-     * @dev Returns only curations that are on view: a retired one is skipped rather than returned
-     *      as a hole, so a caller asking for twelve gets twelve if twelve exist. `offset` counts
-     *      on-view curations, not ids, so paging stays correct while a curator retires things. The
-     *      walk is descending over ids and bounded by `totalCurations()`; it is an off-chain read path
-     *      and callers page rather than ask for all.
-     *
-     *      `limit` is clamped to `totalCurations()` before allocation; a page can never hold more rows
-     *      than there are curations, so nothing is truncated.
-     */
+    /// @inheritdoc ICurationRegistry
+    /// @dev Skips retired curations, and `offset` counts on-view curations, so paging stays correct while
+    /// curations are retired. Walks ids descending; `limit` is clamped to `totalCurations()`.
     function latestCurations(uint256 offset, uint256 limit)
         external
         view
