@@ -14,7 +14,7 @@ import { ICurationRegistry } from "./interfaces/ICurationRegistry.sol";
  *      takes no value, checks no registry, and admits any address.
  *
  *      The chain holds the minimum selection needs: curator, last write, on-view flag, and one
- *      pointer at the JSON carrying the name, the note and the set (ADR-0004). The set stays off-chain
+ *      pointer at the JSON carrying the name, the note and the set. The set stays off-chain
  *      so a curation of two pieces and one of two hundred cost the same to publish.
  *
  *      A collaborator may repoint the curation (assembling is the shared act); only the curator may

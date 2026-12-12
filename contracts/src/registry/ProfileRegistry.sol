@@ -6,7 +6,7 @@ import { IProfileRegistry } from "./interfaces/IProfileRegistry.sol";
 
 /**
  * @title ProfileRegistry
- * @notice Minimal, ownerless, non-upgradeable account profile registry (ADR-0004).
+ * @notice Minimal, ownerless, non-upgradeable account profile registry.
  * @dev The lean identity primitive: every address self-edits ONE `profileURI` pointing at
  *      decentralized JSON (IPFS / Arweave / inline data:). There is no admin surface — no owner,
  *      no upgrade path, no curation — because every write only ever touches `msg.sender`'s own

@@ -948,8 +948,8 @@ contract ERC404BondingOps is ERC404BondingStorage {
     }
 
     /// @notice Wire a generic keyed module pointer (e.g. METADATA_RESOLVER). Factory-only, set-once
-    ///         per role — the resolution mechanism is sealed at construction (ADR-0006/0007). The
-    ///         factory registry-validates `m` before calling; the read path stays defensive (try/catch).
+    ///         per role — the resolution mechanism is sealed at construction. The factory
+    ///         registry-validates `m` before calling; the read path stays defensive (try/catch).
     function initModule(bytes32 role, address m) external {
         if (msg.sender != factory) revert OnlyFactory();
         if (modules[role] != address(0)) revert ModuleAlreadySet();

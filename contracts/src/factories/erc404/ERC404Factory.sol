@@ -84,7 +84,7 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         uint16 declaredMaxAllowanceBps;
     }
 
-    /// @notice Metadata-resolution stack config (ADR-0006/0007). Empty (resolver == address(0)) = feature off.
+    /// @notice Metadata-resolution stack config. Empty (resolver == address(0)) = feature off.
     /// @dev `resolver` is what the instance's METADATA_RESOLVER slot points at — a MetadataResolverRouter
     ///      (then `childResolvers` is its ordered list) or a single resolver module (then childResolvers
     ///      empty). `overlay`/`tier` are the concrete module addresses to seal per-instance config on
@@ -283,7 +283,7 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         return _createInstance(params, metadataURI, liquidityDeployer, gatingModule, freeMint, emptyMeta);
     }
 
-    /// @notice Create an instance and wire a metadata-resolution stack (ADR-0006/0007) in the same tx.
+    /// @notice Create an instance and wire a metadata-resolution stack in the same tx.
     /// @param metadataConfig Resolver pointer + router children + sealed band/overlay config.
     ///        Empty (resolver == address(0)) leaves the instance with no metadata augmentation.
     function createInstance(

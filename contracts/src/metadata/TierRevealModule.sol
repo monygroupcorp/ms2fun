@@ -23,7 +23,7 @@ interface IStakedBalanceReader {
 ///          and unconditional. No deploy script deploys or approves it, and the factory gates on
 ///          `isApprovedForTag`, so no new instance can select it. It stays in-tree so existing deployments
 ///          remain readable and verifiable.
-/// @notice Rarity-by-ownership metadata resolver (ADR-0007, Reading B). An id in a configured tier
+/// @notice Rarity-by-ownership metadata resolver. An id in a configured tier
 ///         range reveals its rare art only while the holder's *effective holdings*
 ///         (`balanceOf + stakedBalance`) clear the tier threshold; otherwise the locked art (or ""
 ///         to fall through to collection base) shows. Pure conditional reveal — zero allocation,

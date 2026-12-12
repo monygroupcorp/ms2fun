@@ -10,12 +10,12 @@ import { FeatureUtils } from "../master/libraries/FeatureUtils.sol";
 
 /// @title MetadataResolverRouter
 /// @notice Composes an ordered list of child metadata resolvers behind one `IMetadataResolver`
-///         pointer (ADR-0007). `resolve` returns the first non-empty child result (precedence =
+///         pointer. `resolve` returns the first non-empty child result (precedence =
 ///         list order), defensively try/catch'ing each child so a misbehaving resolver degrades
 ///         to the next rather than reverting.
 /// @dev Singleton keyed by instance, holds no custody. The per-instance resolver list is sealed: the
-///      factory that registered this instance wires it once via `initResolvers`, then it is frozen
-///      (ADR-0006 mutability principle). Auth is `masterRegistry.getInstanceInfo(inst).factory ==
+///      factory that registered this instance wires it once via `initResolvers`, then it is frozen.
+///      Auth is `masterRegistry.getInstanceInfo(inst).factory ==
 ///      msg.sender`, so only the instance's own registering factory can seal, not any registered factory.
 ///      That survives factory upgrades and multiple factory types, and blocks a front-run of the seal on
 ///      deterministic CREATE3 instance addresses. `initResolvers` validates each child against the

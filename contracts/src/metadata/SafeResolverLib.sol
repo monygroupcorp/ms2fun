@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import { IMetadataResolver } from "./IMetadataResolver.sol";
 
 /// @title SafeResolverLib
-/// @notice Shared defensive seam for calling a wired metadata resolver (ADR-0006/0007). Guarantees
+/// @notice Shared defensive seam for calling a wired metadata resolver. Guarantees
 ///         tokenURI cannot be bricked by any resolver-return class, including the one a plain
 ///         `try IMetadataResolver(m).resolve(...) returns (string) {} catch {}` does not cover: a call that
 ///         succeeds but returns ABI-undecodable bytes. Solidity routes only a reverting call to `catch`; a

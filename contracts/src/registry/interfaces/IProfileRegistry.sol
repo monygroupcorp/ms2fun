@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 /**
  * @title IProfileRegistry
  * @notice Account-level profile pointer registry. Each address owns exactly one
- *         profile URI pointing at off-chain (IPFS / Arweave / data:) JSON. See ADR-0004.
+ *         profile URI pointing at off-chain (IPFS / Arweave / data:) JSON.
  */
 interface IProfileRegistry {
     /// @notice Emitted when an account sets or clears its profile pointer (empty uri on clear).

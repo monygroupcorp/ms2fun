@@ -340,8 +340,8 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
     }
 
     /// @notice Wire a generic keyed module pointer (e.g. METADATA_RESOLVER). Factory-only, set-once
-    ///         per role — the resolution mechanism is sealed at construction (ADR-0006/0007). The
-    ///         factory registry-validates `m` before calling; the read path stays defensive (try/catch).
+    ///         per role — the resolution mechanism is sealed at construction. The factory
+    ///         registry-validates `m` before calling; the read path stays defensive (try/catch).
     // slither-disable-next-line low-level-calls,unused-return
     function initModule(bytes32, address) external {
         (bool ok,) = _ops.delegatecall(msg.data);
@@ -804,7 +804,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
 
     // `_unit()` is inherited from ERC404BondingStorage (shared by the instance and Ops).
 
-    /// @dev Defensive metadata-resolution seam (ADR-0006/0007): if a resolver is wired and returns
+    /// @dev Defensive metadata-resolution seam: if a resolver is wired and returns
     ///      a non-empty augmentation, it wins; any failure (revert / gas-bomb / ABI-undecodable return /
     ///      code-less address) falls back to base, so tokenURI cannot be bricked by a misbehaving
     ///      module. Uses _ownerAt (revert-free), not _ownerOf.

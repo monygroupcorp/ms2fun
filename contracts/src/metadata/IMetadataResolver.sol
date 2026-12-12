@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import { IComponentModule } from "../interfaces/IComponentModule.sol";
 
 /// @title IMetadataResolver
-/// @notice Generic metadata-resolution seam for ERC404 instances (ADR-0006 / ADR-0007).
+/// @notice Generic metadata-resolution seam for ERC404 instances.
 /// @dev A resolver returns an *augmented* tokenURI for `id`, served over the instance's
 ///      base metadata. An empty string means "decline" — the instance (or a router)
 ///      falls through to the next resolver / collection base. Resolvers are singletons

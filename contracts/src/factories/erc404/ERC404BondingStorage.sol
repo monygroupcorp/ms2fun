@@ -247,7 +247,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
     // `withdrawDust` subtracts this so the owner can never sweep staker-owed ETH.
     uint256 public stakingReserve;
 
-    // Generic keyed module slots (ADR-0006/0007): role => module, 0 = absent. Wired once by the
+    // Generic keyed module slots: role => module, 0 = absent. Wired once by the
     // factory at create, then sealed — no owner setter.
     mapping(bytes32 => address) public modules;
     bytes32 internal constant METADATA_RESOLVER = keccak256("metadata.resolver");

@@ -26,7 +26,7 @@ interface IOverlayStakedReader {
 }
 
 /// @title MetadataOverlayModule
-/// @notice Artist-driven augmentation served *over* the ERC404 base (ADR-0006). Two flows behind one
+/// @notice Artist-driven augmentation served *over* the ERC404 base. Two flows behind one
 ///         `IMetadataResolver`: per-id commissions (pay-the-artist or free) and cohort event waves,
 ///         holder-selectable via a version pointer. Content is mutable-forever but ADDITIVE — published
 ///         waves are append-only and a commission locks once paid (buyer protection). Base is never

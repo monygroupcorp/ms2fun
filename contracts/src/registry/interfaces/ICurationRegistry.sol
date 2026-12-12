@@ -7,7 +7,7 @@ pragma solidity ^0.8.24;
  * @dev A curation is an act of selection, not of issuance — the curator mints nothing and owns
  *      nothing new. So the chain stores what selection needs and no more: who assembled it, when it
  *      last changed, whether it is on view, and ONE pointer at the JSON that carries the name, the
- *      note and the set itself (ADR-0004, the same backend-free model as `ProfileRegistry`).
+ *      note and the set itself (the same backend-free model as `ProfileRegistry`).
  */
 interface ICurationRegistry {
     /**
