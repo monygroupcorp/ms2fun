@@ -90,6 +90,7 @@
 
 /* The .ed-title device owns the accent underline; this sizes it. */
 .title {
+  composes: displayTitle from '../styles/layout.module.css';
   font-size: var(--font-size-h1);
   margin: 0;
   min-width: 0;

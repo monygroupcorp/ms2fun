@@ -22,6 +22,7 @@ import { IpfsImage } from '../components/ui/IpfsImage'
 import { StateBlock } from '../components/ui/StateBlock'
 import { MintBar } from '../components/ui/MintBar'
 import { ShareLink } from '../components/ui/ShareLink'
+import { useFitWords } from '../components/ui/useFitWords'
 import {
   CollectionChainProvider,
   useCollectionChainId,
@@ -155,6 +156,11 @@ function EditionDetail({ instance, id }: EditionDetailProps) {
   const edition: EditionView | undefined = editions.find((e) => e.id === id)
 
   const meta = useEditionMetadata(edition?.metadataURI)
+  // Keyed on the same title the h1 renders, and declared above the early returns: the effect re-runs
+  // when the edition arrives and the heading mounts.
+  const titleRef = useFitWords<HTMLHeadingElement>(
+    meta?.name || edition?.pieceTitle || (edition ? `edition #${edition.id}` : ''),
+  )
 
   const crumb = (
     <nav className={styles.crumb}>
@@ -233,7 +239,9 @@ function EditionDetail({ instance, id }: EditionDetailProps) {
         {/* The wall label — identity is the NUMBER, so the counter leads. */}
         <div className={styles.label}>
           <header className={styles.header}>
-            <h1 className={`ed-title ${styles.title}`}>{title}</h1>
+            <h1 ref={titleRef} className={`ed-title ${styles.title}`} title={title}>
+              {title}
+            </h1>
             <ShareLink
               url={canonicalShareUrl(collectionRoutePath(chainId, slug, `/edition/${edition.id}`))}
             />
