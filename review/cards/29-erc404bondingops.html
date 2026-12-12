@@ -996,8 +996,8 @@
 <span class="row"><a class="ln" data-n="948" href="#" title="Add a note referencing line 948">948</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="949" href="#" title="Add a note referencing line 949">949</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="950" href="#" title="Add a note referencing line 950">950</a><span class="code">    /// @notice Wire a generic keyed module pointer (e.g. METADATA_RESOLVER). Factory-only, set-once</span></span>
-<span class="row"><a class="ln" data-n="951" href="#" title="Add a note referencing line 951">951</a><span class="code">    ///         per role — the resolution mechanism is sealed at construction (ADR-0006/0007). The</span></span>
-<span class="row"><a class="ln" data-n="952" href="#" title="Add a note referencing line 952">952</a><span class="code">    ///         factory registry-validates `m` before calling; the read path stays defensive (try/catch).</span></span>
+<span class="row"><a class="ln" data-n="951" href="#" title="Add a note referencing line 951">951</a><span class="code">    ///         per role — the resolution mechanism is sealed at construction. The factory</span></span>
+<span class="row"><a class="ln" data-n="952" href="#" title="Add a note referencing line 952">952</a><span class="code">    ///         registry-validates `m` before calling; the read path stays defensive (try/catch).</span></span>
 <span class="row"><a class="ln" data-n="953" href="#" title="Add a note referencing line 953">953</a><span class="code">    function initModule(bytes32 role, address m) external {</span></span>
 <span class="row"><a class="ln" data-n="954" href="#" title="Add a note referencing line 954">954</a><span class="code">        if (msg.sender != factory) revert OnlyFactory();</span></span>
 <span class="row"><a class="ln" data-n="955" href="#" title="Add a note referencing line 955">955</a><span class="code">        if (modules[role] != address(0)) revert ModuleAlreadySet();</span></span>

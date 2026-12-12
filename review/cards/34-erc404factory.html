@@ -132,7 +132,7 @@
 <span class="row"><a class="ln" data-n="84" href="#" title="Add a note referencing line 84">84</a><span class="code">        uint16 declaredMaxAllowanceBps;</span></span>
 <span class="row"><a class="ln" data-n="85" href="#" title="Add a note referencing line 85">85</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="86" href="#" title="Add a note referencing line 86">86</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">    /// @notice Metadata-resolution stack config (ADR-0006/0007). Empty (resolver == address(0)) = feature off.</span></span>
+<span class="row"><a class="ln" data-n="87" href="#" title="Add a note referencing line 87">87</a><span class="code">    /// @notice Metadata-resolution stack config. Empty (resolver == address(0)) = feature off.</span></span>
 <span class="row"><a class="ln" data-n="88" href="#" title="Add a note referencing line 88">88</a><span class="code">    /// @dev `resolver` is what the instance's METADATA_RESOLVER slot points at — a MetadataResolverRouter</span></span>
 <span class="row"><a class="ln" data-n="89" href="#" title="Add a note referencing line 89">89</a><span class="code">    ///      (then `childResolvers` is its ordered list) or a single resolver module (then childResolvers</span></span>
 <span class="row"><a class="ln" data-n="90" href="#" title="Add a note referencing line 90">90</a><span class="code">    ///      empty). `overlay`/`tier` are the concrete module addresses to seal per-instance config on</span></span>
@@ -331,7 +331,7 @@
 <span class="row"><a class="ln" data-n="283" href="#" title="Add a note referencing line 283">283</a><span class="code">        return _createInstance(params, metadataURI, liquidityDeployer, gatingModule, freeMint, emptyMeta);</span></span>
 <span class="row"><a class="ln" data-n="284" href="#" title="Add a note referencing line 284">284</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="285" href="#" title="Add a note referencing line 285">285</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">    /// @notice Create an instance and wire a metadata-resolution stack (ADR-0006/0007) in the same tx.</span></span>
+<span class="row"><a class="ln" data-n="286" href="#" title="Add a note referencing line 286">286</a><span class="code">    /// @notice Create an instance and wire a metadata-resolution stack in the same tx.</span></span>
 <span class="row"><a class="ln" data-n="287" href="#" title="Add a note referencing line 287">287</a><span class="code">    /// @param metadataConfig Resolver pointer + router children + sealed band/overlay config.</span></span>
 <span class="row"><a class="ln" data-n="288" href="#" title="Add a note referencing line 288">288</a><span class="code">    ///        Empty (resolver == address(0)) leaves the instance with no metadata augmentation.</span></span>
 <span class="row"><a class="ln" data-n="289" href="#" title="Add a note referencing line 289">289</a><span class="code">    function createInstance(</span></span>

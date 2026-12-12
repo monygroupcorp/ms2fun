@@ -295,7 +295,7 @@
 <span class="row"><a class="ln" data-n="247" href="#" title="Add a note referencing line 247">247</a><span class="code">    // `withdrawDust` subtracts this so the owner can never sweep staker-owed ETH.</span></span>
 <span class="row"><a class="ln" data-n="248" href="#" title="Add a note referencing line 248">248</a><span class="code">    uint256 public stakingReserve;</span></span>
 <span class="row"><a class="ln" data-n="249" href="#" title="Add a note referencing line 249">249</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">    // Generic keyed module slots (ADR-0006/0007): role =&gt; module, 0 = absent. Wired once by the</span></span>
+<span class="row"><a class="ln" data-n="250" href="#" title="Add a note referencing line 250">250</a><span class="code">    // Generic keyed module slots: role =&gt; module, 0 = absent. Wired once by the</span></span>
 <span class="row"><a class="ln" data-n="251" href="#" title="Add a note referencing line 251">251</a><span class="code">    // factory at create, then sealed — no owner setter.</span></span>
 <span class="row"><a class="ln" data-n="252" href="#" title="Add a note referencing line 252">252</a><span class="code">    mapping(bytes32 =&gt; address) public modules;</span></span>
 <span class="row"><a class="ln" data-n="253" href="#" title="Add a note referencing line 253">253</a><span class="code">    bytes32 internal constant METADATA_RESOLVER = keccak256("metadata.resolver");</span></span>

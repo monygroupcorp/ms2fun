@@ -388,8 +388,8 @@
 <span class="row"><a class="ln" data-n="340" href="#" title="Add a note referencing line 340">340</a><span class="code">    }</span></span>
 <span class="row"><a class="ln" data-n="341" href="#" title="Add a note referencing line 341">341</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="342" href="#" title="Add a note referencing line 342">342</a><span class="code">    /// @notice Wire a generic keyed module pointer (e.g. METADATA_RESOLVER). Factory-only, set-once</span></span>
-<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">    ///         per role — the resolution mechanism is sealed at construction (ADR-0006/0007). The</span></span>
-<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">    ///         factory registry-validates `m` before calling; the read path stays defensive (try/catch).</span></span>
+<span class="row"><a class="ln" data-n="343" href="#" title="Add a note referencing line 343">343</a><span class="code">    ///         per role — the resolution mechanism is sealed at construction. The factory</span></span>
+<span class="row"><a class="ln" data-n="344" href="#" title="Add a note referencing line 344">344</a><span class="code">    ///         registry-validates `m` before calling; the read path stays defensive (try/catch).</span></span>
 <span class="row"><a class="ln" data-n="345" href="#" title="Add a note referencing line 345">345</a><span class="code">    // slither-disable-next-line low-level-calls,unused-return</span></span>
 <span class="row"><a class="ln" data-n="346" href="#" title="Add a note referencing line 346">346</a><span class="code">    function initModule(bytes32, address) external {</span></span>
 <span class="row"><a class="ln" data-n="347" href="#" title="Add a note referencing line 347">347</a><span class="code">        (bool ok,) = _ops.delegatecall(msg.data);</span></span>
@@ -852,7 +852,7 @@
 <span class="row"><a class="ln" data-n="804" href="#" title="Add a note referencing line 804">804</a><span class="code">&nbsp;</span></span>
 <span class="row"><a class="ln" data-n="805" href="#" title="Add a note referencing line 805">805</a><span class="code">    // `_unit()` is inherited from ERC404BondingStorage (shared by the instance and Ops).</span></span>
 <span class="row"><a class="ln" data-n="806" href="#" title="Add a note referencing line 806">806</a><span class="code">&nbsp;</span></span>
-<span class="row"><a class="ln" data-n="807" href="#" title="Add a note referencing line 807">807</a><span class="code">    /// @dev Defensive metadata-resolution seam (ADR-0006/0007): if a resolver is wired and returns</span></span>
+<span class="row"><a class="ln" data-n="807" href="#" title="Add a note referencing line 807">807</a><span class="code">    /// @dev Defensive metadata-resolution seam: if a resolver is wired and returns</span></span>
 <span class="row"><a class="ln" data-n="808" href="#" title="Add a note referencing line 808">808</a><span class="code">    ///      a non-empty augmentation, it wins; any failure (revert / gas-bomb / ABI-undecodable return /</span></span>
 <span class="row"><a class="ln" data-n="809" href="#" title="Add a note referencing line 809">809</a><span class="code">    ///      code-less address) falls back to base, so tokenURI cannot be bricked by a misbehaving</span></span>
 <span class="row"><a class="ln" data-n="810" href="#" title="Add a note referencing line 810">810</a><span class="code">    ///      module. Uses _ownerAt (revert-free), not _ownerOf.</span></span>
