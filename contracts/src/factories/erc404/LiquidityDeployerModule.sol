@@ -36,8 +36,7 @@ import { IProtocolOwnedLiquidity } from "../../interfaces/IProtocolOwnedLiquidit
  *      `unlockCallback`, settling against `address(this)`), and the module exposes NO removeLiquidity /
  *      decreaseLiquidity / burn / withdrawal entry point — the only `unlock`-driven path is the add in
  *      `deployLiquidity`. Graduation liquidity is therefore hard-locked by design on the module itself,
- *      independent of any instance. Do NOT add a path that removes or withdraws this position. Pinned by
- *      test (`test/factories/LpLockInvariant.t.sol`).
+ *      independent of any instance, pinned by test (`test/factories/LpLockInvariant.t.sol`).
  *      The position's LP fees are not part of that lock: `collectLpFees` pokes it with a zero liquidity
  *      delta, which credits the fees owed and leaves the liquidity untouched. The ETH side goes to the
  *      instance's alignment vault and the coin side to the instance's creator.
