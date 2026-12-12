@@ -56,7 +56,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
-    // ========== Custom Errors ==========
+    // ==== Custom Errors ====
 
     error InvalidAddress();
     error TargetNotActive();
@@ -109,14 +109,14 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         assembly { locked := eq(sload(_RG_SLOT), address()) }
     }
 
-    // ========== Data Structures ==========
+    // ==== Data Structures ====
 
     /// @notice Callback data for V4 modifyLiquidity operations
     struct ModifyLiquidityCallbackData {
         IPoolManager.ModifyLiquidityParams params;
     }
 
-    // ========== Mappings ==========
+    // ==== Mappings ====
 
     // Track total ETH contributed per benefactor (for bragging rights)
     mapping(address => uint256) public benefactorTotalETH;
@@ -134,7 +134,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     // Benefactor delegation (fee routing)
     mapping(address => address) public benefactorDelegate;
 
-    // ========== Global State ==========
+    // ==== Global State ====
 
     uint256 public totalShares;
     uint256 public totalPendingETH;
@@ -196,7 +196,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     // Clone guard
     bool private _initialized;
 
-    // ========== Configuration ==========
+    // ==== Configuration ====
 
     uint24 public v3PreferredFee = 3000;
     uint256 public maxPriceDeviationBps = 500;
@@ -205,7 +205,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     int24 public lastTickLower;
     int24 public lastTickUpper;
 
-    // ========== Events ==========
+    // ==== Events ====
 
     event LiquidityAdded(uint256 ethSwapped, uint256 tokenReceived, uint256 lpPositionValue, uint256 sharesIssued);
     event DustDistributed(address indexed recipient, uint256 dustShares);
@@ -222,7 +222,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     event DustDistributionThresholdUpdated(uint256 newThreshold);
     event BenefactorDelegateSet(address indexed benefactor, address indexed delegate);
 
-    // ========== Initialize (clone pattern) ==========
+    // ==== Initialize (clone pattern) ====
 
     /// @notice Initialize the vault clone with all required dependencies
     /// @dev Called once by the factory after EIP-1167 cloning. Sets owner to msg.sender (factory).
@@ -292,7 +292,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         }
     }
 
-    // ========== Fee Reception ==========
+    // ==== Fee Reception ====
 
     /// @notice Accept direct ETH contributions, crediting msg.sender as the benefactor.
     /// @dev ETH arriving during an active vault operation (the reentrancy guard is held), e.g. a zRouter
@@ -341,7 +341,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         totalPendingETH += amount;
     }
 
-    // ========== Conversion & Liquidity ==========
+    // ==== Conversion & Liquidity ====
 
     /**
      * @notice Convert accumulated pending ETH to alignment token and add liquidity to V4.
@@ -543,7 +543,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         totalPendingETH = ethUnabsorbed;
     }
 
-    // ========== Fee Claims ==========
+    // ==== Fee Claims ====
 
     function _claimVaultFees() internal virtual returns (uint256 ethCollected, uint256 tokenCollected) {
         if (totalLPUnits == 0) {
@@ -748,7 +748,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         return ethClaimed;
     }
 
-    // ========== Fee Accumulation ==========
+    // ==== Fee Accumulation ====
 
     /// @dev Accrue fees into both the lifetime total and the per-share accumulator.
     ///      Existing holders' entitlement (shares*accFeesPerShare - debt) is preserved when new
@@ -764,7 +764,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         }
     }
 
-    // ========== Internal Helpers ==========
+    // ==== Internal Helpers ====
 
     function _getActiveBenefactors() internal view returns (address[] memory) {
         return conversionParticipants;
@@ -864,7 +864,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         }
     }
 
-    // ========== Pool Validation ==========
+    // ==== Pool Validation ====
 
     function _validateV4Pool(PoolKey memory poolKey) internal view {
         if (Currency.unwrap(poolKey.currency0) == address(0) && Currency.unwrap(poolKey.currency1) == address(0)) {
@@ -907,7 +907,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         return Currency.unwrap(v4PoolKey.currency1) != address(0) && address(priceValidator) != address(0);
     }
 
-    // ========== Query Functions ==========
+    // ==== Query Functions ====
 
     function getBenefactorContribution(address benefactor) external view override returns (uint256) {
         return benefactorTotalETH[benefactor];
@@ -935,7 +935,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
             : 0;
     }
 
-    // ========== Vault Info (IAlignmentVault Interface) ==========
+    // ==== Vault Info (IAlignmentVault Interface) ====
 
     function vaultType() external pure override returns (string memory) {
         return "UniswapV4LP";
@@ -958,7 +958,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         return true;
     }
 
-    // ========== Benefactor Delegation ==========
+    // ==== Benefactor Delegation ====
 
     /// @notice Set a delegate to receive fee claims on behalf of the caller
     /// @dev Caller must be an existing benefactor. Set to address(0) to remove delegation.
@@ -1016,7 +1016,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         SmartTransferLib.smartTransferETH(msg.sender, totalClaimed, weth);
     }
 
-    // ========== Configuration ==========
+    // ==== Configuration ====
 
     /// @notice Set the Uniswap V4 pool key for liquidity operations
     /// @dev Validates fee tier, tick spacing, currency ordering, and alignment token presence.
@@ -1079,7 +1079,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
         emit DustDistributionThresholdUpdated(newThreshold);
     }
 
-    // ========== Protocol / Target Yield ==========
+    // ==== Protocol / Target Yield ====
 
     /// @notice Withdraw accumulated protocol yield cut to the treasury
     /// @dev Callable by anyone. Sends accumulatedProtocolFees to protocolTreasury.

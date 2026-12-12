@@ -23,7 +23,7 @@ import { Currency } from "v4-core/types/Currency.sol";
  * 5. Must declare vaultType() for governance classification
  */
 interface IAlignmentVault {
-    // ========== Events ==========
+    // ==== Events ====
 
     /**
      * @notice Emitted when a benefactor contributes ETH to the vault
@@ -45,7 +45,7 @@ interface IAlignmentVault {
      */
     event FeesAccumulated(uint256 amount);
 
-    // ========== Fee Reception ==========
+    // ==== Fee Reception ====
 
     /**
      * @notice Receive alignment contributions from project instances, hooks, or other vaults
@@ -70,7 +70,7 @@ interface IAlignmentVault {
      */
     receive() external payable;
 
-    // ========== Fee Claiming ==========
+    // ==== Fee Claiming ====
 
     /**
      * @notice Claim accumulated fees for caller
@@ -96,7 +96,7 @@ interface IAlignmentVault {
      */
     function calculateClaimableAmount(address benefactor) external view returns (uint256);
 
-    // ========== Share Queries ==========
+    // ==== Share Queries ====
 
     /**
      * @notice Get benefactor's total historical contribution
@@ -119,7 +119,7 @@ interface IAlignmentVault {
      */
     function getBenefactorShares(address benefactor) external view returns (uint256);
 
-    // ========== Vault Info ==========
+    // ==== Vault Info ====
 
     /**
      * @notice Get vault implementation type identifier
@@ -162,7 +162,7 @@ interface IAlignmentVault {
      */
     function totalShares() external view returns (uint256);
 
-    // ========== Capability Discovery ==========
+    // ==== Capability Discovery ====
 
     /**
      * @notice Check if this vault supports a specific capability
@@ -179,7 +179,7 @@ interface IAlignmentVault {
      */
     function supportsCapability(bytes32 capability) external view returns (bool);
 
-    // ========== Policy & Compliance ==========
+    // ==== Policy & Compliance ====
 
     /**
      * @notice Get vault's current policy requirements
@@ -214,7 +214,7 @@ interface IAlignmentVault {
      */
     event VaultPolicyUpdated(bytes32 indexed key, bytes value);
 
-    // ========== Benefactor Delegation ==========
+    // ==== Benefactor Delegation ====
 
     /**
      * @notice Set a delegate to receive claimed fees on behalf of this benefactor

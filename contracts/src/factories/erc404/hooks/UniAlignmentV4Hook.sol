@@ -506,9 +506,7 @@ contract UniAlignmentV4Hook is IAlignmentHook, ReentrancyGuard, Ownable {
         emit LpFeeRateUpdated(_rate);
     }
 
-    // ============================================
-    // Unused Hook Implementations (Stub Methods)
-    // ============================================
+    // ==== Unused Hook Implementations (Stub Methods) ====
 
     function beforeInitialize(address, PoolKey calldata, uint160) external pure returns (bytes4) {
         return IHooks.beforeInitialize.selector;

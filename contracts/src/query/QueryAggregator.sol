@@ -154,13 +154,13 @@ interface IERC721Card {
  *      returndata-length check could validate.
  */
 contract QueryAggregator is SafeOwnableUUPS {
-    // ============ Custom Errors ============
+    // ==== Custom Errors ====
 
     error InvalidAddress();
     error LimitTooHigh();
     error TooManyInstances();
 
-    // ============ Data Structures ============
+    // ==== Data Structures ====
 
     /// @notice All data needed to render a project card in the UI
     struct ProjectCard {
@@ -263,7 +263,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         uint256 totalClaimable;
     }
 
-    // ============ State Variables ============
+    // ==== State Variables ====
 
     IMasterRegistry public masterRegistry;
     IFeaturedQueueManager public featuredQueueManager;
@@ -291,7 +291,7 @@ contract QueryAggregator is SafeOwnableUUPS {
 
     bool private _initialized;
 
-    // ============ Events ============
+    // ==== Events ====
 
     // slither-disable-next-line unindexed-event-address
     event Initialized(address masterRegistry, address featuredQueueManager);
@@ -300,13 +300,13 @@ contract QueryAggregator is SafeOwnableUUPS {
     // slither-disable-next-line unindexed-event-address
     event RegistriesUpdated(address masterRegistry, address featuredQueueManager);
 
-    // ============ Constructor ============
+    // ==== Constructor ====
 
     constructor() {
         _initializeOwner(msg.sender);
     }
 
-    // ============ Initialization ============
+    // ==== Initialization ====
 
     /**
      * @notice Initialize the aggregator with registry addresses
@@ -343,7 +343,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         emit Initialized(_masterRegistry, _featuredQueueManager);
     }
 
-    // ============ Main Query Methods ============
+    // ==== Main Query Methods ====
 
     /**
      * @notice Fetches featured projects for the home page
@@ -496,7 +496,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         } catch { }
     }
 
-    // ============ Internal Helpers ============
+    // ==== Internal Helpers ====
 
     /**
      * @notice Hydrate an instance address into a full ProjectCard
@@ -756,7 +756,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         });
     }
 
-    // ============ Guarded External Readers ============
+    // ==== Guarded External Readers ====
     //
     // One `external view` reader per external read reached from a hydration/portfolio method, so the
     // call site can `try this.readX(...) { } catch { }` and have the CHILD frame own the ABI decode.
@@ -1187,7 +1187,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         }
     }
 
-    // ============ ERC1155 Edition Queries ============
+    // ==== ERC1155 Edition Queries ====
 
     struct EditionView {
         uint256 id;
@@ -1265,7 +1265,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         }
     }
 
-    // ============ Admin Functions ============
+    // ==== Admin Functions ====
 
     /**
      * @notice Update registry addresses

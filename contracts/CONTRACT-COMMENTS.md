@@ -84,24 +84,18 @@ If the literal does not equal the expression, the comment is wrong.
 **Cross-references in braces.** Name another member as `{name}` or `{Contract.member}`, and an
 event as "Emits a {Transfer} event." A name in a comment is a promise that the name exists.
 
-**Section banners: a plain line, a fixed vocabulary.** In a contract with more than one section,
-mark it with a single commented line, the name in Title Case:
+**Section banners: one plain line, a fixed vocabulary.** In a contract with more than one section,
+mark it with a single commented line, the name in Title Case between four equals signs:
 
 ```solidity
-// ============ Custom Errors ============
+// ==== Custom Errors ====
 ```
 
-or, the other plain form already in this codebase, the name left-aligned between dash rules:
-
-```solidity
-// ── Custom Errors ──────────────────────────────────────────────────────
-```
-
-Pick one of the two per file and keep it for every banner in that file. Use the names Solady uses
-where they fit (Custom Errors, Events, Constants, Storage, Constructor, Initializer, Public Update
-Functions, Public Read Functions, Internal Functions, Private Helpers, Modifiers), and a plain
-domain name otherwise (Harvest, Graduation). A box-drawing banner (`┌─…─┐` / `│ x │` / `└─…─┘`)
-is replaced by one of these two; neither takes the other's shape.
+This is the one banner form in `contracts/src`. Use the names Solady uses where they fit (Custom
+Errors, Events, Constants, Storage, Constructor, Initializer, Public Update Functions, Public Read
+Functions, Internal Functions, Private Helpers, Modifiers), and a plain domain name otherwise
+(Harvest, Graduation). A box-drawing banner (`┌─…─┐` / `│ x │` / `└─…─┘`) or a dash rule
+(`// ── x ──...`) is replaced by this form, not by a second plain style of its own.
 
 **Inside assembly, narrate.** Assembly does not read like Solidity, so a short comment per step is
 expected there (`// Clean the upper 96 bits.`, `// Store the new value.`). Outside assembly, an

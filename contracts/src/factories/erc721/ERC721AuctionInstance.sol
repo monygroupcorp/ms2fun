@@ -46,7 +46,7 @@ error Unauthorized();
  *      All auction parameters are immutable after creation for predictability.
  */
 contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLifecycle {
-    // ============ Types ============
+    // ==== Types ====
 
     struct Auction {
         uint24 tokenId;
@@ -59,7 +59,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         bool settled;
     }
 
-    // ============ Immutable Config ============
+    // ==== Immutable Config ====
 
     IAlignmentVault public vault;
     /// @notice The genesis vault, bound at construction: what buyers pay in against. Immutable so the
@@ -76,7 +76,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     uint256 public immutable bidIncrement;
     address public immutable weth;
 
-    // ============ State Variables ============
+    // ==== State Variables ====
 
     string private _name;
     string private _symbol;
@@ -102,7 +102,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     /// @dev Vault cuts that could not be sent (vault reverted). Retry via flushPendingVaultCut().
     uint256 public pendingVaultCut;
 
-    // ============ Events ============
+    // ==== Events ====
 
     event PieceQueued(uint24 indexed tokenId, uint8 indexed line, uint256 minBid, string tokenURI);
     event AuctionStarted(uint24 indexed tokenId, uint40 startTime, uint40 endTime);
@@ -127,7 +127,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     event PendingVaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
     event ContractURIUpdated();
 
-    // ============ Constructor ============
+    // ==== Constructor ====
 
     struct ConstructorParams {
         address vault;
@@ -212,7 +212,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         return TYPE_ERC721;
     }
 
-    // ============ ERC721 Overrides ============
+    // ==== ERC721 Overrides ====
 
     function name() public view override returns (string memory) {
         return _name;
@@ -227,7 +227,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         return _tokenURIs[uint24(tokenId)];
     }
 
-    // ============ Piece Queuing ============
+    // ==== Piece Queuing ====
 
     /**
      * @notice Queue a new piece for auction
@@ -273,7 +273,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         }
     }
 
-    // ============ Bidding ============
+    // ==== Bidding ====
 
     /**
      * @notice Place a bid on an active auction
@@ -324,7 +324,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         emit BidPlaced(tokenId, msg.sender, msg.value);
     }
 
-    // ============ Settlement ============
+    // ==== Settlement ====
 
     /**
      * @notice Settle an auction after it ends with bids
@@ -394,7 +394,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         _advanceLine(tokenId);
     }
 
-    // ============ Unsold Reclaim ============
+    // ==== Unsold Reclaim ====
 
     /**
      * @notice Reclaim an unsold piece (auction expired with no bids)
@@ -437,7 +437,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         _advanceLine(tokenId);
     }
 
-    // ============ Vault Fee Claiming ============
+    // ==== Vault Fee Claiming ====
 
     /**
      * @notice Claim accumulated vault fees and forward to creator
@@ -498,7 +498,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         if (delta > 0) SmartTransferLib.smartTransferETH(owner(), delta, weth);
     }
 
-    // ============ Internal Helpers ============
+    // ==== Internal Helpers ====
 
     function _startAuction(uint24 tokenId) internal {
         Auction storage auction = auctions[tokenId];
@@ -519,7 +519,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         }
     }
 
-    // ============ View Functions ============
+    // ==== View Functions ====
 
     /**
      * @notice Get the currently active auction for a line

@@ -170,7 +170,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         _setOwner(_owner);
     }
 
-    // ============ Authorization ============
+    // ==== Authorization ====
 
     /// @dev Passes if the caller is the owner OR an appointed ambassador of `targetId`. Ambassadors are trusted
     ///      with the SAFE metadata field of the target they represent (description/metadataURI) and nothing else —
@@ -182,7 +182,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         _;
     }
 
-    // ============ Alignment Target Functions ============
+    // ==== Alignment Target Functions ====
 
     function registerAlignmentTarget(
         string memory title,
@@ -306,7 +306,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         emit AlignmentTargetUpdated(targetId);
     }
 
-    // ============ Ambassador Functions ============
+    // ==== Ambassador Functions ====
 
     function addAmbassador(uint256 targetId, address ambassador) external override onlyOwner {
         if (alignmentTargets[targetId].approvedAt == 0) revert TargetNotFound();
@@ -351,7 +351,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return alignmentTargetAmbassadors[targetId].length;
     }
 
-    // ============ Token Lookup ============
+    // ==== Token Lookup ====
 
     function isTokenInTarget(uint256 targetId, address token) external view override returns (bool) {
         AlignmentAsset[] storage assets = alignmentTargetAssets[targetId];
@@ -361,7 +361,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return false;
     }
 
-    // ============ Community Payout ============
+    // ==== Community Payout ====
 
     /**
      * @notice Pin the community payout address for an approved alignment target, write-once.
@@ -435,7 +435,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return communityPayout[targetId];
     }
 
-    // ============ Acquire Routing ============
+    // ==== Acquire Routing ====
 
     /**
      * @notice Set the owner-curated acquisition route for a target's token.
@@ -490,7 +490,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return false;
     }
 
-    // ============ Reference Pool ============
+    // ==== Reference Pool ====
 
     /**
      * @notice Pin the deep reference pool whose TWAP is the price authority for a `(targetId, token)` pair.

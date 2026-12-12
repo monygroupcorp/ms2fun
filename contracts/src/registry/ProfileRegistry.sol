@@ -15,17 +15,17 @@ import { IProfileRegistry } from "./interfaces/IProfileRegistry.sol";
  *      `ProfileUpdated`.
  */
 contract ProfileRegistry is IProfileRegistry {
-    // ============ Custom Errors ============
+    // ==== Custom Errors ====
 
     error InvalidURI();
 
-    // ============ State Variables ============
+    // ==== State Variables ====
 
     mapping(address => string) private _profileURI;
 
     // `ProfileUpdated(address indexed account, string uri)` is declared in IProfileRegistry.
 
-    // ============ Write Functions ============
+    // ==== Write Functions ====
 
     /// @inheritdoc IProfileRegistry
     function setProfile(string calldata uri) external {
@@ -40,7 +40,7 @@ contract ProfileRegistry is IProfileRegistry {
         emit ProfileUpdated(msg.sender, "");
     }
 
-    // ============ Read Functions ============
+    // ==== Read Functions ====
 
     /// @inheritdoc IProfileRegistry
     function profileURI(address account) external view returns (string memory) {
