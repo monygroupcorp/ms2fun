@@ -8,25 +8,26 @@ import { CreateXSalt, ICreateX, CREATEX } from "../../shared/CreateXConstants.so
 import { SafeOwnable } from "../../shared/SafeOwnable.sol";
 
 /// @title ZAMMAlignmentVaultFactory
-/// @notice Deploys ZAMMAlignmentVault clones via CREATE3. No peripherals — just zamm + zRouter singletons.
-///         The factory owns every vault it deploys, so post-deploy pool-key wiring routes through
-///         setVaultPoolKey (onlyOwner), mirroring UniAlignmentVaultFactory.
+/// @notice Deploys ZAMMAlignmentVault clones via CREATE3.
+///
+/// @dev Note:
+/// - The factory owns every vault it deploys, so each vault's owner-only setters are reachable only
+///   through this factory's `setVault*` passthroughs, which are themselves onlyOwner.
 contract ZAMMAlignmentVaultFactory is SafeOwnable {
     address public immutable vaultImplementation;
     address public immutable zamm;
     address public immutable zRouter;
-    /// @notice Canonical WETH threaded into every deployed vault as the ETH-transfer fallback rail
-    ///         the same house WETH the other vault factories receive.
+    /// @notice Canonical WETH threaded into every deployed vault as the ETH-transfer fallback rail.
     address public immutable weth;
     address public immutable protocolTreasury;
     /// @notice Oracle/TWAP validator wired into every deployed vault. The vault's swap floor is
     ///         inert when this is address(0), so a live deployment passes the shared validator.
     IVaultPriceValidator public immutable defaultPriceValidator;
     /// @notice Registry wired into every deployed vault; source of the DAO-pinned canonical
-    ///         ReferencePool the vault's anti-sandwich floor reads (mirrors UniAlignmentVaultFactory).
+    ///         ReferencePool the vault's anti-sandwich floor reads.
     IAlignmentRegistry public immutable alignmentRegistry;
-    /// @notice Acquirer wired into every vault deployed from now on. Storage, not immutable: the owner
-    ///         rotates it with `setDefaultAcquirer`, and existing vaults with `setVaultAcquirer`.
+    /// @notice Acquirer wired into each newly deployed vault. The owner rotates it with
+    ///         `setDefaultAcquirer`, and existing vaults with `setVaultAcquirer`.
     address public defaultAcquirer;
 
     event VaultDeployed(address indexed vault, address indexed alignmentToken);
@@ -97,9 +98,7 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     }
 
     /// @notice Set the ZAMM pool key on a vault deployed by this factory.
-    /// @dev The factory is the owner of every vault it deploys, so pool-key wiring routes through
-    ///      the factory. onlyOwner (the deployer/protocol) prevents a front-runner from wiring a
-    ///      manipulated pool before the real key is set.
+    /// @dev onlyOwner, so a front-runner cannot wire a manipulated pool before the real key is set.
     /// @param vault Address of the vault (must have been deployed by this factory)
     /// @param poolKey The ZAMM pool key to configure on the vault
     function setVaultPoolKey(address vault, IZAMM.PoolKey calldata poolKey) external onlyOwner {
@@ -107,8 +106,7 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     }
 
     /// @notice Rotate the price validator on a vault deployed by this factory.
-    /// @dev The factory owns every vault it deploys, so the vault's onlyOwner setPriceValidator is
-    ///      only reachable here. onlyOwner, so a compromised anti-manipulation validator can be rotated.
+    /// @dev Lets the owner rotate away from a compromised validator.
     /// @param vault Address of the vault (must have been deployed by this factory)
     /// @param validator The price validator to set on the vault
     function setVaultPriceValidator(address vault, address validator) external onlyOwner {
@@ -116,17 +114,15 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     }
 
     /// @notice Re-point the 1% protocol-cut destination on a vault deployed by this factory.
-    /// @dev The vault's `setProtocolTreasury` is onlyOwner and the factory is the owner, so this
-    ///      passthrough is the only way to call it. The destination is the protocol's own treasury,
-    ///      never a community's sink, which is read live from the alignment registry and has no
-    ///      setter anywhere.
+    /// @dev Moves only the protocol's own leg; a community's sink is read live from the alignment
+    ///      registry and has no setter here.
     /// @param vault Address of the vault (must have been deployed by this factory)
     /// @param treasury The protocol treasury to set on the vault
     function setVaultProtocolTreasury(address vault, address treasury) external onlyOwner {
         ZAMMAlignmentVault(payable(vault)).setProtocolTreasury(treasury);
     }
 
-    /// @notice Set the acquirer every vault deployed from now on is wired with.
+    /// @notice Set the acquirer each newly deployed vault is wired with.
     /// @dev Existing vaults keep theirs until rotated with `setVaultAcquirer`.
     /// @param acquirer The acquirer contract; never zero
     function setDefaultAcquirer(address acquirer) external onlyOwner {
@@ -136,8 +132,7 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     }
 
     /// @notice Rotate the acquirer on a vault deployed by this factory.
-    /// @dev The factory owns every vault it deploys, so the vault's onlyOwner setAcquirer is only
-    ///      reachable here. A routing defect is repaired by deploying a new acquirer and rotating to it.
+    /// @dev A routing defect is repaired by deploying a new acquirer and rotating to it.
     /// @param vault Address of the vault (must have been deployed by this factory)
     /// @param acquirer The acquirer to set on the vault; never zero
     function setVaultAcquirer(address vault, address acquirer) external onlyOwner {
@@ -145,7 +140,7 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     }
 
     /// @notice Set the maximum allowed price deviation on a vault deployed by this factory.
-    /// @dev onlyOwner passthrough — the factory owns the vault. Mirrors setVaultPoolKey.
+    /// @dev onlyOwner passthrough to the vault's `setMaxPriceDeviationBps`.
     /// @param vault Address of the vault (must have been deployed by this factory)
     /// @param bps Deviation in basis points
     function setVaultMaxPriceDeviationBps(address vault, uint256 bps) external onlyOwner {

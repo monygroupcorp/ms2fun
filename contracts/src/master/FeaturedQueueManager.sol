@@ -8,41 +8,18 @@ import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
 import { FixedPointMathLib } from "solady/utils/FixedPointMathLib.sol";
 import { SmartTransferLib } from "../libraries/SmartTransferLib.sol";
 
-/**
- * @title FeaturedQueueManager
- * @notice Competitive featured placement for the protocol landing page.
- *
- * Three independent mechanics — each a separate payment, each doing one thing:
- *
- *   rentFeatured(instance, duration, rankBoost)
- *     Pay durationCost + rankBoost. durationCost buys time in the featured set.
- *     rankBoost is added to the instance's cumulative rank score.
- *     Rank from previous slots carries forward (decayed). No refunds on being outranked.
- *     All ETH forwarded directly to protocolTreasury.
- *
- *   boostRank(instance)
- *     Anyone can send ETH directly to an instance's rank score.
- *     Crystallises accumulated decay then adds the new amount.
- *     All ETH forwarded directly to protocolTreasury.
- *
- *   renewDuration(instance, duration)
- *     Anyone can extend an active slot's expiry at the flat daily rate, up to a total occupancy of
- *     maxDuration ahead of now. Zero effect on rank. ETH forwarded directly to protocolTreasury.
- *
- * Rank decays GEOMETRICALLY: a slot keeps `(1 - dailyDecayRate/10000)` of its REMAINING rank per
- * day, evaluated continuously in elapsed seconds and computed lazily at read time. Large and small
- * ranks bleed at the same rate, so placement stays contestable (no first-big-payer-wins permanence),
- * and the curve is cadence-independent — a slot left alone and a slot recrystallised every day read
- * the same value after the same elapsed time. Rank asymptotes toward zero rather than crossing it at
- * a fixed horizon: holding placement costs new ETH, continuously. `dailyDecayRate` is in bps
- * (500 = 5%/day). getFeaturedInstances returns active slots sorted by effective rank — position 1
- * first.
- *
- * Featured ETH is 100% protocol: every rentFeatured/boostRank/renewDuration payment forwards whole
- * to protocolTreasury, skipping the 80/19/1 alignment split, because featured placement is an
- * advertising surface with no bound alignment target to split to. Mirrors
- * GlobalMessageRegistry.withdrawETH.
- */
+/// @title FeaturedQueueManager
+/// @notice Competitive featured placement for the protocol landing page.
+///
+/// @dev Note:
+/// - Three separate payments: {rentFeatured} buys time plus rank, {boostRank} adds rank, and
+///   {renewDuration} adds time. Anyone may boost or renew an active slot. No refunds on being outranked.
+/// - Every payment forwards whole to `protocolTreasury`, outside the 80/19/1 alignment split:
+///   placement is advertising with no alignment target to split to.
+/// - Rank decays geometrically, keeping `(1 - dailyDecayRate/10000)` of the remaining rank per day,
+///   computed lazily. Rank is instance-bound and carries forward, decayed, into a re-rental.
+/// - A slot is visible, and occupies one of `maxFeaturedSize` seats, only while unexpired AND live in
+///   the master registry.
 // slither-disable-next-line missing-inheritance
 contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
     // ── Custom Errors ─────────────────────────────────────────────────────
@@ -56,8 +33,8 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
     error SlotNotActive();
     error SlotExpired();
     error DurationTooShort();
-    /// @dev Raised for two distinct conditions in `renewDuration`: the increment itself exceeds
-    ///      `maxDuration`, or the resulting `expiresAt` would exceed `maxDuration` from now.
+    /// @dev A {renewDuration} increment exceeds `maxDuration`, or the resulting `expiresAt` would sit
+    ///      more than `maxDuration` from now.
     error DurationTooLong();
     error InvalidBounds();
     error InvalidSize();
@@ -138,13 +115,9 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
 
     // ── Core Write Functions ───────────────────────────────────────────────
 
-    /**
-     * @notice Enter the featured set. Payment explicitly splits between duration and rank.
-     *         All ETH forwarded directly to protocolTreasury.
-     * @param instance   Registered instance to feature
-     * @param duration   How long to be visible (seconds); msg.value must cover durationCost
-     * @param rankBoost  Additional ETH allocated to rank score; competes for position
-     */
+    /// @dev Features `instance` for `duration` seconds and adds `rankBoost` to its decayed rank. Requires
+    ///      `msg.value >= durationCost + rankBoost`; refunds the excess. Reverts {AlreadyFeatured} while a
+    ///      slot is active, {QueueFull} at capacity. Emits a {FeaturedRented} event.
     // slither-disable-next-line timestamp
     function rentFeatured(address instance, uint256 duration, uint256 rankBoost) external payable nonReentrant {
         if (protocolTreasury == address(0)) revert TreasuryNotSet();
@@ -159,9 +132,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
 
         _addToList(instance);
 
-        // Carry decayed rank forward, add new boost.
-        // Rank is instance-bound, not wallet-bound: a re-renter of an expired slot inherits the project's
-        // accumulated (decayed) rank.
+        // Rank is instance-bound: a re-renter inherits the project's decayed rank.
         uint256 newRank = _effectiveRank(slots[instance]) + rankBoost;
 
         slots[instance] = FeaturedSlot({
@@ -180,14 +151,9 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         emit FeaturedRented(instance, msg.sender, duration, durationCost, rankBoost, slots[instance].expiresAt);
     }
 
-    /**
-     * @notice Add to an instance's rank score. Anyone can boost.
-     *         Crystallises decay accrued since lastBoostTime, then adds the new amount.
-     *         All ETH forwarded directly to protocolTreasury.
-     * @dev    Requires the instance to still be registered: a revoked instance is not visible to
-     *         `getFeaturedInstances`, so its rank cannot be sold.
-     * @param instance  Active featured instance to boost
-     */
+    /// @dev Crystallises `instance`'s decayed rank and adds `msg.value`. Permissionless. Reverts
+    ///      {SlotNotActive} for an expired slot, {InstanceNotRegistered} for a revoked instance, whose rank
+    ///      no one can see. Emits a {RankBoosted} event.
     // slither-disable-next-line timestamp
     function boostRank(address instance) external payable nonReentrant {
         if (protocolTreasury == address(0)) revert TreasuryNotSet();
@@ -204,25 +170,12 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         emit RankBoosted(instance, msg.sender, msg.value, newRank);
     }
 
-    /**
-     * @notice Extend an active slot's duration. Anyone can renew — fans can keep
-     *         their favourite project visible. Zero effect on rank.
-     *         ETH forwarded directly to protocolTreasury.
-     * @dev    Requires the instance to still be registered: a revoked instance is not visible to
-     *         `getFeaturedInstances`, so its placement cannot be extended.
-     * @dev    `maxDuration` is a ceiling on total occupancy, not only on a single increment: a renewal
-     *         is refused when the resulting `expiresAt` would sit further than `maxDuration` ahead of
-     *         the current block. `DurationTooLong` covers both refusals: the increment larger than
-     *         `maxDuration`, and the result running past the ceiling. A caller that needs to tell them
-     *         apart compares `additionalDuration` and `expiresAt` against `maxDuration` before calling.
-     *
-     *         Because increments also have a floor (`minDuration`), a slot whose remaining life is within
-     *         `minDuration` of the ceiling cannot be renewed: the smallest legal increment overshoots. It
-     *         becomes renewable once its remaining life falls below `maxDuration - minDuration`, which
-     *         keeps a capped slot from being prepaid indefinitely at the current `dailyRate`.
-     * @param instance           Active featured instance
-     * @param additionalDuration Extra seconds to add to expiresAt
-     */
+    /// @dev Extends `instance`'s active slot by `additionalDuration` at `dailyRate`, leaving rank alone.
+    ///      Permissionless; refunds the excess. Reverts {SlotExpired}, {InstanceNotRegistered}, or
+    ///      {DurationTooLong}. Emits a {DurationRenewed} event.
+    ///
+    ///      Note: `maxDuration` caps total occupancy ahead of now, so a slot within `minDuration` of the
+    ///      cap cannot be renewed; this keeps a slot from being prepaid indefinitely at today's rate.
     // slither-disable-next-line timestamp
     function renewDuration(address instance, uint256 additionalDuration) external payable nonReentrant {
         if (protocolTreasury == address(0)) revert TreasuryNotSet();
@@ -250,13 +203,8 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
 
     // ── Read Functions ─────────────────────────────────────────────────────
 
-    /**
-     * @notice Active featured instances sorted by effective rank, position 1 first.
-     * @param offset  Start index into the active-only list
-     * @param limit   Max results to return
-     * @return instances Sorted active instances
-     * @return total     Total number of active featured slots
-     */
+    /// @dev Returns up to `limit` visible instances from `offset`, sorted by effective rank descending,
+    ///      and the `total` visible count.
     // slither-disable-next-line timestamp
     function getFeaturedInstances(uint256 offset, uint256 limit)
         external
@@ -307,13 +255,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         }
     }
 
-    /**
-     * @notice Slot info for an instance.
-     * @return renter        Address that rented the slot
-     * @return effectiveRank Current rank after geometric decay
-     * @return expiresAt     Slot expiry timestamp
-     * @return isActive      True if slot is currently active
-     */
+    /// @dev Returns `instance`'s renter, decayed rank, expiry, and whether it is unexpired.
     // slither-disable-next-line timestamp
     function getRentalInfo(address instance)
         external
@@ -324,57 +266,28 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         return (slot.renter, _effectiveRank(slot), slot.expiresAt, block.timestamp < slot.expiresAt);
     }
 
-    /**
-     * @notice Effective rank for an instance after applying geometric decay.
-     */
+    /// @dev Returns `instance`'s rank after decay.
     function getEffectiveRank(address instance) external view returns (uint256) {
         return _effectiveRank(slots[instance]);
     }
 
-    /**
-     * @notice Number of featured slots that currently occupy capacity — the same set
-     *         `getFeaturedInstances` returns as `total`: unexpired AND live in the master registry.
-     */
+    /// @dev Returns the number of visible slots, the `total` of {getFeaturedInstances}.
     function queueLength() external view returns (uint256) {
         return _activeCount();
     }
 
-    /**
-     * @notice Duration cost for a given number of seconds.
-     */
+    /// @dev Returns the cost of `duration` seconds at `dailyRate`, rounded down.
     function quoteDurationCost(uint256 duration) external view returns (uint256) {
         return (dailyRate * duration) / 1 days; // round down: favors renter
     }
 
     // ── Internal Helpers ───────────────────────────────────────────────────
 
-    /**
-     * @dev Geometric (percentage-of-remaining) rank decay: a slot keeps
-     *      `(1 - dailyDecayRate/10000) ** (elapsed / 1 days)` of its rank, evaluated continuously in
-     *      elapsed seconds. 500 bps = 5%/day, so a day multiplies rank by 0.95, half a day by
-     *      sqrt(0.95), and so on.
-     *
-     *      The curve is cadence-independent: the retention factor is exponential in elapsed time, so
-     *      decaying over `a + b` seconds equals decaying over `a`, crystallising, and decaying over `b`.
-     *      A slot left alone and one recrystallised daily read the same value after the same elapsed
-     *      time, up to per-write rounding dust. Every rank write (`rentFeatured`, `boostRank`)
-     *      crystallises through this function and restamps `lastBoostTime`, so the write path and the
-     *      read path take the identical step.
-     *
-     *      Rank asymptotes toward zero: percentage decay has no finite wipe point. It reaches exactly 0
-     *      only once the retained fraction underflows the wei resolution of the stored rank (`mulWad`
-     *      truncation), or the exponent leaves `expWad`'s representable range; both are far beyond the
-     *      slot durations `maxDuration` permits.
-     *
-     *      Boundary rates: `dailyDecayRate == 0` retains rank indefinitely, and `>= 10000` (100%/day
-     *      or more) has a retention factor of zero, so any non-zero elapsed time reads 0.
-     *
-     *      Cost: one `lnWad`, one `expWad` and one `mulWad` per evaluation. `getFeaturedInstances` pays it
-     *      once per visible slot in its collect pass (not in the sort loop), so the read scales with
-     *      `maxFeaturedSize`.
-     *      Precision: `powWad` is accurate to within a few wei per 1e18 of retained fraction; the
-     *      per-write dust is a truncation of at most 1 wei of rank per crystallisation.
-     */
+    /// @dev Returns `slot.rankScore * (1 - dailyDecayRate/10000) ** (elapsed / 1 days)`, continuous in
+    ///      elapsed seconds. A rate of 0 keeps rank; 10000 or more reads 0 after any elapsed time.
+    ///
+    ///      Note: The curve is cadence-independent: decaying over `a + b` equals decaying over `a`,
+    ///      crystallising, then `b`, up to 1 wei of truncation per write.
     // slither-disable-next-line incorrect-equality,timestamp
     function _effectiveRank(FeaturedSlot memory slot) internal view returns (uint256) {
         if (slot.lastBoostTime == 0) return 0;
@@ -399,13 +312,8 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         return FixedPointMathLib.mulWad(rank, retained);
     }
 
-    /**
-     * @dev The single occupancy count. A slot occupies capacity exactly while it is visible —
-     *      unexpired AND live in the master registry — so `queueLength()` and the `total` returned by
-     *      `getFeaturedInstances` are the same number, and the `maxFeaturedSize` cap is spent only on
-     *      slots that can render. A registry revocation frees the seat: the revoked slot stops being
-     *      counted and a live instance can rent in its place.
-     */
+    /// @dev Returns the number of visible slots, the single occupancy count `maxFeaturedSize` caps. A
+    ///      registry revocation frees the seat.
     // slither-disable-next-line timestamp
     function _activeCount() internal view returns (uint256) {
         uint256 count = 0;
@@ -417,10 +325,8 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
 
     function _addToList(address instance) internal {
         if (!_inList[instance]) {
-            // The cap is on the visible count, so the list may also hold expired or revoked entries. When
-            // the list has reached maxFeaturedSize the caller has already passed the cap check, so
-            // visible < maxFeaturedSize <= list length: at least one entry is non-visible and
-            // `_pruneOneInvisible` finds it, so the list cannot grow past the cap.
+            // The caller passed the cap check, so visible < maxFeaturedSize <= list length: at least one
+            // entry is invisible and gets pruned, and the list cannot grow past the cap.
             if (_featuredList.length >= maxFeaturedSize) _pruneOneInvisible();
             _featuredListIndex[instance] = _featuredList.length;
             _featuredList.push(instance);
@@ -428,10 +334,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         }
     }
 
-    /**
-     * @dev Evict one entry that no longer occupies capacity — expired or revoked. Swap-and-pop, so the
-     *      entry moved into the vacated position keeps a correct `_featuredListIndex`.
-     */
+    /// @dev Swap-and-pops the first expired or revoked entry out of the list.
     // slither-disable-next-line timestamp
     function _pruneOneInvisible() internal {
         uint256 len = _featuredList.length;
@@ -449,11 +352,8 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         }
     }
 
-    /**
-     * @notice Prune a single expired entry from the featured list. Callable by anyone.
-     *         Uses swap-and-pop to keep the list compact and prevent gas-griefing DoS.
-     * @param instance The expired instance to remove
-     */
+    /// @dev Swap-and-pops expired `instance` out of the list. Permissionless. Reverts {SlotStillActive}
+    ///      for an unexpired slot.
     // slither-disable-next-line timestamp
     function pruneExpired(address instance) external {
         if (block.timestamp < slots[instance].expiresAt) revert SlotStillActive();
@@ -470,26 +370,19 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         delete _featuredListIndex[instance];
     }
 
-    /**
-     * @dev Curated-read predicate: a slot is visible only while it is BOTH unexpired AND live in the
-     *      master registry. Both passes of `getFeaturedInstances` call this, so the counted set and the
-     *      collected set can never diverge.
-     */
+    /// @dev Returns whether `instance`'s slot is unexpired AND live in the master registry.
     // slither-disable-next-line timestamp
     function _isFeaturedVisible(address instance) internal view returns (bool) {
         if (block.timestamp >= slots[instance].expiresAt) return false;
         return _registrySaysLive(instance);
     }
 
-    /**
-     * @dev Registry liveness for the read path, and it must never revert: `getFeaturedInstances` backs
-     *      the landing page, so a registry pointer that is unset, code-less, or answering with data that
-     *      does not decode must not take the whole grid down. Raw `staticcall` + a returndata-size guard
-     *      + an assembly word read, because a high-level call (even inside `try`/`catch`) reverts on a
-     *      malformed return frame rather than yielding control back.
-     *      Fail-open: an unreadable registry treats the slot as live, a narrower failure than hiding
-     *      every featured instance at once.
-     */
+    /// @dev Returns whether the master registry reports `instance` registered, and true when the
+    ///      registry is unset or unreadable.
+    ///
+    ///      Note: MUST NOT revert, since it backs the landing page; a raw `staticcall` is used because a
+    ///      high-level call reverts on a malformed return even inside `try`. Failing open keeps an
+    ///      unreadable registry from hiding every slot at once.
     function _registrySaysLive(address instance) internal view returns (bool) {
         address registry = address(masterRegistry);
         if (registry == address(0)) return true;
@@ -540,9 +433,7 @@ contract FeaturedQueueManager is SafeOwnableUUPS, ReentrancyGuard {
         dailyRate = _dailyRate;
     }
 
-    /// @dev `_dailyDecayRate` is in basis points of remaining rank per day, not ETH. 500 = 5%/day,
-    ///      compounded geometrically: two days retain 0.95 * 0.95. 0 disables decay; 10000 or more wipes
-    ///      rank at any non-zero elapsed time. See _effectiveRank for the curve.
+    /// @dev Sets the rank decay to `_dailyDecayRate` bps of remaining rank per day (see {_effectiveRank}).
     // slither-disable-next-line events-maths
     function setDailyDecayRate(uint256 _dailyDecayRate) external onlyOwner {
         dailyDecayRate = _dailyDecayRate;

@@ -1,37 +1,23 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/**
- * @title MasterRegistry
- * @notice Standard ERC1967 proxy for MasterRegistryV1 (UUPS upgradeable)
- * @dev Stores the implementation address at the ERC1967 implementation slot
- *      and delegates all calls. Upgrades are handled by the UUPS implementation.
- */
+/// @title MasterRegistry
+/// @notice ERC1967 proxy for MasterRegistryV1; upgrades go through the UUPS implementation.
 contract MasterRegistry {
     error InitializationFailed();
-    /// @dev The implementation address carries no code. `delegatecall` to a code-less address succeeds and
-    ///      writes nothing, so such a proxy answers empty success to every call and cannot even fail its own
-    ///      `_data` init. Every ERC404/ERC1155/ERC721 instance holds this proxy as its `masterRegistry` and
-    ///      trusts its answers (`isVaultRegistered`, `isAgent`, `getInstanceVaults`), which an empty registry
-    ///      decodes as `false`/empty. `address(0)` is a subset of this check; a non-zero EOA is equally
-    ///      broken. Constructor-only, so it costs no runtime bytes.
+    /// @dev The implementation address carries no code. A `delegatecall` to it would succeed empty, and
+    ///      every instance would read the registry's answers as `false` or empty.
     error InvalidImplementation();
 
     /// @dev ERC1967 implementation slot: keccak256("eip1967.proxy.implementation") - 1
     bytes32 internal constant _ERC1967_IMPLEMENTATION_SLOT =
         0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
 
-    /**
-     * @dev Sets the implementation and optionally initializes via delegatecall.
-     * @param implementation The implementation contract address
-     * @param _data Initialization calldata (e.g. abi.encodeCall(initialize, (owner)))
-     * @dev Reverts `InvalidImplementation` if `implementation` carries no code. This is the only writer of
-     *      the implementation slot; the upgrade path lives in the implementation (solady
-     *      `UUPSUpgradeable.upgradeToAndCall`, via `SafeOwnableUUPS`) and rejects a code-less target itself:
-     *      its `proxiableUUID()` staticcall cannot return the slot from an address with no code, so it
-     *      reverts `UpgradeFailed`. `controlled-delegatecall` is suppressed because delegating to a
-     *      caller-supplied implementation is the design of an ERC1967 proxy.
-     */
+    /// @dev Sets `implementation` and, when `_data` is non-empty, delegatecalls it, bubbling any revert.
+    ///      Reverts {InvalidImplementation} if `implementation` has no code.
+    ///
+    ///      Note: The only other writer of the slot is the implementation's `upgradeToAndCall`, which
+    ///      rejects a code-less target through its `proxiableUUID()` check.
     // slither-disable-next-line controlled-delegatecall
     constructor(address implementation, bytes memory _data) {
         if (implementation.code.length == 0) revert InvalidImplementation();
@@ -52,9 +38,7 @@ contract MasterRegistry {
         }
     }
 
-    /**
-     * @dev Delegates all calls to the implementation stored at the ERC1967 slot.
-     */
+    /// @dev Delegates every call to the implementation in the ERC1967 slot.
     fallback() external payable {
         assembly {
             let impl := sload(_ERC1967_IMPLEMENTATION_SLOT)

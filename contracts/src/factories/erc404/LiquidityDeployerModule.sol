@@ -24,67 +24,63 @@ import { IAlignmentHookFactory } from "./hooks/IAlignmentHookFactory.sol";
 import { LPFeeLibrary } from "v4-core/libraries/LPFeeLibrary.sol";
 import { IProtocolOwnedLiquidity } from "../../interfaces/IProtocolOwnedLiquidity.sol";
 
-/**
- * @title LiquidityDeployerModule
- * @notice Singleton contract that handles all Uniswap V4 liquidity deployment.
- *         Called externally by ERC404BondingInstance at graduation time.
- *         Owns the unlockCallback so V4 bytecode is not embedded in the instance.
- *         Pool fee and tick spacing are fixed at construction time.
- *         Graduated tokens are paired against native ETH (V4 currency address(0)).
- * @dev GRADUATION-LP PERMANENCE INVARIANT (Uni V4 venue). The V4 liquidity position minted at
- *      graduation accrues to THIS singleton module (it calls `modifyLiquidity` inside its own
- *      `unlockCallback`, settling against `address(this)`), and the module exposes NO removeLiquidity /
- *      decreaseLiquidity / burn / withdrawal entry point — the only `unlock`-driven path is the add in
- *      `deployLiquidity`. Graduation liquidity is therefore hard-locked by design on the module itself,
- *      independent of any instance. Do NOT add a path that removes or withdraws this position. Pinned by
- *      test (`test/factories/LpLockInvariant.t.sol`).
- *      The position's LP fees are not part of that lock: `collectLpFees` pokes it with a zero liquidity
- *      delta, which credits the fees owed and leaves the liquidity untouched. The ETH side goes to the
- *      instance's alignment vault and the coin side to the instance's creator.
- *      The perpetual post-graduation swap tithe to the alignment vault lives on `UniAlignmentV4Hook`
- *      wired to this venue's pool. Uni is the only venue that levies it; a ZAMM graduated pool is
- *      untaxed. See docs/design/vault-families.md.
- */
+/// @title LiquidityDeployerModule
+/// @notice Singleton that opens each ERC404 instance's Uniswap V4 pool, paired against native ETH, at
+/// graduation.
+///
+/// @dev Note:
+/// - Owns `unlockCallback`, so V4 bytecode is not embedded in the instance. Pool fee and tick
+///   spacing are immutables.
+/// - Invariant: the graduation position is owned by this module, which has NO entry point that
+///   removes, decreases or burns it. Do NOT add one. Pinned by `test/factories/LpLockInvariant.t.sol`.
+/// - LP fees are outside that lock: {collectLpFees} pokes the position with a zero liquidity delta;
+///   the ETH side goes to the instance's alignment vault, the coin side to its creator.
+/// - Invariant: de-curation may destroy value; it MUST NOT transfer value to the protocol. No
+///   `isVaultRegistered`-false branch routes to `protocolTreasury`.
+/// - The perpetual swap tithe lives on the alignment hook wired to the pool; Uni is the only venue
+///   that levies it.
 contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, Ownable {
     using CurrencyLibrary for Currency;
     using StateLibrary for IPoolManager;
     using CurrencySettler for Currency;
     using FixedPointMathLib for uint256;
 
+    /// @dev `msg.value` differs from `p.ethReserve`.
     error ETHMismatch();
+    /// @dev The split leaves no ETH for the pool.
     error NoETHForPool();
+    /// @dev `p.tokenReserve` is zero.
     error NoTokensForPool();
+    /// @dev `unlockCallback` caller is not the pool manager.
     error NotPoolManager();
-    /// @dev Caller is not the genuine, registered ERC404 instance named in p.instance.
+    /// @dev Caller is not the registered ERC404 instance named in `p.instance`.
     error UnauthorizedCaller();
-    /// @dev An attacker pre-initialized the graduation pool at a price outside tolerance.
+    /// @dev The graduation pool was already initialized at a price outside tolerance.
     error PoolPriceMismatch();
-    /// @dev flushPendingVaultCut called for an instance with no stashed cut.
+    /// @dev {flushPendingVaultCut} called for an instance with no stashed cut.
     error NoPendingVaultCut();
-    /// @dev The pool took less than MIN_LP_CONSUMED_BPS of one side of the LP leg.
+    /// @dev The pool took less than {MIN_LP_CONSUMED_BPS} of one side of the LP leg.
     error InsufficientLiquidityConsumed();
-    /// @dev sweepUnconsumedCoin called for an instance holding no stray coin here.
+    /// @dev {sweepUnconsumedCoin} called for an instance holding no coin here.
     error NoUnconsumedCoin();
     /// @dev The pool charged more for one side than the LP leg it was offered.
     error LiquidityConsumedExceedsLeg();
-    /// @dev collectLpFees called for an instance this module never graduated.
+    /// @dev {collectLpFees} called for an instance this module never graduated.
     error NoGraduationPosition();
 
-    /// @notice Max deviation (bps) tolerated between an already-initialized pool's price and the
-    ///         intended graduation price. 100 bps (1%) matches the 99/100 LP-min-slippage convention
-    ///         of the deployer modules. A larger gap means the pool was seeded by a front-runner at a
-    ///         skewed price, so graduation reverts (retryable) rather than add liquidity into it.
-    /// @dev The band is measured on price, which is `sqrtPriceX96` squared; see
-    ///      `_requireSqrtPriceWithinTolerance`.
+    /// @dev Max deviation (bps) tolerated between an already-initialized pool's price and the
+    /// intended graduation price. A larger gap means a front-runner seeded the pool at a skewed price,
+    /// so graduation reverts (retryable) rather than add liquidity into it.
+    ///
+    /// Note: Measured on price, not on `sqrtPriceX96`; see {_requireSqrtPriceWithinTolerance}.
     uint256 public constant MAX_INIT_PRICE_DEVIATION_BPS = 100;
 
-    /// @notice Floor (bps) on how much of each side the pool must actually take. Matches the
-    ///         `a0Min/a1Min = amount * 99 / 100` floor the ZAMM module passes its venue; v4 has no
-    ///         min-amount parameter, so the guarantee is asserted on the settled delta inside
-    ///         `unlockCallback`.
-    /// @dev Consistent with `MAX_INIT_PRICE_DEVIATION_BPS`: a pool at the edge of a 100 bps price
-    ///      band leaves `d/(1+d)` = 99.01 bps of one side unconsumed, inside this floor. Widening the
-    ///      band without lowering this floor makes graduation revert rather than strand capital.
+    /// @dev Floor (bps) on how much of each side the pool must take. V4 has no min-amount parameter,
+    /// so it is asserted on the settled delta inside `unlockCallback`.
+    ///
+    /// Note: A pool at the edge of the {MAX_INIT_PRICE_DEVIATION_BPS} band leaves `d/(1+d)` = 99.01 bps
+    /// of one side unconsumed, inside this floor. Widening the band without lowering this floor makes
+    /// graduation revert rather than strand capital.
     uint256 public constant MIN_LP_CONSUMED_BPS = 9900;
 
     address public immutable weth;
@@ -96,65 +92,54 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     string private _metadataURI;
 
     // ── Alignment-hook type selection ─────────────────────────────────────────
-    /// @notice The alignment-hook type factory selected for graduation pools. `address(0)` (the default)
-    ///         means no hook: graduation uses the static `poolFee` with `hooks: address(0)`, an untaxed
-    ///         pool. When set, each graduation calls `deployHook` on the factory to mint that pool's
-    ///         alignment hook and the `PoolKey` uses a dynamic fee so the hook's `beforeSwap` LP-fee
-    ///         override is honored.
-    /// @dev Global: one factory for every graduation on this venue. Set by the owner to a factory
-    ///      registered under `FeatureUtils.ALIGNMENT_HOOK`.
+    /// @dev The alignment-hook type factory used for every graduation pool on this venue. `address(0)`
+    /// means an untaxed pool with the static `poolFee` and no hook; otherwise each graduation mints its
+    /// hook via `deployHook` and the pool uses a dynamic fee so the hook's LP-fee override is honored.
     address public alignmentHookFactory;
 
-    /// @notice Hook fee in basis points forwarded to `deployHook` when a hook is wired: the immutable
-    ///         ETH-side tithe baked into each graduation hook. Owner-set; inert while `alignmentHookFactory`
-    ///         is `address(0)`.
+    /// @dev Hook fee (bps) forwarded to `deployHook`: the ETH-side tithe fixed into each new hook.
+    /// Inert while {alignmentHookFactory} is `address(0)`.
     uint256 public hookFeeBips;
 
-    /// @notice Initial dynamic LP-fee rate forwarded to `deployHook` when a hook is wired (the hook then
-    ///         overrides the pool's LP fee with this via `beforeSwap`). Owner-set; inert while
-    ///         `alignmentHookFactory` is `address(0)`.
+    /// @dev Initial dynamic LP-fee rate forwarded to `deployHook`. Inert while {alignmentHookFactory}
+    /// is `address(0)`.
     uint24 public lpFeeRate;
 
-    /// @notice Ceiling on {lpFeeRate}, in v4 fee units (hundredths of a basis point): 10_000 = 1%.
-    /// @dev Equals `UniAlignmentV4Hook.MAX_CONFIGURABLE_LP_FEE`, which the deployed hook enforces. It is
-    ///      restated rather than imported so this module has no compile-time dependency on one concrete
-    ///      hook type; it selects hook types through `IAlignmentHookFactory`. The two are pinned to each
-    ///      other by test.
+    /// @dev Ceiling on {lpFeeRate}, in v4 fee units (hundredths of a basis point): 10_000 = 1%.
+    ///
+    /// Note: Equals `UniAlignmentV4Hook.MAX_CONFIGURABLE_LP_FEE`, restated rather than imported so this
+    /// module has no compile-time dependency on one concrete hook type. The two are pinned by test.
     uint24 public constant MAX_LP_FEE_RATE = 10_000;
 
-    /// @dev hookFeeBips exceeds 100% (the same guard as UniAlignmentV4Hook's constructor).
+    /// @dev `hookFeeBips` exceeds 10000 (100%).
     error HookFeeTooHigh();
-    /// @dev lpFeeRate exceeds {MAX_LP_FEE_RATE}, the ceiling the deployed hook enforces on itself.
+    /// @dev `lpFeeRate` exceeds {MAX_LP_FEE_RATE}.
     error LpFeeRateTooHigh();
-    /// @dev polFeeBps exceeds 10000 (100% of the protocol fee leg).
+    /// @dev `polFeeBps` exceeds 10000 (100% of the protocol fee leg).
     error PolFeeBpsTooHigh();
 
-    /// @notice The alignment-hook TYPE factory selected for graduation pools changed (address(0) = OFF).
+    /// @dev Emitted when {alignmentHookFactory} changes.
     event AlignmentHookFactoryUpdated(address indexed factory);
-    /// @notice The hook fee (bips) forwarded to newly-deployed graduation hooks changed.
+    /// @dev Emitted when {hookFeeBips} changes.
     event HookFeeBipsUpdated(uint256 hookFeeBips);
-    /// @notice The initial dynamic LP-fee rate forwarded to newly-deployed graduation hooks changed.
+    /// @dev Emitted when {lpFeeRate} changes.
     event LpFeeRateUpdated(uint24 lpFeeRate);
-    /// @notice The `ProtocolOwnedLiquidityV1` this module funds from the protocol fee leg changed
-    ///         (address(0) = OFF: the whole protocol fee leg goes to `protocolTreasury`, as before).
+    /// @dev Emitted when {protocolOwnedLiquidity} changes.
     event ProtocolOwnedLiquidityUpdated(address indexed pol);
-    /// @notice The fraction (bps) of the protocol fee leg redirected to `protocolOwnedLiquidity` changed.
+    /// @dev Emitted when {polFeeBps} changes.
     event PolFeeBpsUpdated(uint16 polFeeBps);
-    /// @notice A graduation's protocol fee leg (or part of it) was deposited as protocol-owned
-    ///         liquidity instead of being sent to `protocolTreasury`.
+    /// @dev Part of a graduation's protocol fee leg was deposited as protocol-owned liquidity.
     event ProtocolOwnedLiquidityFunded(address indexed instance, uint256 ethAmount);
-    /// @notice The graduation price left no room above it for a POL range inside this pool's usable
-    ///         tick space; the diverted leg fell back to `protocolTreasury` instead.
+    /// @dev No usable tick range lay above the live price for a POL position; the leg went to
+    /// `protocolTreasury` instead.
     event ProtocolOwnedLiquidityFundingSkipped(address indexed instance, uint256 ethAmount);
 
     // ── Protocol-owned liquidity (owner-settable; OFF by default) ───────────────────────────────
-    /// @notice `ProtocolOwnedLiquidityV1` funded from part of the protocol fee leg at graduation.
-    ///         `address(0)` (the default) means every graduation's protocol fee goes to
-    ///         `protocolTreasury` exactly as it always has.
+    /// @dev `ProtocolOwnedLiquidityV1` funded from part of the protocol fee leg at graduation.
+    /// `address(0)` sends the whole leg to `protocolTreasury`.
     address public protocolOwnedLiquidity;
 
-    /// @notice Fraction (bps) of the protocol fee leg (`AmountsResult.protocolFee`) redirected to
-    ///         `protocolOwnedLiquidity`, when set. `0` (the default) is inert.
+    /// @dev Fraction (bps) of the protocol fee leg redirected to {protocolOwnedLiquidity}, when set.
     uint16 public polFeeBps;
 
     // slither-disable-next-line missing-zero-check
@@ -199,139 +184,99 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
 
     CallbackContext private _ctx;
 
-    /// @dev A graduation vault cut that could not be delivered (the vault reverted on receiveContribution).
-    ///      The ETH is retained in this module and re-sendable via flushPendingVaultCut. Keyed by instance
-    ///      because this deployer is a singleton shared across every ERC404 graduation; the bound vault is
-    ///      stored alongside the amount so a retry can only re-send to that same vault. Held here, where
-    ///      the graduation ETH is already custodied, rather than on ERC404BondingInstance, which is near
-    ///      the EIP-170 size ceiling.
-    /// @dev INVARIANT: the sum of every pendingVaultCut[*].amount is <= address(this).balance.
+    /// @dev A vault cut the vault refused on `receiveContribution`, held here for
+    /// {flushPendingVaultCut}. The bound vault is stored so a retry re-sends only to that vault.
+    ///
+    /// Note: Invariant: the sum of every `pendingVaultCut[*].amount` is <= `address(this).balance`.
     struct PendingCut {
         address vault;
         uint256 amount;
     }
 
+    /// @dev Vault cuts awaiting {flushPendingVaultCut}, keyed by instance.
     mapping(address => PendingCut) public pendingVaultCut;
 
-    /// @notice The alignment hook this module minted for a graduated instance, or `address(0)` where
-    ///         that graduation took the default untaxed path.
-    /// @dev A hooked pool's `PoolKey` names the hook, so anything that trades that pool needs the
-    ///      address; recording it here avoids recomputing the factory's init-code hash or scraping
-    ///      `AlignmentHookDeployed` logs. Zero marks the static-fee hookless key, non-zero the
-    ///      dynamic-fee hooked one. This getter exists only on the Uni-V4 deployer; the ZAMM module has
-    ///      none, so asking the wrong module reverts rather than returning zero.
+    /// @dev The alignment hook minted for a graduated instance, or `address(0)` for an untaxed pool.
+    ///
+    /// Note: A hooked pool's `PoolKey` names the hook, so anything that trades the pool needs this
+    /// address. Non-zero also means the key's fee is `DYNAMIC_FEE_FLAG`.
     mapping(address instance => address hook) public graduationHook;
 
-    /// @dev What `collectLpFees` needs to find a graduation position and route its fees. The pool key
-    ///      is rebuilt from `token`, `graduationHook` and this module's immutables, and the position's
-    ///      salt from the instance (`_positionSalt`). `vault` is the vault graduated with; collection
-    ///      routes to the registry's active vault and falls back to this one only where the registry
-    ///      names none.
+    /// @dev The coin and the vault an instance graduated with. {collectLpFees} rebuilds the pool key from
+    /// `token`, {graduationHook} and the immutables, and falls back to `vault` only where the registry
+    /// names no active vault.
     struct GraduationLp {
         address token;
         address vault;
     }
 
-    /// @notice The coin and alignment vault of each instance this module graduated.
+    /// @dev The coin and alignment vault of each instance this module graduated.
     mapping(address instance => GraduationLp) public graduationLp;
 
+    /// @dev Emitted at the end of {deployLiquidity} with the amounts the pool took.
     event LiquidityDeployed(address indexed pool, uint256 amountToken, uint256 amountETH);
-    /// @notice A graduation minted an alignment hook, and this instance's pool key carries it.
-    /// @dev Emitted on the hooked path only; the untaxed default emits nothing, so the presence of
-    ///      this topic reads as "this instance graduated into a dynamic-fee pool".
+    /// @dev A graduation minted an alignment hook. Emitted on the hooked path only.
     event GraduationHookBound(address indexed instance, address indexed hook);
+    /// @dev The protocol fee leg was paid to `treasury`.
     event GraduationFeePaid(address indexed treasury, uint256 amount);
+    /// @dev The graduation vault cut was delivered to `vault`.
     event GraduationVaultContribution(address indexed vault, uint256 amount);
-    /// @notice The creator's own carve. `requested` is `p.carveEth`, the amount the creator asked for,
-    ///         and never includes any other diverted leg.
+    /// @dev The creator's carve. `requested` is `p.carveEth` alone, never another diverted leg.
     event CreatorCarvePaid(address indexed instance, address indexed creator, uint256 requested, uint256 paid);
-    /// @notice LP-share ETH the caller's parity clamp could not place at the pool price, tithed 80/19/1 on
-    ///         the same rail as the carve. Mirrors the instance's `GraduationEthDiverted.excessEth`.
+    /// @dev LP-share ETH the caller's parity clamp could not place at the pool price, tithed 80/19/1 on
+    /// the same rail as the carve.
     event GraduationExcessTithed(address indexed instance, uint256 amount);
-    /// @notice A graduation vault cut could not be delivered and was stashed for retry.
+    /// @dev A vault refused a cut, which was stashed in {pendingVaultCut}.
     event VaultContributionFailed(address indexed vault, address indexed instance, uint256 amount);
-    /// @notice A stashed graduation vault cut was re-delivered.
+    /// @dev A stashed vault cut was delivered by {flushPendingVaultCut}.
     event VaultContributionRetried(address indexed vault, address indexed instance, uint256 amount);
-    /// @notice The vault's alignment target was de-curated (`isVaultRegistered` false); the graduation
-    ///         community cut was returned to the creator instead of feeding the de-curated vault.
-    /// @dev INVARIANT: de-curation may destroy value; it may not transfer value to the protocol. No
-    ///      `isVaultRegistered`-false branch in this contract routes to `protocolTreasury`.
+    /// @dev The vault's target is de-curated, so the graduation vault cut went to the creator.
     event VaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
-    /// @notice A stashed vault cut was returned to the instance's creator on the retry, because the
-    ///         vault's alignment target was de-curated while the cut sat pending.
-    /// @dev Distinct topic from `VaultCutReturnedToCreator`, which the graduation path emits when a cut
-    ///      is returned as it is earned. Only one of them is new revenue, so a tithe report seeing a
-    ///      single event for both would double-count every cut that was stashed once and returned later.
+    /// @dev A stashed vault cut went to the creator on retry because its target was de-curated.
+    ///
+    /// Note: A separate topic from {VaultCutReturnedToCreator}, so a revenue report does not count a
+    /// stashed-then-returned cut twice.
     event PendingVaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
-    /// @notice The LP capital the pool did not take, and where it went. `ethTithed` joined the 80/19/1
-    ///         rail as a second `excessEth` leg; `ethReturned` and `coinReturned` went back to the
-    ///         graduating instance.
-    /// @dev Wei-scale even on a graduation into a fresh pool: `unlockCallback` fits one floored integer
-    ///      liquidity to the two legs, and the pool charges what that liquidity is worth, a hair under
-    ///      each leg. Materially non-zero only when the pool was already initialized at a price inside
-    ///      `MAX_INIT_PRICE_DEVIATION_BPS` but not at the graduation price, where a full-range add binds
-    ///      on one side.
-    /// @dev `ethTithed` is its own leg on the rail, beside `CreatorCarvePaid` and
-    ///      `GraduationExcessTithed`; the three sum to the graduation's whole diverted total. It is
-    ///      reported here because only this module learns what the venue declined; the instance knows
-    ///      only what its parity clamp could not place.
-    /// @dev `ethTithed` and `ethReturned` are the same ETH under the two destinations it can have, and
-    ///      never both non-zero: with a creator the residue rides the rail, and with none (a renounced
-    ///      launch) it is force-transferred to the instance beside the coin. Both are zero when the
-    ///      venue took the whole ETH leg and declined only coin. Only the tithed leg is revenue: a
-    ///      report summing the ETH a graduation diverted adds `ethTithed` and not `ethReturned`.
+    /// @dev The LP capital the pool did not take. `ethTithed` rode the 80/19/1 rail as its own leg;
+    /// `ethReturned` and `coinReturned` went back to the instance.
+    ///
+    /// Note: `ethTithed` and `ethReturned` are never both non-zero (with no creator the ETH goes to the
+    /// instance). `ethTithed`, {CreatorCarvePaid} and {GraduationExcessTithed} sum to the graduation's
+    /// diverted total; `ethReturned` is not revenue.
     event GraduationResidueReturned(
         address indexed instance, uint256 ethTithed, uint256 ethReturned, uint256 coinReturned
     );
-    /// @notice Coin swept out of this module to the instance that graduated it.
+    /// @dev Coin swept out of this module to the instance that graduated it.
     event UnconsumedCoinSwept(address indexed instance, uint256 amount);
-    /// @notice LP fees owed to an instance's graduation position were collected out of the pool. The
-    ///         ETH side is reported again by where it went: `LpFeeVaultContribution`,
-    ///         `VaultContributionFailed` (stashed for `flushPendingVaultCut`) or `LpFeeReturnedToCreator`.
-    ///         The coin side is reported again by `LpFeeCoinPaidToCreator`.
+    /// @dev LP fees collected from an instance's graduation position. Each side is reported again by
+    /// the event for where it went.
     event LpFeesCollected(address indexed instance, uint256 ethAmount, uint256 coinAmount);
-    /// @notice A graduation position's ETH-side LP fee was contributed to the instance's alignment vault.
-    /// @dev Distinct from `GraduationVaultContribution`, which reports the one-off cut taken at
-    ///      graduation; this one recurs for the life of the pool.
+    /// @dev A position's ETH-side LP fee was contributed to the instance's alignment vault.
     event LpFeeVaultContribution(address indexed vault, address indexed instance, uint256 amount);
-    /// @notice The vault's alignment target was de-curated, so a graduation position's ETH-side LP fee
-    ///         went to the instance's creator instead, as a de-curated graduation cut does.
+    /// @dev The vault's target is de-curated, so a position's ETH-side LP fee went to the creator.
     event LpFeeReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
-    /// @notice A graduation position's coin-side LP fee was paid to the instance's creator.
+    /// @dev A position's coin-side LP fee was paid to the instance's creator.
     event LpFeeCoinPaidToCreator(address indexed instance, address indexed creator, uint256 amount);
-    /// @notice A graduation position's coin-side LP fee went to the instance instead: the instance has
-    ///         renounced ownership (`owner() == address(0)`), so there is no creator to pay.
+    /// @dev A position's coin-side LP fee went to the instance, which has renounced ownership.
     event LpFeeCoinReturnedToInstance(address indexed instance, uint256 amount);
 
-    /**
-     * @notice Deploy V4 liquidity on behalf of an ERC404BondingInstance.
-     * @dev Caller must have transferred `p.tokenReserve` tokens to this contract before calling.
-     *      ETH is sent as msg.value.
-     * @dev `p.tokenReserve` is the pool's coin side as the caller sized it. The ERC404 bonding instance
-     *      derives it from the curve's marginal price at the supply the curve reached, so it is not
-     *      necessarily the collection's create-time `liquidityReserve`. This module opens the pool at
-     *      `ethForPool / tokensForPool`, whatever those are.
-     * @dev `p.carveEth` and `p.excessEth` are the two legs the caller diverts out of the LP 80: the
-     *      creator's requested carve, and any LP-share ETH the caller's parity clamp could not place at
-     *      the pool price. Both are tithed 80/19/1 here (the split sees only their sum) and reported
-     *      apart: `CreatorCarvePaid.requested` carries the creator's request alone and the residue gets
-     *      its own `GraduationExcessTithed`.
-     * @param p Deployment parameters
-     */
+    /// @dev Opens (or adds to) the instance's V4 pool at `ethForPool / tokensForPool` and pays the
+    /// graduation split. The caller sends `p.ethReserve` as `msg.value` and has transferred
+    /// `p.tokenReserve` coin here. Reverts {UnauthorizedCaller} unless the caller is the registered
+    /// instance `p.instance`.
+    ///
+    /// Note: `p.carveEth` and `p.excessEth` are both tithed 80/19/1 (the split sees only their sum) and
+    /// reported apart, in {CreatorCarvePaid} and {GraduationExcessTithed}.
     // slither-disable-next-line reentrancy-events
     function deployLiquidity(DeployParams calldata p) external payable override {
-        // Only a registered ERC404 instance acting as itself may deploy liquidity (instance == token,
-        // and the instance is msg.sender at graduation), so a crafted DeployParams is refused.
         if (msg.sender != p.instance || !masterRegistry.isRegisteredInstance(msg.sender)) {
             revert UnauthorizedCaller();
         }
         if (msg.value != p.ethReserve) revert ETHMismatch();
 
-        // Name the pool manager to the graduating instance before any coin moves. The pool manager
-        // receives the coin side (settled inside the `unlock` below) and holds it for the life of the
-        // market; an ERC404 mints one NFT id per `unit` to an unflagged recipient, so it would take
-        // the whole coin side in ids and re-mint them on every sell. The call is hard, not fail-soft:
-        // an instance that cannot be told is one whose pool would take that delivery.
+        // Flag the pool manager skipNFT before any coin moves: it holds the coin side for the life of
+        // the market and would otherwise be minted an NFT id per `unit`. The call is hard, not
+        // fail-soft, since an instance that cannot be told is one whose pool would take those ids.
         IGraduationSkipNFTTarget(p.instance).markGraduationSkipNFT(address(v4PoolManager));
 
         AmountsResult memory r = _computeAmounts(p);
@@ -340,23 +285,12 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         _postUnlock(p, r, setup.poolKey);
     }
 
-    /// @dev Gives the LP capital the pool did not take an owner in the same transaction that finds it.
-    ///      The module is a singleton shared by every ERC404 graduation, so anything left here is
-    ///      unattributable: it mixes with the next collection's money and the `pendingVaultCut` stash.
+    /// @dev Routes the LP capital the pool did not take, in the transaction that finds it: ETH rides
+    /// the 80/19/1 rail via {_titheResidue} (or goes to the instance when there is no creator), and
+    /// coin goes back to the instance. Emits a {GraduationResidueReturned} event.
     ///
-    ///        * ETH joins the 80/19/1 rail as a second `excessEth` leg, like the LP-share ETH the
-    ///          instance's own parity clamp could not place (`ERC404BondingOps.deployLiquidity`).
-    ///          `_titheResidue` re-runs the split with the residue folded into the diverted legs, so
-    ///          the figures `_postUnlock` pays out account for it.
-    ///        * Coin goes back to the graduating instance, the only address with a claim on it. The
-    ///          instance's skipNFT is set at `_initializeDN404`, so this mints it no ids.
-    ///
-    ///      This is not a removal path. The LP position has no exit; only what never entered the pool
-    ///      moves. `test/factories/LpLockInvariant.t.sol` pins that by probing for removal-shaped
-    ///      selectors.
-    ///
-    ///      With no creator the rail has no 80 leg to pay, so the ETH follows the coin to the instance
-    ///      rather than staying in the singleton.
+    /// Note: The module is shared by every graduation, so anything left here would be unattributable.
+    /// Not a removal path: only what never entered the pool moves.
     function _returnResidue(
         ILiquidityDeployerModule.DeployParams calldata p,
         AmountsResult memory r,
@@ -381,17 +315,13 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
                 p.instance, renounced ? 0 : ethResidue, renounced ? ethResidue : 0, coinResidue
             );
         }
-        // `r` describes the pool as delivered, not as sized: `LiquidityDeployed` is what indexers read
-        // for the pool's opening depth. `_titheResidue` already lands `ethForPool` on this value;
-        // the no-creator branch does not.
+        // `r` describes the pool as delivered, not as sized, for `LiquidityDeployed`.
         r.ethForPool = setup.ethUsed;
         r.tokensForPool = setup.coinUsed;
     }
 
     /// @dev Re-runs the graduation split with `residueEth` added to the diverted legs, so every figure
-    ///      `_postUnlock` pays is computed against the ETH the pool took. The residue rides the rail
-    ///      because it is LP-share ETH: the 1% and 19% legs are levied on the full raise and the 80 is
-    ///      the creator's, whatever price the pool was initialized at.
+    /// {_postUnlock} pays is computed against the ETH the pool took.
     function _titheResidue(ILiquidityDeployerModule.DeployParams calldata p, AmountsResult memory r, uint256 residueEth)
         private
         pure
@@ -412,10 +342,8 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         private
         returns (PoolSetupResult memory setup)
     {
-        // Pair the graduated token against NATIVE ETH (currency address(0)), matching the pools that
-        // zRouter.swapV4 (tokenIn=address(0)) and UniAlignmentVault trade — NOT a WETH-keyed pool,
-        // which would leave the token untradeable through the standard native-ETH path. address(0) is
-        // numerically smaller than any token, so ETH is always currency0.
+        // Pair against native ETH (currency address(0)), the pools zRouter.swapV4 and UniAlignmentVault
+        // trade, not WETH. address(0) sorts below any token, so ETH is always currency0.
         Currency currencyToken = Currency.wrap(p.token);
         Currency currencyETH = Currency.wrap(address(0));
         setup.token0IsThis = currencyToken < currencyETH; // false: address(0) < token
@@ -428,25 +356,18 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         setup.tickLower = TickMath.minUsableTick(tickSpacing);
         setup.tickUpper = TickMath.maxUsableTick(tickSpacing);
 
-        // With no `alignmentHookFactory` the pool has no hook and the static `poolFee`. With one, this
-        // graduation's alignment hook is deployed and the pool uses a dynamic fee, because the hook's
-        // `beforeSwap` returns `lpFeeRate | OVERRIDE_FEE_FLAG`, which v4 honors only on a dynamic-fee
-        // pool (`LPFeeLibrary`). The hook carries only 0xCC swap-side permission bits (no liquidity
-        // hooks), so the `modifyLiquidity` add below is unaffected.
+        // A hooked pool uses a dynamic fee: the hook's `beforeSwap` returns
+        // `lpFeeRate | OVERRIDE_FEE_FLAG`, which v4 honors only on a dynamic-fee pool. The hook has only
+        // swap-side permission bits, so the `modifyLiquidity` add below is unaffected.
         IHooks hooks = IHooks(address(0));
         uint24 fee = poolFee;
         if (alignmentHookFactory != address(0)) {
-            // The hook binds the whole `PoolKey` it serves, so it is told the pool here, before the key
-            // is assembled: `p.token` is the pool's `currency1` and `tickSpacing` this module's
-            // immutable. Both are part of the hook's init-code hash, so the pool is part of the hook's
-            // identity.
+            // The hook binds the `PoolKey` it serves: `p.token` and `tickSpacing` are part of its
+            // init-code hash.
             address hookAddr = IAlignmentHookFactory(alignmentHookFactory)
                 .deployHook(IAlignmentVault(payable(p.vault)), p.instance, hookFeeBips, lpFeeRate, p.token, tickSpacing);
             hooks = IHooks(hookAddr);
             fee = LPFeeLibrary.DYNAMIC_FEE_FLAG;
-            // The key's other members are public (the currencies, `tickSpacing`, and a fee that is
-            // `DYNAMIC_FEE_FLAG` exactly when this is non-zero); the hook is recorded so the pool can
-            // be named and traded.
             graduationHook[p.instance] = hookAddr;
             emit GraduationHookBound(p.instance, hookAddr);
         }
@@ -455,11 +376,6 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         setup.poolKey =
             PoolKey({ currency0: currency0, currency1: currency1, fee: fee, tickSpacing: tickSpacing, hooks: hooks });
 
-        // No WETH wrap/approve: the module holds native ETH (from msg.value) and settles the ETH leg
-        // natively (CurrencySettler routes isAddressZero() → manager.settle{value: amount}()).
-        // Idempotent init: initialize a fresh pool, or (if a front-runner pre-initialized it) accept
-        // only a price within tolerance — never brick graduation on a benign pre-init, never add LP
-        // into an attacker-skewed pool.
         _initOrValidatePool(setup.poolKey, sqrtPriceX96);
 
         uint256 amount0 = setup.token0IsThis ? r.tokensForPool : r.ethForPool;
@@ -483,18 +399,16 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         (setup.ethUsed, setup.coinUsed) = setup.token0IsThis ? (used1, used0) : (used0, used1);
     }
 
-    /// @dev Dispatches graduation fees, emits final event.
-    /// @param poolKey The pool this graduation just opened (or added to) — reused, not rebuilt, so a
-    ///        POL deposit below always lands in the exact same pool a trader sees.
+    /// @dev Pays the protocol, vault and creator legs of `r` and emits {LiquidityDeployed}. A POL
+    /// deposit goes into `poolKey`, the pool this graduation just opened.
     // slither-disable-next-line arbitrary-send-eth,reentrancy-events
     function _postUnlock(
         ILiquidityDeployerModule.DeployParams calldata p,
         AmountsResult memory r,
         PoolKey memory poolKey
     ) internal {
-        // 1% of raise (+ 1% of carve) → protocol treasury, except a `polFeeBps` slice that stands up
-        // protocol-owned liquidity instead when `protocolOwnedLiquidity` is configured (both OFF by
-        // default, so `polCut` is 0 and this is the unmodified original payout).
+        // Protocol leg → treasury, less a `polFeeBps` slice for protocol-owned liquidity when
+        // `protocolOwnedLiquidity` is set.
         uint256 polCut = protocolOwnedLiquidity != address(0) ? (r.protocolFee * polFeeBps) / 10_000 : 0;
         uint256 treasuryCut = r.protocolFee - polCut;
         if (treasuryCut > 0 && p.protocolTreasury != address(0)) {
@@ -504,16 +418,10 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         if (polCut > 0) {
             _fundProtocolOwnedLiquidity(poolKey, p.instance, polCut, p.protocolTreasury);
         }
-        // 19% of raise (+ 19% of carve) → alignment vault. The send is isolated: a reverting vault (cut
-        // below MIN_CONTRIBUTION, vault at MAX_CONVERSION_PARTICIPANTS, a broken upgrade) must not
-        // brick graduation. On failure the r.vaultCut ETH stays in this module, stashed as
-        // pendingVaultCut[p.instance] for delivery via flushPendingVaultCut.
+        // Vault leg → alignment vault. A reverting vault must not brick graduation, so a failed send
+        // is stashed in `pendingVaultCut` for `flushPendingVaultCut`.
         if (r.vaultCut > 0 && p.vault != address(0)) {
-            // De-curation gate: if the alignment target was revoked (`isVaultRegistered` false), the
-            // community cut folds into the creator leg instead of feeding the de-curated vault.
-            // INVARIANT: de-curation may destroy value; it may not transfer value to the protocol, so
-            // this branch never routes to `protocolTreasury`. The fold moves whatever `vaultCut`
-            // resolved to, and the creator leg below force-transfers so the fold cannot brick it.
+            // De-curated target: the cut folds into the creator leg, never to the protocol.
             if (!masterRegistry.isVaultRegistered(p.vault)) {
                 r.creatorCut += r.vaultCut;
                 emit VaultCutReturnedToCreator(p.vault, p.creator, r.vaultCut);
@@ -530,27 +438,20 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
                 }
             }
         }
-        // 80% of carve → creator, plus any community cut folded in by the de-curation gate above.
-        // Force-transfer: a creator contract that rejects ETH cannot brick graduation.
+        // Creator leg, force-transferred so a creator that rejects ETH cannot brick graduation.
         if (r.creatorCut > 0) {
             SafeTransferLib.forceSafeTransferETH(p.creator, r.creatorCut);
         }
-        // The diverted legs, reported apart. `r.carvePaid` is the post-clamp figure for their sum;
-        // attribution is carve-first (the creator's request is met first and the clamp residue absorbs
-        // any squeeze), so the emitted figures sum to `r.carvePaid` exactly. A squeeze cannot arise on
-        // the ERC404 graduation path (the instance sizes the legs so their sum is `lp - ethForPool`,
-        // inside `splitGraduation`'s headroom).
+        // The diverted legs, reported apart and attributed carve-first, so the emitted figures sum to
+        // `r.carvePaid` exactly.
         if (p.carveEth > 0) {
             emit CreatorCarvePaid(
                 p.instance, p.creator, p.carveEth, r.carvePaid < p.carveEth ? r.carvePaid : p.carveEth
             );
         }
-        // The caller's clamp residue: `r.carvePaid` less the carve and less the residue this module
-        // found itself. Three legs ride the rail and each event reports the one its layer can see;
-        // `GraduationResidueReturned` carries the venue-declined leg, so the three sum to
-        // `r.carvePaid` with no double-count. Guarded rather than subtracted blind: with
-        // `p.creator == address(0)` the split zeroes the carve while `p.carveEth` still carries the
-        // request (pinned by `test_deployLiquidity_carve_zeroCreatorZeroesCarve`).
+        // The caller's clamp residue: `r.carvePaid` less the carve and the venue-declined residue.
+        // Guarded, not subtracted: with no creator the split zeroes the carve while `p.carveEth` still
+        // carries the request (`test_deployLiquidity_carve_zeroCreatorZeroesCarve`).
         uint256 diverted = p.carveEth + r.residueTithed;
         if (r.carvePaid > diverted) {
             emit GraduationExcessTithed(p.instance, r.carvePaid - diverted);
@@ -559,16 +460,12 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         emit LiquidityDeployed(address(v4PoolManager), r.tokensForPool, r.ethForPool);
     }
 
-    /// @dev Funds a POL position from this graduation's protocol fee leg: a single-sided ETH-only
-    ///      deposit, staged strictly above the pool's live price so `amount1` (the coin leg) is
-    ///      correctly zero. Nothing is diverted from the LP, vault or creator legs — this leg is the
-    ///      protocol's own 1% cut, which otherwise goes to `protocolTreasury` in cash; here it goes
-    ///      to work as liquidity in the same pool instead. Reads the live price itself rather than
-    ///      trusting a stale one, since this deposit opens in a second `getSlot0` read after the
-    ///      graduation add above may have moved it.
-    /// @dev Falls back to `treasury` (this leg's original destination) when the live price leaves no
-    ///      usable tick range above it to stage the position in — an edge this module declines to
-    ///      brick graduation over.
+    /// @dev Deposits `ethAmount` of the protocol fee leg as a single-sided ETH position in `poolKey`,
+    /// ranged strictly above the live price so the coin leg is zero. Emits
+    /// {ProtocolOwnedLiquidityFunded}.
+    ///
+    /// Note: When no usable tick range lies above the live price, pays `treasury` instead and emits
+    /// {ProtocolOwnedLiquidityFundingSkipped}, rather than brick graduation.
     function _fundProtocolOwnedLiquidity(PoolKey memory poolKey, address instance, uint256 ethAmount, address treasury)
         private
     {
@@ -602,9 +499,8 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         emit ProtocolOwnedLiquidityFunded(instance, ethAmount);
     }
 
-    /**
-     * @notice V4 unlock callback — only callable by the pool manager stored in context.
-     */
+    /// @dev V4 unlock callback: adds the graduation liquidity in `_ctx`, or (tag 1) collects a
+    /// position's fees. Reverts {NotPoolManager} unless called by the pool manager.
     // slither-disable-next-line timestamp,unused-return
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         if (msg.sender != address(v4PoolManager)) revert NotPoolManager();
@@ -633,38 +529,23 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         int256 delta0 = delta.amount0();
         int256 delta1 = delta.amount1();
 
-        // What the pool charges per side, before anything is paid. `getLiquidityForAmounts` fits one
-        // liquidity figure to both legs by taking `min(L0, L1)` at the live price, so on a pool
-        // initialized away from the graduation price one leg binds and the other is over-supplied. A
-        // negative delta is a debt about to be settled (the consumption); a positive delta is credit
-        // handed back and is not consumed.
+        // What the pool charges per side: a negative delta is a debt (the consumption). On a pool
+        // initialized away from the graduation price one leg binds and the other is over-supplied.
         uint256 used0 = delta0 < 0 ? uint256(-delta0) : 0;
         uint256 used1 = delta1 < 0 ? uint256(-delta1) : 0;
 
-        // Slippage floor: v4 has no min-amount parameter, and ZAMM passes `amount * 99 / 100` mins to
-        // its venue, so the same floor is asserted directly on the delta.
+        // Slippage floor, asserted on the delta since v4 has no min-amount parameter.
         if (used0 * 10_000 < ctx.amount0 * MIN_LP_CONSUMED_BPS || used1 * 10_000 < ctx.amount1 * MIN_LP_CONSUMED_BPS) {
             revert InsufficientLiquidityConsumed();
         }
-        // Ceiling: the sibling modules' venues pull through an approval or `msg.value`, so they cannot
-        // be charged past the leg offered. This module settles by direct transfer out of a balance that
-        // also holds the fee legs and the `pendingVaultCut` stash, so an overcharge would be paid out of
-        // other money. `getLiquidityForAmounts` floors the liquidity, so a correct pool cannot reach
-        // this; the explicit revert replaces an arithmetic panic.
+        // Ceiling: this module settles by direct transfer out of a balance that also holds the fee legs
+        // and the `pendingVaultCut` stash, so an overcharge would be paid out of other money. Both
+        // checks precede the settle.
         if (used0 > ctx.amount0 || used1 > ctx.amount1) revert LiquidityConsumedExceedsLeg();
 
-        // Both checks precede the settle: they are conditions on the trade, and a module that has
-        // already paid an overcharge has nothing left to refuse with.
-        //
-        // Settle/take against this module: the instance transfers the LP tokens to the module
-        // (ERC404BondingInstance.deployLiquidity) and the ETH arrives as msg.value, so the module, not
-        // ctx.instance, holds both currencies. Using address(this) makes CurrencySettler.settle pay
-        // via ERC20 `transfer` instead of a `transferFrom` from an instance that no longer holds the
-        // funds.
-        // Settle debts (negative delta = we owe tokens)
+        // Settle and take against this module, which holds both currencies.
         if (delta0 < 0) ctx.poolKey.currency0.settle(ctx.poolManager, address(this), used0, false);
         if (delta1 < 0) ctx.poolKey.currency1.settle(ctx.poolManager, address(this), used1, false);
-        // Take credits (positive delta = pool owes us dust)
         if (delta0 > 0) ctx.poolKey.currency0.take(ctx.poolManager, address(this), uint256(delta0), false);
         if (delta1 > 0) ctx.poolKey.currency1.take(ctx.poolManager, address(this), uint256(delta1), false);
 
@@ -696,23 +577,20 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     // Internal helpers
     // -------------------------------------------------------------------------
 
-    /// @dev The graduation position's salt. One position per instance, so the instance names it, and
-    ///      `collectLpFees` can find it without storing it.
+    /// @dev The graduation position's salt: the instance, which has one position.
     function _positionSalt(address instance) private pure returns (bytes32) {
         return bytes32(uint256(uint160(instance)));
     }
 
+    /// @dev Returns the graduation split of `p.ethReserve` with both diverted legs tithed.
+    /// Reverts {NoETHForPool} or {NoTokensForPool} when either pool side is zero.
     function _computeAmounts(ILiquidityDeployerModule.DeployParams calldata p)
         internal
         pure
         returns (AmountsResult memory r)
     {
-        // 1/19/80 split of the raise + the tithed diversions (80/19/1) out of the LP 80. Both diverted
-        // legs ride the same rail, so the split's input is their sum and every downstream figure is
-        // independent of how the caller apportioned them. The instance resolves the effective carve
-        // (allowance × declaredMax, pool-floor clamp); splitGraduation defensively re-clamps to the LP
-        // share (minPoolEth = 0 here — the floor is instance policy, the module only guarantees the
-        // pool never goes negative).
+        // The split sees only the sum of the diverted legs. `minPoolEth` is 0: the pool floor is
+        // instance policy, and `splitGraduation` only re-clamps the carve to the LP share.
         uint256 carve = p.creator == address(0) ? 0 : p.carveEth + p.excessEth;
         RevenueSplitLib.GraduationSplit memory g = RevenueSplitLib.splitGraduation(p.ethReserve, carve, 0);
         r.protocolFee = g.protocolCut;
@@ -726,6 +604,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         if (r.tokensForPool == 0) revert NoTokensForPool();
     }
 
+    /// @dev Returns the pool's `sqrtPriceX96` for the given sides, clamped inside the V4 price range.
     function _computeSqrtPrice(uint256 ethForPool, uint256 tokensForPool, bool token0IsThis)
         internal
         pure
@@ -741,11 +620,11 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         if (sqrtPriceX96 > TickMath.MAX_SQRT_PRICE - 1) sqrtPriceX96 = TickMath.MAX_SQRT_PRICE - 1;
     }
 
-    /// @dev Front-run-safe pool init. A fresh pool (sqrtPriceX96 == 0) is initialized at the intended
-    ///      graduation price. A pool already initialized by someone else is accepted only if its price
-    ///      is within MAX_INIT_PRICE_DEVIATION_BPS of intended; otherwise revert PoolPriceMismatch so
-    ///      we never seed liquidity at an attacker-chosen price. V4 `initialize` reverts on an
-    ///      already-initialized pool, so an unconditional call would be a permanent-DoS vector.
+    /// @dev Initializes a fresh pool at `intendedSqrtPriceX96`, or accepts an already-initialized one
+    /// only within {MAX_INIT_PRICE_DEVIATION_BPS}, else reverts {PoolPriceMismatch}.
+    ///
+    /// Note: V4 `initialize` reverts on an initialized pool, so an unconditional call would let a
+    /// front-runner block graduation permanently.
     function _initOrValidatePool(PoolKey memory poolKey, uint160 intendedSqrtPriceX96) internal {
         PoolId poolId = poolKey.toId();
         (uint160 existingSqrtPriceX96,,,) = v4PoolManager.getSlot0(poolId);
@@ -756,18 +635,12 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         }
     }
 
-    /// @dev Reverts unless the existing pool's PRICE is within MAX_INIT_PRICE_DEVIATION_BPS of the
-    ///      intended graduation price.
+    /// @dev Reverts {PoolPriceMismatch} unless the existing pool's price is within
+    /// {MAX_INIT_PRICE_DEVIATION_BPS} of the intended price.
     ///
-    ///      Measured on price, not on `sqrtPriceX96`: price decides how much of each side the pool
-    ///      takes, and a band applied to the root would be about twice as wide as its label. The
-    ///      unconsumed side is `d/(1+d)` of its leg.
-    ///
-    ///      The deviation on price is `|e² − i²| / i² = diff·sum / i²`, and both `diff·sum` and `i²`
-    ///      overflow `uint256` at the top of the `uint160` range, so the comparison is taken one
-    ///      division early: `(diff·sum / i)·10000 <= i·bps`. `fullMulDiv` carries the intermediate at
-    ///      512 bits, so the only rounding is that single floor — worth at most one wei of
-    ///      `sqrtPriceX96` on the accepting side of a band measured in whole basis points.
+    /// Note: Measured on price, since a band on the root would be about twice its label. The deviation
+    /// `|e² − i²| / i² = diff·sum / i²` overflows at the top of the `uint160` range, so the comparison is
+    /// `(diff·sum / i)·10000 <= i·bps`, with one floor from `fullMulDiv`.
     function _requireSqrtPriceWithinTolerance(uint160 existingSqrtPriceX96, uint160 intendedSqrtPriceX96)
         internal
         pure
@@ -782,21 +655,17 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         }
     }
 
-    /// @notice Retry delivering a graduation vault cut that a reverting vault rejected.
-    /// @dev Permissionless. The ETH goes to the vault bound at stash time unless that target has been
-    ///      de-curated, in which case the cut returns to the instance's creator, as on the primary send.
-    ///      The pending amount is zeroed before the external call (checks-effects-interactions); if the
-    ///      active vault still reverts the whole transaction reverts and the stash is restored.
-    /// @param instance The graduated instance whose stashed cut should be flushed.
+    /// @dev Permissionlessly re-sends `instance`'s stashed vault cut to its bound vault, or to the
+    /// instance's creator if that vault's target is de-curated. Reverts {NoPendingVaultCut} if nothing
+    /// is stashed; a vault that still reverts reverts the whole call, restoring the stash.
+    /// Emits {VaultContributionRetried} or {PendingVaultCutReturnedToCreator}.
     function flushPendingVaultCut(address instance) external {
         PendingCut memory pc = pendingVaultCut[instance];
         if (pc.amount == 0) revert NoPendingVaultCut();
         delete pendingVaultCut[instance];
         if (!masterRegistry.isVaultRegistered(pc.vault)) {
-            // Target de-curated while stashed: the cut returns to the instance's creator, never to the
-            // treasury. The creator is the instance's `owner()`, the address the primary graduation
-            // leg pays as `DeployParams.creator`, so `PendingCut` needs no creator field.
-            // forceSafeTransferETH keeps a creator that rejects ETH from stranding the retry.
+            // The creator is the instance's `owner()`, the address the graduation paid as
+            // `DeployParams.creator`, so `PendingCut` needs no creator field.
             address creator = IFactoryInstance(instance).owner();
             SafeTransferLib.forceSafeTransferETH(creator, pc.amount);
             emit PendingVaultCutReturnedToCreator(pc.vault, creator, pc.amount);
@@ -808,18 +677,11 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         }
     }
 
-    /// @notice Send an instance's coin sitting in this module back to that instance.
-    /// @dev Backstop behind `_returnResidue` for coin a venue leaves here by a route the in-transaction
-    ///      return does not see. Coin only, with no destination parameter:
+    /// @dev Permissionlessly sends this module's balance of coin `instance` (an ERC404 instance is its
+    /// own token) back to `instance`. Reverts {NoUnconsumedCoin} when the balance is zero.
     ///
-    ///        * Permissionless and undirected. For ERC404 the instance is the token, so `instance`'s
-    ///          coin can only go to `instance`; a caller chooses nothing, so no owner is trusted.
-    ///        * No ETH. The module custodies live graduation ETH and the `pendingVaultCut` stash,
-    ///          whose invariant is that the sum of every pending amount is covered by this balance.
-    ///          ETH residue is routed in transaction instead.
-    ///        * Not a removal path. The graduation LP position lives in the pool manager, not as a
-    ///          coin balance here. Pinned by `LpLockInvariant.t.sol`.
-    /// @param instance The graduated ERC404 instance, which is also its own token.
+    /// Note: Coin only, with no destination parameter, so a caller chooses nothing. ETH is never swept:
+    /// it backs the {PendingCut} invariant. Not a removal path: the position lives in the pool manager.
     function sweepUnconsumedCoin(address instance) external {
         uint256 amount = SafeTransferLib.balanceOf(instance, address(this));
         if (amount == 0) revert NoUnconsumedCoin();
@@ -827,24 +689,13 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         emit UnconsumedCoinSwept(instance, amount);
     }
 
-    /// @notice Collect the LP fees an instance's graduation position has earned and route them: the ETH
-    ///         side to the instance's active alignment vault, the coin side to the instance's creator.
-    /// @dev Permissionless, with no destination parameter. Not a removal path: the poke's liquidity
-    ///      delta is zero, so the position's liquidity is unchanged (pinned by `LpLockInvariant.t.sol`).
+    /// @dev Permissionlessly collects `instance`'s graduation-position LP fees and returns
+    /// `(ethAmount, coinAmount)`. ETH goes to the registry's active vault, following the vault cut's
+    /// rules (de-curated or absent → creator; reverting → {pendingVaultCut}); coin goes to the creator,
+    /// or to the instance once renounced. Reverts {NoGraduationPosition}. Emits {LpFeesCollected}.
     ///
-    ///      The ETH side follows the graduation vault cut's rules: a de-curated (or absent) vault sends
-    ///      it to the instance's creator, never to the protocol, and a vault that reverts (for example
-    ///      on a contribution below its minimum) leaves it stashed in `pendingVaultCut`, where later
-    ///      collections add to it until `flushPendingVaultCut` delivers the sum.
-    ///
-    ///      The coin side is sent to the instance's creator with a plain ERC20 transfer; the coin
-    ///      receives no mint-on-transfer NFTs (DN404 mints without a receiver hook), so no creator
-    ///      address can block it by reverting. A renounced launch has no creator to pay, and this
-    ///      follows the residue convention (`_returnResidue`): with `owner() == address(0)` the coin
-    ///      goes to the instance instead, the only address a renounced launch still names.
-    /// @param instance The graduated instance whose position's fees are collected.
-    /// @return ethAmount The ETH-side fee collected.
-    /// @return coinAmount The coin-side fee collected.
+    /// Note: Not a removal path: the poke's liquidity delta is zero (`LpLockInvariant.t.sol`). DN404
+    /// mints without a receiver hook, so a creator cannot block the coin transfer by reverting.
     // slither-disable-next-line reentrancy-events,reentrancy-benign
     function collectLpFees(address instance) external returns (uint256 ethAmount, uint256 coinAmount) {
         GraduationLp memory g = graduationLp[instance];
@@ -871,8 +722,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
             }
         }
         if (ethAmount > 0) {
-            // The instance's vault can be migrated after graduation, and this runs for the life of the
-            // pool, so the fee follows the registry's active vault rather than the one graduated with.
+            // The vault can be migrated after graduation, so the fee follows the registry's active one.
             try masterRegistry.getActiveVault(instance) returns (address active) {
                 if (active != address(0)) g.vault = active;
             } catch { }
@@ -895,15 +745,17 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         emit LpFeesCollected(instance, ethAmount, coinAmount);
     }
 
-    /// @notice Accept ETH.
+    /// @dev Accepts ETH.
     receive() external payable { }
 
     // ── IComponentModule ───────────────────────────────────────────────────────
 
+    /// @dev Returns the module's metadata URI.
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;
     }
 
+    /// @dev Sets the metadata URI to `uri`. Owner only. Emits {MetadataURIUpdated}.
     function setMetadataURI(string calldata uri) external override onlyOwner {
         _metadataURI = uri;
         emit MetadataURIUpdated(uri);
@@ -911,45 +763,44 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
 
     // ── Alignment-hook type selection setters (owner-only) ───────────────────
 
-    /// @notice Select the alignment-hook type factory used at graduation. `address(0)` = off (an
-    ///         untaxed static-fee pool). A non-zero factory makes every later graduation a dynamic-fee
-    ///         pool carrying that type's freshly-deployed hook, enabling the perpetual swap tithe.
-    /// @param factory A factory registered under `FeatureUtils.ALIGNMENT_HOOK`, or `address(0)` to disable.
+    /// @dev Sets {alignmentHookFactory} to `factory`, a factory registered under
+    /// `FeatureUtils.ALIGNMENT_HOOK`, or `address(0)` for untaxed pools. Owner only. Applies to later
+    /// graduations. Emits {AlignmentHookFactoryUpdated}.
     function setAlignmentHookFactory(address factory) external onlyOwner {
         alignmentHookFactory = factory;
         emit AlignmentHookFactoryUpdated(factory);
     }
 
-    /// @notice Set the hook fee (bips) forwarded to newly-deployed graduation hooks. Does not affect hooks
-    ///         already deployed (each hook's fee is immutable at deploy). Max 10000 (100%).
+    /// @dev Sets {hookFeeBips} for hooks deployed after this call. Owner only. Reverts
+    /// {HookFeeTooHigh} above 10000. Emits {HookFeeBipsUpdated}.
     function setHookFeeBips(uint256 bips) external onlyOwner {
         if (bips > 10_000) revert HookFeeTooHigh();
         hookFeeBips = bips;
         emit HookFeeBipsUpdated(bips);
     }
 
-    /// @notice Set the initial dynamic LP-fee rate forwarded to newly-deployed graduation hooks.
-    /// @dev Bounded by {MAX_LP_FEE_RATE}, the same ceiling `UniAlignmentV4Hook` enforces on itself, and
-    ///      NOT by the v4 dynamic-fee ceiling `LPFeeLibrary.MAX_LP_FEE`. The hook's constructor refuses a
-    ///      higher initial rate, so without this guard a rate above the ceiling would revert
-    ///      `deployHook`, and with it every graduation.
+    /// @dev Sets {lpFeeRate} for hooks deployed after this call. Owner only. Reverts
+    /// {LpFeeRateTooHigh} above {MAX_LP_FEE_RATE}. Emits {LpFeeRateUpdated}.
+    ///
+    /// Note: Bounded by the hook's own ceiling, not `LPFeeLibrary.MAX_LP_FEE`: the hook's constructor
+    /// refuses a higher rate, so a rate above it would revert `deployHook` and every graduation.
     function setLpFeeRate(uint24 rate) external onlyOwner {
         if (rate > MAX_LP_FEE_RATE) revert LpFeeRateTooHigh();
         lpFeeRate = rate;
         emit LpFeeRateUpdated(rate);
     }
 
-    /// @notice Select the `ProtocolOwnedLiquidityV1` funded from the protocol fee leg at graduation.
-    ///         `address(0)` turns the diversion off: the whole protocol fee leg goes to
-    ///         `protocolTreasury`, as before this was wired. Setting this has no effect until that
-    ///         contract's own `approvedDeployer` also names this module.
+    /// @dev Sets {protocolOwnedLiquidity} to `pol`; `address(0)` turns the diversion off. Owner only.
+    /// Emits {ProtocolOwnedLiquidityUpdated}.
+    ///
+    /// Note: Has no effect until `pol`'s own `approvedDeployer` names this module.
     function setProtocolOwnedLiquidity(address pol) external onlyOwner {
         protocolOwnedLiquidity = pol;
         emit ProtocolOwnedLiquidityUpdated(pol);
     }
 
-    /// @notice Set the fraction (bps) of the protocol fee leg redirected to `protocolOwnedLiquidity`.
-    ///         Inert while `protocolOwnedLiquidity` is `address(0)`.
+    /// @dev Sets {polFeeBps}. Owner only. Reverts {PolFeeBpsTooHigh} above 10000. Emits
+    /// {PolFeeBpsUpdated}.
     function setPolFeeBps(uint16 bps) external onlyOwner {
         if (bps > 10_000) revert PolFeeBpsTooHigh();
         polFeeBps = bps;

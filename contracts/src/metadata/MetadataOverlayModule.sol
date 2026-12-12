@@ -26,13 +26,16 @@ interface IOverlayStakedReader {
 }
 
 /// @title MetadataOverlayModule
-/// @notice Artist-driven augmentation served *over* the ERC404 base (ADR-0006). Two flows behind one
-///         `IMetadataResolver`: per-id commissions (pay-the-artist or free) and cohort event waves,
-///         holder-selectable via a version pointer. Content is mutable-forever but ADDITIVE — published
-///         waves are append-only and a commission locks once paid (buyer protection). Base is never
-///         replaced: a holder can always pin BASE (return "") to fall through to the lower stack/base.
-/// @dev Singleton keyed by instance, holds no custody — ETH only flows through. Selection pointer:
-///      0=AUTO, 1=BASE, 2=COMMISSION, >=3 → wave index (ptr-3).
+/// @notice Artist-driven metadata served over an ERC404 instance's base: per-id commissions and
+///         cohort event waves, each holder choosing which version their token shows.
+///
+/// @dev Note:
+/// - Content is additive: published waves are append-only and a commission locks once paid. A holder
+///   can always pin BASE (resolve to "") to fall through to the base metadata.
+/// - Singleton keyed by instance, with no custody: every wei of a payment leaves in the same call.
+/// - Selection pointer: 0=AUTO, 1=BASE, 2=COMMISSION, >=3 → wave index (ptr-3).
+/// - Invariant: de-curation may destroy value but MUST NOT transfer it to the protocol. No
+///   `isVaultRegistered`-false branch routes to `protocolTreasury`.
 contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
     using RevenueSplitLib for uint256;
 
@@ -115,8 +118,6 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
     event OverlayConfigured(address indexed instance, bool autoLatest, Payout defaultPayout);
     /// @notice The instance's alignment target was de-curated (`isVaultRegistered` false); the SPLIT
     ///         community cut was returned to the artist instead of feeding the de-curated vault.
-    /// @dev INVARIANT: de-curation may destroy value; it may not transfer value to the protocol. No
-    ///      `isVaultRegistered`-false branch in this contract routes to `protocolTreasury`.
     event VaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
 
     constructor(address _masterRegistry) {
@@ -199,13 +200,9 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
     }
 
     /// @notice Pay for a PAY commission and pin it in the same tx. CEI + nonReentrant.
-    /// @dev    `uriHash` is `keccak256(bytes(commissionURI[inst][id]))` as the buyer read it, so the buyer
-    ///         commits to the art and not only the price. `commissionURI` stays artist-mutable through
-    ///         {setCommission} until `paid` is set, and the lock then makes whatever URI is current
-    ///         permanent for that id, so a URI swapped between the UI read and the mined block would
-    ///         otherwise settle. A mismatch reverts `CommissionUriChanged`; the buyer re-reads and decides
-    ///         again.
-    /// @param uriHash Hash of the commission URI the buyer is paying for.
+    /// @dev    `uriHash` is `keccak256(bytes(commissionURI[inst][id]))` as the buyer read it, so an artist
+    ///         cannot swap the URI between the buyer's read and the payment. A mismatch reverts
+    ///         `CommissionUriChanged`.
     function unlock(address inst, uint256 id, bytes32 uriHash) external payable nonReentrant {
         _onlyHolder(inst, id);
         Terms memory t = commissionTerms[inst][id];
@@ -250,17 +247,12 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         if (price == 0) return;
         address artist = IOverlayInstance(inst).owner();
         if (payout == Payout.ARTIST) {
-            // forceSafeTransferETH, like the final artist leg: the artist is
-            // `IOverlayInstance(inst).owner()`, an arbitrary address and commonly a contract wallet. A
-            // plain send would revert the whole unlock when that address rejects ETH, making every PAY
-            // commission and wave unbuyable until ownership moved. The force path pays regardless. The
-            // protocol-treasury leg below is a plain send.
+            // Force-send: an artist wallet that rejects ETH must not make every PAY unlock unbuyable.
             SafeTransferLib.forceSafeTransferETH(artist, price);
             return;
         }
-        // SPLIT: 1% protocol / 19% vault / 80% artist (the canonical graduation split). The module holds
-        // no custody, so every wei of `price` must leave in this call: a leg whose destination is
-        // address(0) (a zero treasury is tolerated) folds into the artist payout.
+        // SPLIT: 1% protocol / 19% vault / 80% artist. A leg whose destination is address(0) folds into
+        // the artist payout, so every wei of `price` leaves in this call.
         RevenueSplitLib.Split memory s = price.split();
         address treasury = IOverlayInstance(inst).protocolTreasury();
         address vault = IOverlayInstance(inst).vault();
@@ -271,20 +263,13 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         }
         if (s.vaultCut > 0) {
             if (vault != address(0)) {
-                // De-curation gate: if the instance's alignment target was de-curated
-                // (`isVaultRegistered` false), the community cut folds into the artist payout instead of
-                // feeding the de-curated vault, as in the graduation primary paths.
-                // INVARIANT: de-curation may destroy value; it may not transfer value to the protocol, so
-                // this branch never routes to `protocolTreasury`.
+                // De-curated target: the community cut folds into the artist payout, never the protocol.
                 if (!masterRegistry.isVaultRegistered(vault)) {
                     toArtist += s.vaultCut;
                     emit VaultCutReturnedToCreator(vault, artist, s.vaultCut);
                 } else {
-                    // Credit the contribution to the instance as benefactor (graduation path). The send is
-                    // isolated: a registered vault can still revert on a below-minimum contribution or a
-                    // filled conversion-participant cap, and the module holds no custody, so on a vault
-                    // revert the tithe folds into the artist payout rather than reverting the unlock.
-                    // Payment is conserved: protocol + (vault-or-artist) + artist == price.
+                    // Credited to the instance as benefactor. A reverting vault folds the cut into the
+                    // artist payout rather than reverting the unlock.
                     try IAlignmentVault(payable(vault)).receiveContribution{ value: s.vaultCut }(
                         Currency.wrap(address(0)), s.vaultCut, inst
                     ) { }
@@ -355,10 +340,9 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
     }
 
     /// @dev Scan waves from the newest; return the first the holder qualifies for (its art), else "".
-    ///      The scan is uncapped: `waves[inst]` is append-only and a STAKE wave costs an external
-    ///      `stakedBalance` call per iteration, measured at ~1,672 gas per ineligible STAKE wave (400 of
-    ///      them cost 668,726 gas in `resolve`). A 10M-gas `eth_call` tolerates roughly six thousand
-    ///      waves, which no plausible collection reaches.
+    ///
+    ///      Note: Uncapped. An ineligible STAKE wave costs ~1,672 gas, so a 10M-gas `eth_call` covers
+    ///      about six thousand waves.
     function _newestEligibleWave(address inst, uint256 id, address holder) internal view returns (string memory) {
         Wave[] storage ws = waves[inst];
         uint256 len = ws.length;

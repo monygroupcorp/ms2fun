@@ -8,18 +8,13 @@ import { IENSResolver } from "./interfaces/IENSResolver.sol";
 /**
  * @title FrontendRegistry
  * @notice ENS controller and versioning system for the ms2.fun decentralized frontend.
- * @dev Maintains a global append-only release log. Each managed ENS name independently
- *      steers to any release. All mutations require Timelock (onlyOwner).
- *      UUPS upgradeable. Owner is the DAO via Timelock.
- *
- *      ENS roles:
- *        - Gnosis Safe = registrant (owns name NFT, sets controller)
- *        - FrontendRegistry = controller (calls setContenthash on resolver)
+ * @dev Note:
+ *      - Keeps an append-only release log; each managed ENS node points at any one release.
+ *      - Every mutation is `onlyOwner`, and the owner is the DAO's Timelock. UUPS upgradeable.
+ *      - The Gnosis Safe is the ENS registrant; this contract is the controller that sets contenthashes.
  */
 contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
-    // ┌─────────────────────────┐
-    // │      Custom Errors      │
-    // └─────────────────────────┘
+    // ============ Custom Errors ============
 
     error InvalidAddress();
     error AlreadyManaged();
@@ -27,9 +22,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
     error NodeNotManaged();
     error InvalidReleaseId();
 
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     bool private _initialized;
 
@@ -47,9 +40,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
     /// @notice Whether a node is currently managed
     mapping(bytes32 => bool) public isEnsNode;
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ============ Constructor ============
 
     constructor() {
         _initializeOwner(msg.sender);
@@ -64,9 +55,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
         ensResolver = IENSResolver(_ensResolver);
     }
 
-    // ┌─────────────────────────┐
-    // │   ENS Name Management   │
-    // └─────────────────────────┘
+    // ============ ENS Name Management ============
 
     function addEnsName(bytes32 node) external onlyOwner {
         if (isEnsNode[node]) revert AlreadyManaged();
@@ -92,21 +81,11 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
         emit EnsNameRemoved(node);
     }
 
-    // ┌─────────────────────────┐
-    // │     Release Management  │
-    // └─────────────────────────┘
+    // ============ Release Management ============
 
-    /**
-     * @notice Publish a new frontend release and deploy it to specified ENS nodes.
-     * @dev Creates a release record and updates ENS content hashes atomically.
-     *      All nodes must be managed (added via addEnsName) before publishing.
-     * @param releaseType SITE_ONLY for frontend-only changes; ECOSYSTEM when new contracts ship alongside
-     * @param contentHash IPFS content hash encoded for ENS resolver (use ENS contenthash encoding)
-     * @param version Semver string e.g. "1.4.0"
-     * @param notes Short changelog or description
-     * @param contracts Addresses of contracts that shipped with this release (metadata only, not validated)
-     * @param nodes ENS nodes to update immediately; must all be managed
-     */
+    /// @dev Appends a release (`contentHash` in ENS contenthash encoding; `contracts` is unvalidated
+    ///      metadata) and points each of `nodes` at it. Owner-only. Reverts {NodeNotManaged} if any node
+    ///      is not managed. Emits {ReleasePublished} and a {NodeUpdated} per node.
     function publishRelease(
         ReleaseType releaseType,
         bytes calldata contentHash,
@@ -154,13 +133,8 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
         }
     }
 
-    /**
-     * @notice Steer an ENS node to any already-published release.
-     * @dev Used for staged rollouts, beta/stable divergence, or rollbacks.
-     *      A rollback is just pointing a node to an older release ID.
-     * @param node The ENS namehash to update
-     * @param releaseId Must be a valid published release ID (1-indexed)
-     */
+    /// @dev Points managed `node` at published release `releaseId` (1-indexed), for staged rollouts or
+    ///      rollbacks. Owner-only. Reverts {NodeNotManaged} or {InvalidReleaseId}. Emits {NodeUpdated}.
     // slither-disable-next-line reentrancy-events
     function pointNodeToRelease(bytes32 node, uint32 releaseId) external onlyOwner {
         if (!isEnsNode[node]) revert NodeNotManaged();
@@ -173,9 +147,7 @@ contract FrontendRegistry is SafeOwnableUUPS, IFrontendRegistry {
         emit NodeUpdated(node, releaseId);
     }
 
-    // ┌─────────────────────────┐
-    // │      View Functions     │
-    // └─────────────────────────┘
+    // ============ View Functions ============
 
     function releaseCount() external view returns (uint256) {
         return _releases.length;

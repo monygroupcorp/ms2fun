@@ -9,9 +9,12 @@ import { CreateXSalt, ICreateX, CREATEX } from "../../shared/CreateXConstants.so
 import { SafeOwnable } from "../../shared/SafeOwnable.sol";
 
 /// @title UniAlignmentVaultFactory
-/// @notice Deploys UniAlignmentVault clones; zRouter config is shared across all vaults.
-///         The factory is the owner of every vault it deploys, so pool key configuration
-///         must go through setVaultPoolKey (onlyOwner) rather than calling the vault directly.
+/// @notice Deploys UniAlignmentVault clones that share one zRouter config.
+/// @dev Note:
+///      - The factory owns every vault it deploys, so a vault's owner-only setters are reachable only
+///        through this factory's owner-only passthroughs.
+///      - Vault creation is owner-only: a vault binds to an alignment target and takes a caller-supplied
+///        price validator, so creating one is a protocol act.
 contract UniAlignmentVaultFactory is SafeOwnable {
     address public immutable vaultImplementation;
     IVaultPriceValidator public immutable defaultPriceValidator;
@@ -64,25 +67,19 @@ contract UniAlignmentVaultFactory is SafeOwnable {
     }
 
     /// @notice Set the V4 pool key on a vault deployed by this factory.
-    ///         Only the factory owner can call this — the vault's owner is the factory.
-    /// @param vault Address of the vault (must have been deployed by this factory)
-    /// @param poolKey The V4 pool key to configure on the vault
     function setVaultPoolKey(address vault, PoolKey calldata poolKey) external onlyOwner {
         UniAlignmentVault(payable(vault)).setV4PoolKey(poolKey);
     }
 
-    /// @notice Rotate the price validator on a vault deployed by this factory.
-    /// @dev The factory owns every vault it deploys, so the vault's onlyOwner setPriceValidator is
-    ///      only reachable here. onlyOwner, so a compromised anti-manipulation validator can be rotated.
-    /// @param vault Address of the vault (must have been deployed by this factory)
-    /// @param validator The price validator to set on the vault
+    /// @notice Rotate the price validator on a vault deployed by this factory, so a compromised
+    ///         anti-manipulation validator can be replaced.
     function setVaultPriceValidator(address vault, address validator) external onlyOwner {
         UniAlignmentVault(payable(vault)).setPriceValidator(validator);
     }
 
     /// @notice Set the acquirer every vault deployed from now on is wired with.
-    /// @dev Existing vaults keep theirs until rotated with `setVaultAcquirer`.
-    /// @param acquirer The acquirer contract; never zero
+    /// @dev Existing vaults keep theirs until rotated with {setVaultAcquirer}. Reverts `InvalidAddress`
+    ///      for a zero `acquirer`.
     function setDefaultAcquirer(address acquirer) external onlyOwner {
         if (acquirer == address(0)) revert InvalidAddress();
         defaultAcquirer = acquirer;
@@ -90,41 +87,26 @@ contract UniAlignmentVaultFactory is SafeOwnable {
     }
 
     /// @notice Rotate the acquirer on a vault deployed by this factory.
-    /// @dev The factory owns every vault it deploys, so the vault's onlyOwner setAcquirer is only
-    ///      reachable here. A routing defect is repaired by deploying a new acquirer and rotating to it.
-    /// @param vault Address of the vault (must have been deployed by this factory)
-    /// @param acquirer The acquirer to set on the vault; never zero
+    /// @dev A routing defect is repaired by deploying a new acquirer and rotating to it.
     function setVaultAcquirer(address vault, address acquirer) external onlyOwner {
         UniAlignmentVault(payable(vault)).setAcquirer(acquirer);
     }
 
     /// @notice Set the maximum allowed price deviation on a vault deployed by this factory.
-    /// @dev onlyOwner passthrough — the factory owns the vault. Mirrors setVaultPoolKey.
-    /// @param vault Address of the vault (must have been deployed by this factory)
-    /// @param bps Deviation in basis points
     function setVaultMaxPriceDeviationBps(address vault, uint256 bps) external onlyOwner {
         UniAlignmentVault(payable(vault)).setMaxPriceDeviationBps(bps);
     }
 
     /// @notice Set the dust distribution threshold on a vault deployed by this factory.
-    /// @dev onlyOwner passthrough — the factory owns the vault. The vault's default threshold is
-    ///      1e18, which is denominated in the vault's own share units; a vault whose alignment token
-    ///      does not use 18 decimals needs the threshold set to match.
-    /// @param vault Address of the vault (must have been deployed by this factory)
-    /// @param newThreshold Minimum accumulated dust shares before redistribution (must be > 0)
+    /// @dev The vault's default threshold, 1e18, is in the vault's own share units; a vault whose alignment
+    ///      token does not use 18 decimals needs it set to match.
     function setVaultDustDistributionThreshold(address vault, uint256 newThreshold) external onlyOwner {
         UniAlignmentVault(payable(vault)).setDustDistributionThreshold(newThreshold);
     }
 
-    /// @notice Deploy a new vault clone via CREATE3
-    /// @dev onlyOwner. A vault binds itself to an alignment target and takes a caller-supplied price
-    ///      validator, so creation is a protocol act. `salt` stays bound to `msg.sender`, which under
-    ///      this gate is the owner.
-    /// @param salt CREATE3 deployment salt for deterministic vanity address
-    /// @param alignmentToken The token this vault aligns to
-    /// @param alignmentTargetId The alignment target this vault is bound to
-    /// @param priceValidator Custom price validator; uses defaultPriceValidator if address(0)
-    /// @return vault Address of the deployed vault clone
+    /// @notice Deploy a vault clone via CREATE3 for `alignmentToken`, bound to `alignmentTargetId` and
+    ///         checked by `priceValidator`, or `defaultPriceValidator` when that is zero.
+    /// @dev `salt` is bound to `msg.sender`, the owner under this gate. Emits {VaultDeployed}.
     // slither-disable-next-line reentrancy-events
     function deployVault(
         bytes32 salt,

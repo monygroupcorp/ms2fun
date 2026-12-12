@@ -34,11 +34,8 @@ contract ERC1155Factory is Ownable, ReentrancyGuard, IFactory {
 
     IMasterRegistry public masterRegistry;
     /// @notice The ERC1155Instance every collection is an EIP-1167 clone of.
-    /// @dev Immutable with no setter: every collection delegatecalls into this address, so a setter
-    ///      would rewrite the code of all of them at once. A zero is refused in the constructor
-    ///      because clones would delegatecall into nothing and ETH paid to one would be
-    ///      unrecoverable. An implementation defect is repaired by deploying a new factory;
-    ///      existing collections keep the code they were created with.
+    /// @dev Immutable, since a setter would rewrite the code of every collection at once; nonzero, since
+    ///      a clone of nothing would strand ETH paid to it. A defect is repaired by a new factory.
     address public immutable instanceImplementation;
     address public immutable globalMessageRegistry;
     IComponentRegistry public immutable componentRegistry;

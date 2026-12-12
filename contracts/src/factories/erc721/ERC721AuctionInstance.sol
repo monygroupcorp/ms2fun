@@ -42,13 +42,17 @@ error Unauthorized();
  * @title ERC721AuctionInstance
  * @notice ERC721 contract with built-in English auction mechanics for 1/1 artists.
  *         Artists queue pieces with metadata and ETH deposits, buyers bid in English auctions.
- * @dev Implements parallel auction lines (1-3 concurrent slots) with round-robin token assignment.
- *      All auction parameters are immutable after creation for predictability.
+ * @dev Note:
+ *      - Pieces are assigned round-robin to 1-3 parallel auction lines; each line runs its queue head.
+ *      - Auction parameters are immutable after creation.
+ *      - The winning bid splits 1% protocol / 19% vault / 80% creator. While the vault's target is
+ *        de-curated, the vault cut goes to the creator. Invariant: de-curation may destroy value but
+ *        never routes it to `protocolTreasury`.
+ *      - The contract escrows queued deposits and live high bids, so vault fees are forwarded to the
+ *        owner as a measured balance delta, never a reported figure.
  */
 contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLifecycle {
-    // ┌─────────────────────────┐
-    // │         Types           │
-    // └─────────────────────────┘
+    // ============ Types ============
 
     struct Auction {
         uint24 tokenId;
@@ -61,14 +65,11 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         bool settled;
     }
 
-    // ┌─────────────────────────┐
-    // │   Immutable Config      │
-    // └─────────────────────────┘
+    // ============ Immutable Config ============
 
     IAlignmentVault public vault;
-    /// @notice The genesis vault, bound at construction: what buyers pay in against. Immutable so the
-    ///         revenue-split family used at settlement cannot diverge from what buyers paid into,
-    ///         even if `vault` is migrated.
+    /// @notice The vault bound at construction. Immutable, so the vault family checked at settlement
+    ///         is the one buyers paid in against even after `vault` migrates.
     address public immutable genesisVault;
     // slither-disable-next-line immutable-states
     IMasterRegistry public masterRegistry;
@@ -80,9 +81,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     uint256 public immutable bidIncrement;
     address public immutable weth;
 
-    // ┌─────────────────────────┐
-    // │      State Variables     │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     string private _name;
     string private _symbol;
@@ -108,9 +107,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     /// @dev Vault cuts that could not be sent (vault reverted). Retry via flushPendingVaultCut().
     uint256 public pendingVaultCut;
 
-    // ┌─────────────────────────┐
-    // │         Events          │
-    // └─────────────────────────┘
+    // ============ Events ============
 
     event PieceQueued(uint24 indexed tokenId, uint8 indexed line, uint256 minBid, string tokenURI);
     event AuctionStarted(uint24 indexed tokenId, uint40 startTime, uint40 endTime);
@@ -122,22 +119,15 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     /// @dev Emitted when a stashed tithe is re-sent to the vault by `flushPendingVaultCut`. Pairs with
     ///      `VaultContributionFailed` so a reader summing the two arrives at the live `pendingVaultCut`.
     event VaultContributionRetried(address indexed vault, uint256 amount);
-    /// @notice The vault's alignment target has been de-curated (`isVaultRegistered` false), so the
-    ///         community cut it would have funded was returned to the creator. Settle still succeeds.
-    /// @dev INVARIANT: de-curation may destroy value; it may not transfer value to the protocol. No
-    ///      `isVaultRegistered`-false branch in this contract routes to `protocolTreasury`.
+    /// @notice A settlement's vault cut went to the creator because `vault` is not registered.
     event VaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
-    /// @notice A vault cut stashed by a failed push was returned to the creator on the retry, because
-    ///         the vault's alignment target was de-curated while it sat.
-    /// @dev Distinct topic from `VaultCutReturnedToCreator`, which the primary path emits when a cut is
-    ///      returned as it is earned. Only one of them is new revenue, so a tithe report seeing a
-    ///      single event for both would double-count every cut stashed once and returned later.
+    /// @notice A stashed vault cut went to the creator on retry because `vault` is not registered.
+    /// @dev A topic apart from {VaultCutReturnedToCreator}, so a report summing both does not count a
+    ///      cut stashed once and returned later twice.
     event PendingVaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
     event ContractURIUpdated();
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ============ Constructor ============
 
     struct ConstructorParams {
         address vault;
@@ -165,14 +155,9 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         if (bytes(p.symbol).length == 0) revert InvalidSymbol();
         if (p.lines < 1 || p.lines > 3) revert InvalidLines();
         if (p.baseDuration == 0) revert InvalidDuration();
-        // Bounded on both sides; the upper bound protects bidders' money. The anti-snipe rule at
-        // `createBid` is an absolute reset, `endTime = block.timestamp + timeBuffer`, so `timeBuffer`
-        // is the auction's whole remaining life recomputed on every late bid. Unbounded, the first
-        // bid on a fresh auction could push `endTime` decades out with no exit: this contract has no
-        // cancel, withdraw or rescue, `settleAuction` and `reclaimUnsold` both gate on `endTime`, and
-        // the only refund is a higher bid from someone else, which locks that bidder and re-arms the
-        // clock. Capping at `baseDuration` lets the buffer extend an auction by at most one of its
-        // own lengths.
+        // A late bid resets `endTime` to `block.timestamp + timeBuffer`, and a bid has no exit before
+        // `endTime`, so an unbounded buffer could lock a bidder's ETH for decades. Capped at one
+        // `baseDuration`.
         if (p.timeBuffer == 0 || p.timeBuffer > p.baseDuration) revert InvalidTimeBuffer();
         if (p.bidIncrement == 0) revert InvalidBidIncrement();
 
@@ -222,9 +207,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         return TYPE_ERC721;
     }
 
-    // ┌─────────────────────────┐
-    // │   ERC721 Overrides      │
-    // └─────────────────────────┘
+    // ============ ERC721 Overrides ============
 
     function name() public view override returns (string memory) {
         return _name;
@@ -239,16 +222,11 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         return _tokenURIs[uint24(tokenId)];
     }
 
-    // ┌─────────────────────────┐
-    // │    Piece Queuing        │
-    // └─────────────────────────┘
+    // ============ Piece Queuing ============
 
-    /**
-     * @notice Queue a new piece for auction
-     * @dev msg.value becomes the minimum bid (creator's skin in the game).
-     *      Piece is assigned to a line via round-robin and starts immediately if line is idle.
-     * @param _tokenURI Metadata URI for the piece (required)
-     */
+    /// @dev Queues a piece with metadata `_tokenURI`; `msg.value` is the creator's deposit and minimum
+    ///      bid. Starts the auction if its round-robin line is idle. Owner, or an approved agent while
+    ///      delegation is enabled. Reverts with no deposit or an empty URI. Emits {PieceQueued}.
     function queuePiece(string calldata _tokenURI) external payable nonReentrant {
         if (msg.sender == owner()) {
             // Owner always allowed
@@ -287,16 +265,11 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         }
     }
 
-    // ┌─────────────────────────┐
-    // │       Bidding           │
-    // └─────────────────────────┘
+    // ============ Bidding ============
 
-    /**
-     * @notice Place a bid on an active auction
-     * @dev First bid must meet minBid. Subsequent bids must exceed current by bidIncrement.
-     *      Previous bidder is refunded via forceSafeTransferETH. Late bids extend the auction.
-     * @param tokenId The token ID to bid on
-     */
+    /// @dev Bids `msg.value` on live auction `tokenId`: the first bid must meet `minBid`, later ones beat
+    ///      the high bid by `bidIncrement`. Refunds the previous bidder and extends a late-bid auction to
+    ///      `timeBuffer` from now. Posts `messageData`, if any. Emits {BidPlaced}.
     // slither-disable-next-line timestamp
     function createBid(uint24 tokenId, bytes calldata messageData) external payable nonReentrant {
         Auction storage auction = auctions[tokenId];
@@ -329,10 +302,8 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
             auction.endTime = uint40(block.timestamp) + timeBuffer;
         }
 
-        // Revocation must not brick the trade. `postForAction` refuses a caller the registry no longer
-        // approves, and `revokeInstance` is that flip, so a bare call would revert a commented bid that
-        // succeeds uncommented. Pre-checking only that read keeps the skip narrow: every other reason
-        // `postForAction` can revert still reverts the bid.
+        // `postForAction` refuses a revoked instance, so the message is skipped rather than reverting
+        // the bid. Every other `postForAction` revert still reverts the bid.
         if (messageData.length > 0 && masterRegistry.isInstanceFromApprovedFactory(address(this))) {
             globalMessageRegistry.postForAction(msg.sender, address(this), messageData);
         }
@@ -340,16 +311,10 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         emit BidPlaced(tokenId, msg.sender, msg.value);
     }
 
-    // ┌─────────────────────────┐
-    // │     Settlement          │
-    // └─────────────────────────┘
+    // ============ Settlement ============
 
-    /**
-     * @notice Settle an auction after it ends with bids
-     * @dev Mints NFT to winner, refunds creator deposit, splits winning bid (1% protocol, 19% vault, 80% artist).
-     *      Auto-advances line to next queued piece.
-     * @param tokenId The token ID to settle
-     */
+    /// @dev Settles ended auction `tokenId` with bids: mints to the winner, refunds the creator deposit,
+    ///      splits the winning bid, and starts the line's next piece. Permissionless. Emits {AuctionSettled}.
     // slither-disable-next-line arbitrary-send-eth,reentrancy-benign,reentrancy-eth,timestamp
     function settleAuction(uint24 tokenId) external nonReentrant {
         Auction storage auction = auctions[tokenId];
@@ -361,22 +326,15 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
 
         auction.settled = true;
 
-        // Mint with plain _mint (NOT _safeMint): a winning bidder whose onERC721Received reverts
-        // (or which lacks IERC721Receiver) must not be able to brick settleAuction — the sole
-        // settlement path for a bid token — and freeze the entire line queue (lineQueueHead never
-        // advances) plus lock every queued creator's deposit. A contract that places a bid accepts
-        // responsibility for ERC721 handling; line-wide liveness takes precedence over protecting a
-        // single non-receiver winner.
-        // Reentrancy is safe: auction.settled = true is set above and nonReentrant guards this function.
+        // Plain `_mint`, not `_safeMint`: a winner whose `onERC721Received` reverts must not freeze the
+        // line and every queued deposit behind it.
         _mint(auction.highBidder, tokenId);
 
-        // Refund creator's deposit (force-transfer so a non-receiving owner cannot permanently strand the bidder's funds)
+        // Force-transfer, so an owner that rejects ETH cannot block settlement.
         SafeTransferLib.forceSafeTransferETH(owner(), auction.minBid);
 
-        // The winning bid splits family-blind: 1% protocol / 19% vault / 80% creator, whatever the vault
-        // is. The family read is a deploy-config guard only: an unrecognized `vaultType()` on the pinned
-        // genesis vault (never the live `vault`) reverts `UnknownVaultFamily` rather than settling
-        // against a vault nobody classified.
+        // The split is the same for every vault family; the family read only reverts
+        // `UnknownVaultFamily` for an unclassified `genesisVault`.
         RevenueSplitLib.isLiquidityFamily(IAlignmentVault(payable(genesisVault)).vaultType());
         RevenueSplitLib.Split memory s = RevenueSplitLib.split(auction.highBid);
 
@@ -385,16 +343,9 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
             SafeTransferLib.forceSafeTransferETH(protocolTreasury, s.protocolCut);
         }
 
-        // De-curation gate: if the vault's alignment target was revoked after this instance bound,
-        // `isVaultRegistered` reads false and the community cut folds into the creator's remainder
-        // instead of feeding the de-curated vault.
-        // INVARIANT: de-curation may destroy value; it may not transfer value to the protocol, so this
-        // branch never routes to `protocolTreasury`. Settlement succeeds either way (a revocation
-        // never freezes the line), and the fold moves whatever `vaultCut` resolved to. For an active
-        // target, a vault revert (a transient upgrade issue) is stashed in `pendingVaultCut` for retry.
+        // De-curated vault: the cut folds into the creator's remainder (see the header invariant). A
+        // registered vault that reverts has the cut stashed in `pendingVaultCut` for retry.
         if (s.vaultCut > 0 && !masterRegistry.isVaultRegistered(address(vault))) {
-            // Folded into the remainder below, which is paid with the same brick-proof smartTransferETH
-            // the creator leg already uses.
             s.remainder += s.vaultCut;
             emit VaultCutReturnedToCreator(address(vault), owner(), s.vaultCut);
         } else {
@@ -412,18 +363,14 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         _advanceLine(tokenId);
     }
 
-    // ┌─────────────────────────┐
-    // │    Unsold Reclaim       │
-    // └─────────────────────────┘
+    // ============ Unsold Reclaim ============
 
-    /**
-     * @notice Reclaim an unsold piece (auction expired with no bids)
-     * @dev Permissionless after endTime so an ended no-bid piece cannot freeze the line queue: the
-     *      deposit payout goes to the recorded creator (owner()) regardless of caller, so no caller
-     *      can profit and anyone can clear the line. NFT is never minted. The creator is refunded
-     *      the deposit minus a 1% protocol cut (skin-in-the-game, not a penalty). Line advances.
-     * @param tokenId The token ID to reclaim
-     */
+    /// @dev Closes ended no-bid auction `tokenId` without minting: refunds `owner()` the deposit less a
+    ///      1% protocol cut (none when the treasury is unset) and starts the line's next piece. Emits
+    ///      {UnsoldReclaimed}.
+    ///
+    ///      Note: Permissionless so no ended piece can freeze its line; the refund goes to `owner()`
+    ///      whoever calls.
     // slither-disable-next-line timestamp
     function reclaimUnsold(uint24 tokenId) external nonReentrant {
         Auction storage auction = auctions[tokenId];
@@ -435,8 +382,6 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
 
         auction.settled = true;
 
-        // Refund creator minus a 1% protocol cut. protocolCut floors to 0 for tiny deposits; the
-        // treasury leg is skipped if it is zero or unset.
         uint256 deposit = auction.minBid;
         uint256 protocolCut = deposit / 100;
         uint256 creatorRefund = deposit - protocolCut;
@@ -457,19 +402,13 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         _advanceLine(tokenId);
     }
 
-    // ┌─────────────────────────┐
-    // │   Vault Fee Claiming    │
-    // └─────────────────────────┘
+    // ============ Vault Fee Claiming ============
 
-    /**
-     * @notice Claim accumulated vault fees and forward to creator
-     * @return totalClaimed Amount of ETH claimed
-     */
+    /// @dev Claims `vault`'s fees and forwards the ETH received to the owner; returns that amount.
+    ///      Owner-only. Reverts {NoFeesToClaim} if nothing arrived.
     // slither-disable-next-line unused-return
     function claimVaultFees() external onlyOwner nonReentrant returns (uint256 totalClaimed) {
-        // Vaults pay the benefactor by pushing ETH; the return value is a report, not a receipt. The
-        // amount is the balance delta, because this contract custodies queued creators' deposits and
-        // every live high bid, and forwarding an unbacked figure would pay the owner out of that escrow.
+        // The balance delta, not the vault's return value, so escrow is never paid out on a report.
         uint256 before = address(this).balance;
         vault.claimFees();
         totalClaimed = address(this).balance - before;
@@ -477,16 +416,13 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         SmartTransferLib.smartTransferETH(owner(), totalClaimed, weth);
     }
 
-    /// @notice Retry sending any failed vault cuts.
-    /// @dev Permissionless.
+    /// @dev Re-sends {pendingVaultCut} to `vault`, or pays it to the creator if `vault` is not
+    ///      registered. Permissionless. Reverts {NoFeesToClaim} if nothing is pending. Emits
+    ///      {VaultContributionRetried} or {PendingVaultCutReturnedToCreator}.
     function flushPendingVaultCut() external nonReentrant {
         uint256 pending = pendingVaultCut;
         if (pending == 0) revert NoFeesToClaim();
         pendingVaultCut = 0;
-        // De-curation gate: if the vault's alignment target was revoked while this cut was stashed, it
-        // returns to the creator instead of the de-curated vault, as on the `settleAuction` primary
-        // path, and never to the treasury. smartTransferETH pays a creator that rejects ETH in WETH
-        // rather than stranding the retry. For an active target, the cut is re-sent to the vault.
         if (!masterRegistry.isVaultRegistered(address(vault))) {
             SmartTransferLib.smartTransferETH(owner(), pending, weth);
             emit PendingVaultCutReturnedToCreator(address(vault), owner(), pending);
@@ -503,12 +439,11 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         masterRegistry.migrateVault(address(this), newVault);
     }
 
-    /// @notice Claim accumulated fees from all vault positions (current and historical).
-    /// @dev Tolerant sweep: some vaults (e.g. AlignmentEndowmentVault) revert NotSupported() on
-    ///      claimFees() because they have no pull-claim model. A bare loop would let one such vault in
-    ///      the history brick fee delivery for the whole instance and strand any ETH the other vaults
-    ///      pushed (there is no generic withdraw). Per-vault reverts are swallowed and the net balance
-    ///      delta is forwarded to the owner, as in claimVaultFees.
+    /// @dev Claims fees from every vault the registry lists for this instance and forwards the balance
+    ///      delta to the owner. Owner-only.
+    ///
+    ///      Note: A vault's revert is swallowed, since some vaults (AlignmentEndowmentVault) revert
+    ///      `claimFees()` and one must not block the rest.
     // slither-disable-next-line calls-loop,unused-return
     function claimAllFees() external onlyOwner nonReentrant {
         uint256 before = address(this).balance;
@@ -520,9 +455,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         if (delta > 0) SmartTransferLib.smartTransferETH(owner(), delta, weth);
     }
 
-    // ┌─────────────────────────┐
-    // │    Internal Helpers     │
-    // └─────────────────────────┘
+    // ============ Internal Helpers ============
 
     function _startAuction(uint24 tokenId) internal {
         Auction storage auction = auctions[tokenId];
@@ -543,15 +476,9 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         }
     }
 
-    // ┌─────────────────────────┐
-    // │      View Functions     │
-    // └─────────────────────────┘
+    // ============ View Functions ============
 
-    /**
-     * @notice Get the currently active auction for a line
-     * @param line Line index (0-based)
-     * @return tokenId Active token ID (0 if no active auction)
-     */
+    /// @dev Returns the unsettled head of 0-based `line`, or 0 if none. Reverts {InvalidLine}.
     function getActiveAuction(uint8 line) external view returns (uint24 tokenId) {
         if (line >= lines) revert InvalidLine();
         uint256 head = lineQueueHead[line];
@@ -561,20 +488,13 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         return id;
     }
 
-    /**
-     * @notice Get queue length for a line (pending + active)
-     * @param line Line index (0-based)
-     * @return remaining Number of unprocessed pieces in queue
-     */
+    /// @dev Returns the pieces on `line` not yet settled or reclaimed, head included. Reverts {InvalidLine}.
     function getQueueLength(uint8 line) external view returns (uint256 remaining) {
         if (line >= lines) revert InvalidLine();
         return lineQueues[line].length - lineQueueHead[line];
     }
 
-    /**
-     * @notice Get auction details
-     * @param tokenId Token ID
-     */
+    /// @dev Returns the auction record of `tokenId`. Reverts {AuctionDoesNotExist}.
     // slither-disable-next-line incorrect-equality,timestamp
     function getAuction(uint24 tokenId) external view returns (Auction memory) {
         if (auctions[tokenId].tokenId == 0) revert AuctionDoesNotExist();

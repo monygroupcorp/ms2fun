@@ -65,10 +65,8 @@ interface IERC1155EditionReader {
     function getCurrentPrice(uint256 editionId) external view returns (uint256);
     function nextEditionId() external view returns (uint256);
     /// @notice Unix timestamp at which an edition stops minting; 0 = never closes.
-    /// @dev Deliberately not a field on `Edition`: that struct is decoded out of `getEdition` for every
-    ///      instance this aggregator reads, including those without the close time, and a field added
-    ///      to it would break those decodes. Read on its own, guarded, so an instance that does not
-    ///      answer reads as "never closes".
+    /// @dev Not a field on `Edition`, so `getEdition` still decodes for instances without a close time;
+    ///      read on its own, guarded, and an instance that does not answer reads as "never closes".
     function editionCloseTime(uint256 editionId) external view returns (uint256);
     /// @notice Most tokens of an edition one wallet may mint; 0 = no ceiling. Guarded like the above.
     function editionMaxPerWallet(uint256 editionId) external view returns (uint256);
@@ -81,10 +79,8 @@ interface IERC404StakingHost {
 }
 
 /// @notice Interface for ERC404 staking queries.
-/// @dev Staking is a SINGLETON keyed by instance (`ERC404StakingModule`), not per-instance state, so
-///      every getter takes the instance as its first argument and none of them live on the instance
-///      itself. The singleton is reached through `IERC404StakingHost.stakingModule()`, the same routing
-///      `MetadataOverlayModule` and `TierRevealModule` use.
+/// @dev Staking is a singleton keyed by instance (`ERC404StakingModule`), reached through
+///      `IERC404StakingHost.stakingModule()`, so every getter takes the instance as its first argument.
 interface IERC404Staking {
     function stakingEnabled(address instance) external view returns (bool);
     function stakedBalance(address instance, address user) external view returns (uint256);
@@ -129,29 +125,17 @@ interface IERC721Card {
 
 /**
  * @title QueryAggregator
- * @notice Read-only aggregator that batches queries across multiple registry contracts
- * @dev Reduces frontend RPC calls by aggregating data from:
- *      - MasterRegistry (instances, factories, vaults)
- *      - FeaturedQueueManager (featured queue positions)
- *      - Individual instance contracts (dynamic card data)
- *
- *      Vault leaderboards and instance enumeration are handled off-chain via EventIndexer.
- *
- *      FAILURE TOLERANCE: every external read reached from a hydration/portfolio method is issued
- *      through an `external view` reader on this contract (the `read*` group below, joined by
- *      `erc404CardData` / `erc721CardData`) and wrapped in `try/catch` at the call site, so a broken,
- *      upgraded, or non-contract target never reverts the batch. Missing data surfaces as
- *      zero-values / empty strings in the returned structs.
- *
- *      WHY THE SELF-CALL, AND NOT A BARE `try target.f() returns (T)`: since solc 0.8.10 a call with
- *      return data omits the `extcodesize` check and relies on `returndatasize` instead, so a target
- *      that is an EOA (zero bytes returned) or that returns fewer/differently-shaped bytes than `T`
- *      fails to DECODE. That decode runs in the CALLER's frame, and `catch` does not cover it — the
- *      revert escapes the `try`. Routing the call through an `external view` reader moves the decode
- *      into the CHILD frame, where a decode failure is an ordinary revert of the child call and the
- *      parent's `catch` does cover it. This holds for every return shape, including the
- *      dynamically-framed ones (structs containing strings, `string`, `uint256[]`) that no
- *      returndata-length check could validate.
+ * @notice Read-only lens that batches frontend reads across the MasterRegistry, the
+ *         FeaturedQueueManager and individual instances.
+ * @dev Note:
+ *      - Vault leaderboards and instance enumeration are indexed off-chain, not served here.
+ *      - Failure tolerance: every external read reached from a hydration or portfolio method goes
+ *        through an `external view` reader on this contract (the `read*` group, `erc404CardData`,
+ *        `erc721CardData`) inside `try/catch`, so a broken or non-contract target never reverts the
+ *        batch. Missing data surfaces as zero values and empty strings.
+ *      - Why the self-call: a bare `try target.f() returns (T)` decodes the return data in the
+ *        caller's frame, where `catch` does not reach, so an EOA or a malformed return escapes the
+ *        `try`. The reader moves the decode into the child frame, where its failure is a caught revert.
  */
 contract QueryAggregator is SafeOwnableUUPS {
     // ============ Custom Errors ============
@@ -182,12 +166,8 @@ contract QueryAggregator is SafeOwnableUUPS {
         uint256 totalSupply;
         uint256 maxSupply;
         bool isActive;
-        // The moment this collection's buy path opens, when that moment is still ahead of the block the
-        // card was read at; 0 otherwise. `isActive` false answers "can I buy it now?" but not "will I
-        // ever be able to?": a graduated curve or sold-out edition run is over, while a scheduled drop
-        // is worth coming back for. Read together: active => now, `opensAt` non-zero => then, neither
-        // => nothing to wait for. Compared against `block.timestamp` here so a client with a skewed
-        // clock cannot disagree with the chain.
+        // When this collection's buy path opens, if still ahead of the read's `block.timestamp`; 0
+        // otherwise. Read with `isActive`: active => now, `opensAt` non-zero => then, neither => never.
         uint256 opensAt;
         // Always empty bytes: no card hydration path assigns it. Reserved; the frontend must not decode it.
         bytes extraData;
@@ -233,7 +213,7 @@ contract QueryAggregator is SafeOwnableUUPS {
     /// @notice A single ETH escrow a user holds inside an ERC721 auction instance.
     /// @dev One entry per (auction, role) escrow: a user who is both the creator and the high bidder on
     ///      the same piece holds two distinct amounts and gets two entries. `amount` is ESCROWED, never
-    ///      withdrawable-now, and is deliberately excluded from `totalClaimable` (see getPortfolioData).
+    ///      withdrawable-now, and is excluded from `totalClaimable` (see {getPortfolioData}).
     struct AuctionPosition {
         address instance;
         string name;
@@ -268,10 +248,9 @@ contract QueryAggregator is SafeOwnableUUPS {
     IMasterRegistry public masterRegistry;
     IFeaturedQueueManager public featuredQueueManager;
 
-    /// @dev Retired pointer, never read: the social feed is emit-only and read client-side via event
-    ///      logs, and this aggregator serves contract-state snapshots. The slot stays as a layout
-    ///      placeholder: the aggregator is UUPS-upgradeable and upgrades preserve storage, so removing or
-    ///      reordering it would shift `_initialized` and every appended slot.
+    /// @dev Unused storage slot, never read or written.
+    ///
+    ///      Note: A UUPS layout placeholder; removing it would shift `_initialized` and every later slot.
     // slither-disable-next-line constable-states,unused-state
     address private __deprecated_globalMessageRegistry;
 
@@ -309,16 +288,11 @@ contract QueryAggregator is SafeOwnableUUPS {
     // ============ Initialization ============
 
     /**
-     * @notice Initialize the aggregator with registry addresses
-     * @param _masterRegistry MasterRegistry contract address
-     * @param _featuredQueueManager FeaturedQueueManager contract address
-     * @param _owner Owner address
-     * @dev The third positional argument is a retired pointer: ignored, accepted so the deployment call
-     *      ABI is stable, and never stored.
-     * @dev Restricted to the owner. The constructor makes the deploying account the owner from the moment
-     *      the CREATE lands, so the deployer's own `new` + `initialize` pair is unaffected, while a third
-     *      party cannot claim the uninitialized instance in the gap between the two transactions and set
-     *      `_owner` to an address of their choosing.
+     * @dev Sets the registry pointers and hands ownership to `_owner`. The third argument is ignored.
+     *      Reverts if already initialized or any address is zero. Emits an {Initialized} event.
+     *
+     *      Note: Owner-only. The constructor makes the deployer owner, so a third party cannot claim the
+     *      uninitialized contract between deployment and this call.
      */
     function initialize(
         address _masterRegistry,
@@ -345,13 +319,8 @@ contract QueryAggregator is SafeOwnableUUPS {
 
     // ============ Main Query Methods ============
 
-    /**
-     * @notice Fetches featured projects for the home page
-     * @param offset Starting index in featured queue
-     * @param limit Number of projects to return (max 50)
-     * @return projects Fully populated ProjectCard array
-     * @return totalFeatured Total count in featured queue (for pagination)
-     */
+    /// @dev Returns up to `limit` hydrated featured cards starting at `offset`, and the active featured
+    ///      total. Reverts if `limit` exceeds `MAX_QUERY_LIMIT`.
     function getHomePageData(uint256 offset, uint256 limit)
         external
         view
@@ -359,12 +328,8 @@ contract QueryAggregator is SafeOwnableUUPS {
     {
         if (limit > MAX_QUERY_LIMIT) revert LimitTooHigh();
 
-        // Get active featured instances — getFeaturedInstances handles filtering,
-        // pagination clamping, and returns the true active total in one call.
-        // The second argument is a COUNT (limit), not an end index, so the returned window is exactly
-        // `limit` wide. The FQM call must not be able to revert the whole homepage: a broken or
-        // upgraded FeaturedQueueManager yields an empty grid, since this read lens has no server to
-        // paper over a revert.
+        // The queue manager filters, clamps and counts. A failing queue manager yields an empty grid
+        // rather than reverting the home page.
         address[] memory featuredAddresses;
         try this.readFeaturedInstances(offset, limit) returns (address[] memory addrs, uint256 total_) {
             featuredAddresses = addrs;
@@ -380,11 +345,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         }
     }
 
-    /**
-     * @notice Fetches ProjectCard data for multiple instances
-     * @param instances Array of instance addresses
-     * @return cards Fully populated ProjectCard array
-     */
+    /// @dev Returns a hydrated card for each of `instances`. Reverts if more than `MAX_QUERY_LIMIT`.
     function getProjectCardsBatch(address[] calldata instances) external view returns (ProjectCard[] memory cards) {
         if (instances.length > MAX_QUERY_LIMIT) revert TooManyInstances();
 
@@ -395,19 +356,12 @@ contract QueryAggregator is SafeOwnableUUPS {
     }
 
     /**
-     * @notice Fetches all holdings for a user across specified instances and vaults
-     * @param user User address to query
-     * @param instances Array of instance addresses to check
-     * @param vaultAddrs Array of vault addresses to check for benefactor positions
-     * @return erc404Holdings All ERC404 token/NFT holdings with non-zero balance
-     * @return erc1155Holdings All ERC1155 edition holdings with non-zero balance
-     * @return vaultPositions All vault benefactor positions with non-zero shares
-     * @return totalClaimable Sum of all claimable rewards (ETH)
-     * @return auctionPositions All ETH the user has escrowed in ERC721 auctions — high bids and creator
-     *         deposits — each flagged with the act that releases it
-     * @dev `auctionPositions` is deliberately NOT summed into `totalClaimable`. `totalClaimable` means
-     *      funds withdrawable now; auction escrow is held by the auction until it settles or is
-     *      reclaimed, so folding it in would overstate withdrawable funds on a money surface.
+     * @dev Returns `user`'s non-zero ERC404 and ERC1155 holdings across `instances`, benefactor positions
+     *      across `vaultAddrs`, ERC721 auction escrow, and `totalClaimable`, the sum of staking rewards
+     *      and vault claimables. Reverts if either array exceeds `MAX_QUERY_LIMIT`.
+     *
+     *      Note: `auctionPositions` is not in `totalClaimable`: that total means withdrawable now, and
+     *      auction escrow stays held until the auction settles or is reclaimed.
      */
     function getPortfolioData(address user, address[] calldata instances, address[] calldata vaultAddrs)
         external
@@ -420,8 +374,7 @@ contract QueryAggregator is SafeOwnableUUPS {
             AuctionPosition[] memory auctionPositions
         )
     {
-        // Bound both client-supplied arrays (mirrors getProjectCardsBatch) so a huge wallet cannot
-        // make the single eth_call time out, and to honor the frontend's documented cap invariant.
+        // Bound both client-supplied arrays so a huge wallet cannot make the eth_call time out.
         if (instances.length > MAX_QUERY_LIMIT || vaultAddrs.length > MAX_QUERY_LIMIT) {
             revert TooManyInstances();
         }
@@ -467,10 +420,8 @@ contract QueryAggregator is SafeOwnableUUPS {
             try this.readInstanceInfo(instance) returns (IMasterRegistry.InstanceInfo memory info) {
                 if (typeHash == TYPE_ERC404) {
                     ERC404Holding memory holding = _getERC404Holding(instance, user, info.name);
-                    // A holding is anything the user owns here, including coin they cannot transfer.
-                    // `tokenBalance` alone is the wrong test: DN404 burns the band NFT the moment a debit
-                    // takes the holder below its unit, so a holder whose whole position is released escrow
-                    // reads balanceOf == 0 while the instance still owes them `pendingEscrowRelease`.
+                    // A holding includes coin the user cannot transfer: a holder whose whole position is
+                    // released escrow reads balanceOf == 0 while still owed `pendingEscrowRelease`.
                     if (
                         holding.tokenBalance > 0 || holding.stakedBalance > 0 || holding.coinBalance > 0
                             || holding.pendingEscrowRelease > 0
@@ -498,11 +449,8 @@ contract QueryAggregator is SafeOwnableUUPS {
 
     // ============ Internal Helpers ============
 
-    /**
-     * @notice Hydrate an instance address into a full ProjectCard
-     * @dev Each data source is fetched independently; any single failure
-     *      leaves that section as zero-values without affecting the rest.
-     */
+    /// @dev Returns the card for `instance`. Each source is read independently; a failed one leaves its
+    ///      fields zero.
     // slither-disable-next-line calls-loop
     function _hydrateProject(address instance) internal view returns (ProjectCard memory card) {
         card.instance = instance;
@@ -517,8 +465,6 @@ contract QueryAggregator is SafeOwnableUUPS {
             card.vault = info.vaults.length > 0 ? info.vaults[info.vaults.length - 1] : address(0);
         } catch { }
 
-        // The instance is the single source of truth for the collection metadata URI (ERC-7572
-        // contractURI(), exposed by all three instance types); the registry copy can drift.
         _hydrateContractURI(card);
 
         // 2–5 don't depend on step 1 succeeding — they use card fields or instance directly
@@ -528,16 +474,11 @@ contract QueryAggregator is SafeOwnableUUPS {
         _hydrateFeatured(card);
     }
 
-    /// @dev Overrides card.metadataURI with the instance's own contractURI() (ERC-7572), which every
-    ///      known instance type exposes, so the instance is the single source of truth.
-    /// @dev The registry copy survives in two cases:
-    ///      1. The read yields no decodable answer: an unknown type, a non-contract address, a missing
-    ///         getter, an undecodable return. Each arrives as a reverted `readInstanceType` /
-    ///         `readContractURI` child call and is caught here (see the contract-level note on the
-    ///         self-call idiom).
-    ///      2. The instance returns an empty string, as one created with an empty collection URI does.
-    ///         Overwriting would blank a card the registry can still describe; empty means "nothing to
-    ///         say", not "the URI is nothing".
+    /// @dev Overrides `card.metadataURI` with the instance's own ERC-7572 `contractURI()`, the source of
+    ///      truth; the registry copy can drift.
+    ///
+    ///      Note: The registry copy stays when the type is unknown, the read fails, or the instance
+    ///      returns an empty string, which means "nothing to say" rather than "no URI".
     // slither-disable-next-line calls-loop
     function _hydrateContractURI(ProjectCard memory card) private view {
         bytes32 typeHash;
@@ -602,10 +543,8 @@ contract QueryAggregator is SafeOwnableUUPS {
                 card.totalSupply = supply;
                 card.maxSupply = max;
                 card.isActive = active;
-                // `opensAt` stays 0 for the auction family: an auction has no scheduled start.
-                // `_startAuction` stamps `startTime` with `block.timestamp` the moment a piece reaches the
-                // head of its line, so a future start time never exists to be read. A collection with
-                // nothing running is waiting on a creator, not on a clock, and 0 says that.
+                // `opensAt` stays 0: `_startAuction` stamps `startTime` with `block.timestamp`, so an
+                // auction never has a future start.
             } catch { }
         } else {
             // ERC1155: compute from edition storage directly.
@@ -613,13 +552,12 @@ contract QueryAggregator is SafeOwnableUUPS {
         }
     }
 
-    /// @notice Atomic ERC404 bonding-card reader. `currentPrice` = cost of the next NFT-unit
-    ///         (`calculateCost(params, supply, unit)`, matching how buys are priced); `active` = a buy
-    ///         placed at this block would succeed; `opensAt` = when one first could, if that is still
-    ///         ahead. External so the caller can try/catch the whole group as one unit. Not for direct use.
-    /// @dev `max` is the buyable ceiling, not `maxSupply`. The buy path caps at
-    ///      `maxSupply - liquidityReserve - freeMintAllocation * unit` and reverts `ExceedsBonding()`
-    ///      past it, so reporting raw `maxSupply` would advertise coin no buy can reach.
+    /// @dev Returns the ERC404 bonding card for `instance`: `price` is the cost of the next NFT unit,
+    ///      `active` whether a buy at this block would succeed, `opensAt` when one first could if still
+    ///      ahead. External so the caller can try/catch it as one unit. Not for direct use.
+    ///
+    ///      Note: `max` is the buyable ceiling `maxSupply - liquidityReserve - freeMintAllocation * unit`,
+    ///      past which the buy path reverts `ExceedsBonding()`, not raw `maxSupply`.
     function erc404CardData(address instance)
         external
         view
@@ -633,17 +571,13 @@ contract QueryAggregator is SafeOwnableUUPS {
         // Clamped rather than left to underflow: a configuration that reserves the whole supply has a
         // buyable ceiling of zero, and a revert here would blank the card.
         max = reserved >= maxSupply_ ? 0 : maxSupply_ - reserved;
-        // `bondingOpenTime` is the buy path's own gate (it reverts TooEarly() below it). Arming turns
-        // a bare timestamp into a promise: `setBondingActive` refuses until an open time is set, and
-        // graduation clears the flag. So an armed, ungraduated curve whose open time has not arrived
-        // is a real Soon; anything else is not, whatever `bondingOpenTime` holds.
+        // Only an armed, ungraduated curve before its `bondingOpenTime` reports `opensAt`:
+        // `setBondingActive` refuses until an open time is set, and graduation clears the flag.
         bool armed = c.bondingActive();
         bool graduated_ = c.graduated();
         uint256 openTime_ = c.bondingOpenTime();
-        // `supply < max` completes the predicate against the buyable ceiling: a curve bought out to it
-        // is not graduated and stays armed, yet every further buy reverts ExceedsBonding(). Like its
-        // siblings (the ERC-1155 leg wants `minted < supply` on an open edition, the ERC-721 leg a
-        // live auction), `active` requires a reachable buy.
+        // `supply < max`: a curve bought out to the ceiling stays armed and ungraduated, yet every further
+        // buy reverts ExceedsBonding().
         active = armed && !graduated_ && block.timestamp >= openTime_ && supply < max;
         if (armed && !graduated_ && block.timestamp < openTime_) opensAt = openTime_;
         if (unit_ > 0) {
@@ -652,10 +586,9 @@ contract QueryAggregator is SafeOwnableUUPS {
         }
     }
 
-    /// @notice Atomic ERC721 auction-card reader. `currentPrice` = the first LIVE line's current bid
-    ///         (highBid, or minBid if no bids yet); `isActive` = a live auction exists (unsettled AND
-    ///         before endTime). `supply` = pieces minted so far; `maxSupply` = 0 (open queue, unbounded).
-    ///         External so the caller can try/catch the whole group. Not for direct use.
+    /// @dev Returns the ERC721 auction card for `instance`: `price` is the first live line's high bid (or
+    ///      `minBid` with no bids), `active` whether a live auction exists, `supply` the pieces minted, and
+    ///      `max` 0 (unbounded). External so the caller can try/catch it as one unit. Not for direct use.
     function erc721CardData(address instance)
         external
         view
@@ -677,19 +610,11 @@ contract QueryAggregator is SafeOwnableUUPS {
         }
     }
 
-    /// @notice Atomic ERC721 auction-escrow reader: every ETH position `user` holds inside one auction
-    ///         instance. External so the caller can try/catch the whole group — a target that is not an
-    ///         auction instance, that reverts, or that returns undecodable data yields no positions
-    ///         instead of failing the portfolio read. Not for direct use.
-    /// @dev Enumeration is bounded and complete for escrow that is live or actionable. `lineQueueHead`
-    ///      advances only when an auction settles or is reclaimed, so the head of each line is the only
-    ///      auction on that line that can hold a bid, and `getActiveAuction` returns it whether it is
-    ///      live or ended-unsettled (it returns 0 once settled). Cost is at most
-    ///      `MAX_AUCTION_LINES_PER_INSTANCE` head reads per instance rather than a queue walk.
-    ///      Creator deposits on pieces still queued behind a head are escrowed but not actionable, and
-    ///      are not enumerated: surfacing them would need an unbounded queue walk.
-    ///      `tokenId` 0 is the "no live auction" sentinel and is never a real piece — `nextTokenId`
-    ///      starts at 1 — so a 0 is skipped rather than passed to `getAuction` (which reverts on it).
+    /// @dev Returns every ETH escrow `user` holds in auction `instance`. External so the caller can
+    ///      try/catch it as one unit. Not for direct use.
+    ///
+    ///      Note: Reads only each line's head, the one auction on a line that can hold a bid, so it is
+    ///      complete for live or actionable escrow. Creator deposits queued behind a head are not listed.
     // slither-disable-next-line calls-loop,timestamp
     function erc721AuctionPositions(address instance, address user)
         external
@@ -714,8 +639,7 @@ contract QueryAggregator is SafeOwnableUUPS {
             bool ended = block.timestamp >= a.endTime;
             bool hasBids = a.highBidder != address(0);
 
-            // 1. High bidder — the bid is escrowed until settlement. Outbid bidders are refunded on the
-            //    bid path, so only the CURRENT high bidder has ETH held here; there is no refund to claim.
+            // 1. High bidder: outbid bidders are refunded on the bid path, so only the current one has ETH here.
             if (hasBids && a.highBidder == user) {
                 temp[n++] = _auctionPosition(instance, tokenId, a.highBid, false, a.endTime, ended, false);
             }
@@ -758,15 +682,8 @@ contract QueryAggregator is SafeOwnableUUPS {
 
     // ============ Guarded External Readers ============
     //
-    // One `external view` reader per external read reached from a hydration/portfolio method, so the
-    // call site can `try this.readX(...) { } catch { }` and have the CHILD frame own the ABI decode.
-    // A target that is an EOA, that is missing the selector, that reverts, or that returns bytes which
-    // do not decode to the declared return type all surface identically: a reverted child call, caught
-    // by the caller, leaving the zero-value fallback in place.
-    //
-    // These are on the public ABI because `this.` self-calls require it. They are plain pass-throughs
-    // with no state access beyond the two registry pointers; calling one directly is equivalent to
-    // calling the underlying contract, and it is not the intended entry point for consumers.
+    // Pass-throughs the hydration methods call as `try this.readX(...)` (see the contract header). Public
+    // only because `this.` self-calls require it; calling one directly equals calling the target.
 
     /// @notice Guarded read of the featured queue window. Not for direct use.
     function readFeaturedInstances(uint256 offset, uint256 limit)
@@ -831,13 +748,13 @@ contract QueryAggregator is SafeOwnableUUPS {
     }
 
     /// @notice Guarded read of a single ERC1155 edition's close time. Not for direct use.
-    /// @dev Reverts for an instance predating the edition schedule; every caller treats that as 0.
+    /// @dev Reverts for an instance without the edition schedule; every caller treats that as 0.
     function readEditionCloseTime(address instance, uint256 editionId) external view returns (uint256) {
         return IERC1155EditionReader(instance).editionCloseTime(editionId);
     }
 
     /// @notice Guarded read of a single ERC1155 edition's per-wallet ceiling. Not for direct use.
-    /// @dev Reverts for an instance predating the edition schedule; every caller treats that as 0.
+    /// @dev Reverts for an instance without the edition schedule; every caller treats that as 0.
     function readEditionMaxPerWallet(address instance, uint256 editionId) external view returns (uint256) {
         return IERC1155EditionReader(instance).editionMaxPerWallet(editionId);
     }
@@ -910,10 +827,7 @@ contract QueryAggregator is SafeOwnableUUPS {
     // slither-disable-next-line calls-loop
     function _hydrateERC1155CardData(ProjectCard memory card) private view {
         try this.readNextEditionId(card.instance) returns (uint256 nextId) {
-            // `catch` traps errors raised in the external call, not panics raised here in the parent
-            // frame. A target answering 0 to nextEditionId() would underflow `nextId - 1`, panicking in
-            // QueryAggregator itself and reverting all of getProjectCardsBatch, which takes a
-            // caller-supplied address array. The zero answer yields a zero card, like every other bad read.
+            // `catch` does not cover this frame: a 0 here would underflow `nextId - 1` and revert the batch.
             if (nextId == 0) return;
             uint256 count = nextId - 1;
             if (count == 0) return;
@@ -928,19 +842,14 @@ contract QueryAggregator is SafeOwnableUUPS {
             bool hasOpenUnlimited;
             for (uint256 i = 1; i <= count; i++) {
                 try this.readEdition(card.instance, i) returns (IERC1155EditionReader.Edition memory ed) {
-                    // Card price is the floor of the live per-edition prices, not of static basePrice: a
-                    // partway-minted LIMITED_DYNAMIC edition's live price exceeds basePrice. The live read has
-                    // its own try/catch and falls back to basePrice on revert.
+                    // Floor of live prices: a partway-minted LIMITED_DYNAMIC edition's exceeds basePrice.
                     uint256 edPrice = ed.basePrice; // fallback = static floor if the live read reverts
                     try this.readEditionPrice(card.instance, i) returns (uint256 p) {
                         edPrice = p;
                     } catch { }
-                    // An edition whose openTime has not arrived reverts EditionNotOpen() at both mint entry
-                    // points, so it contributes neither a buyable price nor an active flag; `openTime == 0`
-                    // is ungated. Past the close time both entry points revert EditionClosed(), so a finished
-                    // drop stops quoting a price and stops reporting itself buyable. The close time is read
-                    // on its own and guarded: an instance without the schedule has no such function, and a
-                    // revert means "never closes", not "closed".
+                    // Before `openTime` the mint paths revert EditionNotOpen(), past the close time
+                    // EditionClosed(); either way the edition quotes no price and is not active. A failed
+                    // close-time read means "never closes".
                     uint256 edCloseTime;
                     // slither-disable-next-line calls-loop
                     try this.readEditionCloseTime(card.instance, i) returns (uint256 t) {
@@ -955,11 +864,8 @@ contract QueryAggregator is SafeOwnableUUPS {
                         nextOpenTime = ed.openTime;
                         nextOpenPrice = edPrice;
                     }
-                    // These two folds run in this frame, so neither `catch {}` covers them. `getEdition` is
-                    // the instance's own answer and may be any uint256: two editions reporting 2**255 minted
-                    // would overflow the sum and panic, reverting all of getProjectCardsBatch. Fold checked and
-                    // abandon this card (left zero like every other bad read) on overflow. A real collection
-                    // cannot reach either ceiling.
+                    // These folds run in this frame, outside any `catch`: an instance reporting huge counts
+                    // would overflow and revert the batch, so overflow abandons this card instead.
                     if (ed.minted > type(uint256).max - totalMinted) return;
                     totalMinted += ed.minted;
                     if (ed.supply == 0) {
@@ -973,32 +879,23 @@ contract QueryAggregator is SafeOwnableUUPS {
                 } catch { }
             }
             if (hasUnlimited) maxSupply = 0; // unbounded whether or not it has opened yet
-            // Active iff some edition is open and mintable: any open unlimited edition, or any open
-            // limited edition with minted < supply. A collection whose every edition is scheduled for a
-            // future date is inactive. With nothing open, the price is the earliest opener's, not 0: a
-            // scheduled drop is not a free one.
+            // Active iff some edition is open and mintable. With nothing open, the price is the earliest
+            // opener's, not 0: a scheduled drop is not a free one.
             card.currentPrice =
                 floorPrice != type(uint256).max ? floorPrice : (nextOpenTime != type(uint256).max ? nextOpenPrice : 0);
             card.totalSupply = totalMinted;
             card.maxSupply = maxSupply;
             card.isActive = isActive || hasOpenUnlimited;
-            // The earliest edition still shut, if any; the loop already found it to quote its price.
-            // Reported whether or not another edition is open, as a fact about the collection rather
-            // than a display flag; a reader that wants one status resolves `isActive` first. Bounded by
-            // MAX_EDITIONS_PER_CARD like every other figure on the card.
+            // The earliest edition still shut, reported whether or not another edition is open.
             if (nextOpenTime != type(uint256).max) card.opensAt = nextOpenTime;
         } catch { }
     }
 
-    /// @dev The badge gate. `getRentalInfo.isActive` is the RENTAL record — unexpired and paid for —
-    ///      and deliberately says nothing about registry standing (see the revocation-visibility spec:
-    ///      de-listing removes an instance from the registry's surface, it does not touch the rental).
-    ///      Display is a separate question, and the curated grid already answers it: `getHomePageData`
-    ///      draws its address list from `getFeaturedInstances`, which filters on expiry AND registry
-    ///      liveness. `getProjectCardsBatch` takes caller-supplied addresses and never passes through
-    ///      that filter, so the liveness term is applied here — otherwise a revoked instance's card
-    ///      carries a live `featuredRank`/`featuredExpires`. Same predicate as the grid's, one path
-    ///      later.
+    /// @dev Sets the card's featured rank and expiry when the rental is active and the registry still
+    ///      lists the instance.
+    ///
+    ///      Note: `getRentalInfo.isActive` says nothing about registry standing, and
+    ///      `getProjectCardsBatch` skips the queue's liveness filter, so the liveness term is applied here.
     // slither-disable-next-line calls-loop,unused-return
     function _hydrateFeatured(ProjectCard memory card) private view {
         try this.readRentalInfo(card.instance) returns (address, uint256 rank, uint256 expires, bool active) {
@@ -1009,13 +906,11 @@ contract QueryAggregator is SafeOwnableUUPS {
         } catch { }
     }
 
-    /// @dev Registry liveness for the badge gate; never reverts, so a hostile or upgraded dependency
-    ///      degrades a field rather than bricking a card. Raw `staticcall` + a returndata-size guard +
-    ///      an assembly word read, because a high-level call (even inside `try`/`catch`) reverts on a
-    ///      malformed return frame rather than yielding control back, and a guarded external reader
-    ///      would widen this contract's ABI. Fails open (treats the instance as live) when the registry
-    ///      cannot answer, a narrower failure than stripping the badge from every card at once. Mirrors
-    ///      the queue manager's predicate of the same name.
+    /// @dev Returns whether the registry lists `instance`, and true when the registry cannot answer.
+    ///      Never reverts.
+    ///
+    ///      Note: A raw `staticcall` with a size guard, since a high-level call reverts on a malformed
+    ///      return even inside `try`. Fails open: a broken registry must not strip every card's badge.
     // slither-disable-next-line calls-loop
     function _registrySaysLive(address instance) private view returns (bool) {
         address registry = address(masterRegistry);
@@ -1033,9 +928,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         return word != 0;
     }
 
-    /**
-     * @notice Get ERC404 holding for a user
-     */
+    /// @dev Returns `user`'s ERC404 holding in `instance`; any failed read leaves its fields zero.
     // slither-disable-next-line calls-loop
     function _getERC404Holding(address instance, address user, string memory name_)
         internal
@@ -1048,9 +941,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         // Get token balance
         try this.readErc404Balance(instance, user) returns (uint256 balance) {
             holding.tokenBalance = balance;
-            // NFT balance = tokenBalance / unit. The units-per-NFT is read live because the shared lens
-            // must not bake in one instance's ratio; a zero/failed read leaves nftBalance = 0 so a broken
-            // instance never reverts the batch.
+            // Units-per-NFT is read live, as each instance sets its own.
             try this.readErc404Unit(instance) returns (uint256 unit_) {
                 if (unit_ > 0) {
                     holding.nftBalance = balance / unit_; // round down: standard integer NFT count
@@ -1058,11 +949,8 @@ contract QueryAggregator is SafeOwnableUUPS {
             } catch { }
         } catch { }
 
-        // Escrowed coin. Two guarded siblings rather than arithmetic on `tokenBalance`: the band
-        // denomination lives in the instance's own band walk, and a lens that re-derived it could
-        // disagree with the escrow accounting. `tokenBalance` stays the plain `balanceOf`. An instance
-        // with no ladder sealed answers `coinBalanceOf` with its plain balance, and one with neither
-        // symbol leaves both at zero rather than failing the batch.
+        // Escrowed coin, read from the instance rather than re-derived here, so the lens cannot disagree
+        // with the instance's band accounting.
         try this.readErc404CoinBalance(instance, user) returns (uint256 coin) {
             holding.coinBalance = coin;
         } catch { }
@@ -1071,11 +959,7 @@ contract QueryAggregator is SafeOwnableUUPS {
             holding.pendingEscrowRelease = pending;
         } catch { }
 
-        // Get staking info. Staking state lives in the `ERC404StakingModule` singleton keyed by
-        // instance, so the instance is asked for its module first and every getter is then addressed to
-        // the singleton with the instance as its first argument. An instance with no module wired
-        // (`address(0)`), or a module that reverts or returns undecodable data, leaves both staking
-        // fields at zero rather than failing the batch.
+        // Staking lives in the singleton the instance points at; no module leaves both fields zero.
         try this.readStakingModule(instance) returns (address module) {
             if (module != address(0)) {
                 try this.readStakingEnabled(module, instance) returns (bool enabled) {
@@ -1093,9 +977,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         } catch { }
     }
 
-    /**
-     * @notice Get ERC1155 holding for a user
-     */
+    /// @dev Returns `user`'s non-zero ERC1155 edition balances in `instance`.
     // slither-disable-next-line calls-loop
     function _getERC1155Holding(address instance, address user, string memory name_)
         internal
@@ -1136,11 +1018,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         } catch { }
     }
 
-    /**
-     * @notice Get vault positions for a user from provided vault addresses
-     * @param user User address
-     * @param vaultAddrs Vault addresses to check (provided by frontend via EventIndexer)
-     */
+    /// @dev Returns `user`'s positions in `vaultAddrs` with non-zero shares.
     // slither-disable-next-line calls-loop
     function _getVaultPositions(address user, address[] calldata vaultAddrs)
         internal
@@ -1200,16 +1078,14 @@ contract QueryAggregator is SafeOwnableUUPS {
         IERC1155EditionReader.PricingModel pricingModel;
         uint256 priceIncreaseRate;
         uint256 openTime;
-        /// @dev 0 = never closes, which is also what an instance predating the schedule reads as.
+        /// @dev 0 = never closes, which is also what an instance without the schedule reads as.
         uint256 closeTime;
         /// @dev 0 = no ceiling on what one wallet may take.
         uint256 maxPerWallet;
     }
 
-    /// @notice Batch-fetch edition data for an ERC1155 instance (replaces instance-level getEditionsBatch)
-    /// @param instance The ERC1155Instance address
-    /// @param startId First edition ID (1-indexed, inclusive)
-    /// @param endId Last edition ID (inclusive)
+    /// @dev Returns editions `startId..endId` (1-indexed, inclusive) of ERC1155 `instance`. Reverts if the
+    ///      range is empty or past the last edition. A failed edition read yields an entry with only its id.
     function getERC1155EditionsBatch(address instance, uint256 startId, uint256 endId)
         external
         view
@@ -1223,9 +1099,6 @@ contract QueryAggregator is SafeOwnableUUPS {
         result = new EditionView[](endId - startId + 1);
         for (uint256 i = 0; i < result.length; i++) {
             uint256 editionId = startId + i;
-            // Failure-tolerant per edition (matches the lens doctrine): a single broken/upgraded
-            // edition read yields a zero-valued entry (with its id preserved for mapping) instead of
-            // reverting the whole batch.
             // slither-disable-next-line calls-loop
             try this.readEdition(instance, editionId) returns (IERC1155EditionReader.Edition memory ed) {
                 uint256 currentPrice;
@@ -1233,8 +1106,7 @@ contract QueryAggregator is SafeOwnableUUPS {
                 try this.readEditionPrice(instance, editionId) returns (uint256 price) {
                     currentPrice = price;
                 } catch { }
-                // Guarded like the close time on the card path: an instance without the edition schedule
-                // answers neither, and zero is the truth there (no close, no ceiling).
+                // An instance without the edition schedule answers neither; zero is the truth there.
                 uint256 closeTime;
                 // slither-disable-next-line calls-loop
                 try this.readEditionCloseTime(instance, editionId) returns (uint256 t) {
@@ -1267,13 +1139,8 @@ contract QueryAggregator is SafeOwnableUUPS {
 
     // ============ Admin Functions ============
 
-    /**
-     * @notice Update registry addresses
-     * @param _masterRegistry New MasterRegistry address (ignored if zero)
-     * @param _featuredQueueManager New FeaturedQueueManager address (ignored if zero)
-     * @dev The third positional argument is a retired pointer: ignored, accepted so the admin call ABI
-     *      is stable, and never stored.
-     */
+    /// @dev Replaces each non-zero registry pointer; the third argument is ignored. Owner-only.
+    ///      Emits a {RegistriesUpdated} event.
     function setRegistries(
         address _masterRegistry,
         address _featuredQueueManager,

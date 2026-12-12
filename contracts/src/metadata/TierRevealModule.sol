@@ -18,22 +18,16 @@ interface IStakedBalanceReader {
 }
 
 /// @title TierRevealModule
-/// @custom:deprecated Superseded by `TokenTierBandResolver`. This module reveals rare art conditionally on
-///          a holder's live effective balance, so art changes as balances move; Token Tiers art is static
-///          and unconditional. No deploy script deploys or approves it, and the factory gates on
-///          `isApprovedForTag`, so no new instance can select it. It stays in-tree so existing deployments
-///          remain readable and verifiable.
-/// @notice Rarity-by-ownership metadata resolver (ADR-0007, Reading B). An id in a configured tier
-///         range reveals its rare art only while the holder's *effective holdings*
-///         (`balanceOf + stakedBalance`) clear the tier threshold; otherwise the locked art (or ""
-///         to fall through to collection base) shows. Pure conditional reveal — zero allocation,
-///         zero custody, DN404-native.
-/// @dev Singleton keyed by instance. Tier config is sealed: the factory that registered this instance
-///      wires the full tier table once via `initTiers` (validating non-overlapping ascending ranges),
-///      then it is frozen with no owner add/edit, since mutable rarity is a rug vector. The reveal tracks
-///      live balances; the rules do not change. Auth is `masterRegistry.getInstanceInfo(inst).factory ==
-///      msg.sender`: only the instance's own registering factory, not any registered factory, which is
-///      upgrade-safe and blocks a front-run of the seal on deterministic CREATE3 addresses.
+/// @custom:deprecated Use `TokenTierBandResolver`. Not deployed or approved by any script, so no new
+///          instance can select it; kept so existing deployments stay readable and verifiable.
+/// @notice Rarity-by-ownership metadata resolver: an id in a tier range shows its rare art only while
+///         the holder's `balanceOf + stakedBalance` clears the tier threshold.
+///
+/// @dev Note:
+/// - A singleton keyed by instance, with no allocation or custody.
+/// - Each instance's tier table is set once by {initTiers} and frozen, since mutable rarity is a rug
+///   vector. Only the instance's own registering factory may set it, which blocks a front-run of the
+///   seal on a deterministic CREATE3 address.
 contract TierRevealModule is IMetadataResolver, Ownable {
     error NotRegisteredFactory();
     error AlreadySealed();
@@ -64,9 +58,9 @@ contract TierRevealModule is IMetadataResolver, Ownable {
         _initializeOwner(msg.sender);
     }
 
-    /// @notice Wire and freeze the tier table for `inst`. Registered-factory-only, set-once.
-    /// @dev Ranges must be ascending and non-overlapping: tiers[i].idEnd >= idStart and
-    ///      tiers[i+1].idStart > tiers[i].idEnd.
+    /// @dev Sets and freezes `inst`'s tier table to `ts`. Reverts {NotRegisteredFactory} unless the caller
+    ///      registered `inst`, {AlreadySealed} on a second call, {InvalidRange} or {RangesNotAscending}
+    ///      unless ranges ascend without overlap. Emits a {TiersSealed} event.
     function initTiers(address inst, Tier[] calldata ts) external {
         if (masterRegistry.getInstanceInfo(inst).factory != msg.sender) revert NotRegisteredFactory();
         if (sealed_[inst]) revert AlreadySealed();
@@ -97,14 +91,14 @@ contract TierRevealModule is IMetadataResolver, Ownable {
         return t.lockedURI; // "" => base/common look (teaser if set)
     }
 
-    /// @notice Number of tiers configured for `inst`.
+    /// @dev Returns the number of tiers configured for `inst`.
     function tierCount(address inst) external view returns (uint256) {
         return tiers[inst].length;
     }
 
     // ── Internal ────────────────────────────────────────────────────────────────
 
-    /// @dev Explicit (found, Tier) with no idEnd==0 sentinel. O(tiers).
+    /// @dev Returns whether `id` falls in one of `inst`'s tiers, and that tier. O(tiers).
     function _tierForId(address inst, uint256 id) internal view returns (bool, Tier memory) {
         Tier[] storage ts = tiers[inst];
         uint256 len = ts.length;

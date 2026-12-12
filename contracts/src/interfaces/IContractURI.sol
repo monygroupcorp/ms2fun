@@ -2,10 +2,8 @@
 pragma solidity ^0.8.20;
 
 /// @title IContractURI (ERC-7572)
-/// @notice Minimal read interface for the collection-level metadata URI.
-///         Standalone rather than part of IInstance/IFactoryInstance/IInstanceLifecycle, so
-///         instances can expose contractURI() without every implementer of those interfaces
-///         needing it.
+/// @notice Minimal read interface for the collection-level metadata URI, standalone so no other
+///         instance interface has to require it.
 interface IContractURI {
     function contractURI() external view returns (string memory);
 }

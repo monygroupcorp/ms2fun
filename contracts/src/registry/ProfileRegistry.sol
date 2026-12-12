@@ -6,32 +6,23 @@ import { IProfileRegistry } from "./interfaces/IProfileRegistry.sol";
 
 /**
  * @title ProfileRegistry
- * @notice Minimal, ownerless, non-upgradeable account profile registry (ADR-0004).
- * @dev The lean identity primitive: every address self-edits ONE `profileURI` pointing at
- *      decentralized JSON (IPFS / Arweave / inline data:). There is no admin surface — no owner,
- *      no upgrade path, no curation — because every write only ever touches `msg.sender`'s own
- *      entry. The feature-rich profile (name, avatar, links, socials) lives in the off-chain
- *      content behind the URI; the chain stores only the pointer. Reads are event-indexable via
- *      `ProfileUpdated`.
+ * @notice Minimal, ownerless, non-upgradeable account profile registry.
+ * @dev Note:
+ *      - Each address sets one `profileURI` pointing at its profile JSON; the content lives off-chain.
+ *      - No owner, upgrade path or curation: every write touches only `msg.sender`'s own entry.
  */
 contract ProfileRegistry is IProfileRegistry {
-    // ┌─────────────────────────┐
-    // │      Custom Errors      │
-    // └─────────────────────────┘
+    // ============ Custom Errors ============
 
     error InvalidURI();
 
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     mapping(address => string) private _profileURI;
 
     // `ProfileUpdated(address indexed account, string uri)` is declared in IProfileRegistry.
 
-    // ┌─────────────────────────┐
-    // │     Write Functions     │
-    // └─────────────────────────┘
+    // ============ Write Functions ============
 
     /// @inheritdoc IProfileRegistry
     function setProfile(string calldata uri) external {
@@ -46,9 +37,7 @@ contract ProfileRegistry is IProfileRegistry {
         emit ProfileUpdated(msg.sender, "");
     }
 
-    // ┌─────────────────────────┐
-    // │      Read Functions     │
-    // └─────────────────────────┘
+    // ============ Read Functions ============
 
     /// @inheritdoc IProfileRegistry
     function profileURI(address account) external view returns (string memory) {

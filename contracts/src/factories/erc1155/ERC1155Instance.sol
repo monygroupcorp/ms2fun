@@ -53,16 +53,20 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { RevenueSplitLib } from "../../shared/libraries/RevenueSplitLib.sol";
 import { IInstanceLifecycle, TYPE_ERC1155, STATE_MINTING } from "../../interfaces/IInstanceLifecycle.sol";
 
-/**
- * @title ERC1155Instance
- * @notice ERC1155 token instance for open edition artists
- * @dev Supports unlimited/limited editions with fixed or dynamic pricing, message system, and withdraw tax
- */
+/// @title ERC1155Instance
+/// @notice An open-edition ERC1155 collection, cloned per creator, whose mint proceeds split
+/// 1% protocol / 19% alignment vault / 80% creator on withdraw.
+///
+/// @dev Note:
+/// - Editions are unlimited (fixed price), limited fixed, or limited dynamic (priced by
+///   `dynamicPricingModule`), each with an optional open time, close time and per-wallet ceiling.
+/// - Invariant: `pendingVaultCut <= address(this).balance`.
+/// - De-curation of the vault's alignment target may destroy value; it MUST NOT transfer value to
+///   the protocol. No `isVaultRegistered`-false branch routes to `protocolTreasury`.
+/// - Force-fed ETH cannot reach the creator: {withdraw} is capped at `totalProceeds - totalWithdrawn`.
 // slither-disable-next-line missing-inheritance
 contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
-    // ┌─────────────────────────┐
-    // │         Types           │
-    // └─────────────────────────┘
+    // ============ Types ============
 
     enum PricingModel {
         UNLIMITED, // Unlimited supply, fixed price
@@ -70,8 +74,8 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         LIMITED_DYNAMIC // Limited supply, exponential price increase
     }
 
-    /// @notice All addresses wired at construction. Passed as one struct to keep the
-    ///         constructor under the stack-depth limit without via-ir.
+    /// @dev All addresses wired at initialization, passed as one struct to keep {initialize} under
+    /// the stack-depth limit without via-ir.
     struct InstanceInit {
         address globalMessageRegistry;
         address protocolTreasury;
@@ -93,26 +97,23 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         uint256 openTime; // Unix timestamp; 0 = open immediately
     }
 
-    // ┌─────────────────────────┐
-    // │      State Variables     │
-    // └─────────────────────────┘
+    // ============ State Variables ============
 
     string public name;
-    /// @notice Optional collection symbol (ERC1155 has no standard symbol; empty allowed).
+    /// @dev Optional collection symbol (ERC1155 has no standard symbol; empty allowed).
     string public symbol;
-    /// @notice ERC-7572 collection-level metadata URI. Single source of truth for this instance's
-    ///         collection metadata (name/image/etc.) as read by marketplaces and indexers.
+    /// @dev ERC-7572 collection-level metadata URI, read by marketplaces and indexers.
     string public contractURI;
     // slither-disable-next-line immutable-states
     address public creator;
     // slither-disable-next-line immutable-states
     address public factory;
     IAlignmentVault public vault;
-    /// @notice The genesis vault, bound at initialization: what buyers pay in against. Pinned so the
-    ///         revenue-split family used at settlement cannot diverge from it if `vault` is migrated.
-    /// @dev Set once. Immutables live in the runtime code every EIP-1167 clone shares, so per-collection
-    ///      values are storage written only by `initialize`, which `_initialized` lets run once.
-    ///      Slither's `immutable-states` suggestion does not apply to them.
+    /// @dev The vault bound at initialization, which settlement classifies against even after
+    /// `vault` is migrated.
+    ///
+    /// Note: Per-collection values are storage, not immutables, because every EIP-1167 clone shares
+    /// the implementation's runtime code; {initialize} writes them once.
     address public genesisVault;
     // slither-disable-next-line immutable-states
     IMasterRegistry public masterRegistry;
@@ -142,27 +143,23 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
     bool private _freeMintInitialized;
     bool public agentDelegationEnabled;
 
-    // Edition schedule: a close time and a per-wallet ceiling beside `openTime`. They live in side
-    // mappings, not in `Edition`, because `QueryAggregator.IERC1155EditionReader` declares its own
-    // copy of that struct and decodes `getEdition` against it, so a new struct field would break
-    // those reads.
-    /// @notice Unix timestamp at which an edition stops minting. 0 = never closes.
-    /// @dev Exclusive: minting reverts AT this timestamp, mirroring `openTime`, which opens at its own.
+    // The schedule lives in side mappings, not in `Edition`, because `QueryAggregator` decodes
+    // {getEdition} against its own copy of that struct.
+    /// @dev Unix timestamp at which an edition stops minting, exclusive; 0 = never closes.
     mapping(uint256 => uint256) public editionCloseTime;
-    /// @notice Most tokens of an edition one wallet may take, across the paid and free paths
-    ///         together. 0 = no ceiling.
+    /// @dev Most tokens of an edition one wallet may mint, paid and free together; 0 = no ceiling.
     mapping(uint256 => uint256) public editionMaxPerWallet;
-    /// @notice Tokens of an edition a wallet has MINTED, paid and free together.
-    /// @dev Not `balanceOf`: a balance falls on transfer, so a ceiling read off it would let one wallet
-    ///      take the whole edition by emptying itself between mints.
+    /// @dev Tokens of an edition a wallet has minted, paid and free together.
+    ///
+    /// Note: Not `balanceOf`: a balance falls on transfer, so a ceiling read off it would let one
+    /// wallet take the whole edition by emptying itself between mints.
     mapping(uint256 => mapping(address => uint256)) public editionMintedBy;
 
     uint256 public nextEditionId;
     uint256 public totalProceeds; // Total ETH collected from mints
     uint256 public totalWithdrawn; // Total ETH passed to withdraw() (prevents double-withdrawal and force-feed attacks)
-    /// @dev INVARIANT: pendingVaultCut <= address(this).balance at all times.
-    ///      Failed vault contributions stay in the contract, tracked here so they
-    ///      cannot be re-withdrawn as artist proceeds.
+    /// @dev Vault cuts whose push failed, held here for {retryVaultContribution} and never
+    /// withdrawable as creator proceeds.
     uint256 public pendingVaultCut;
 
     // Events
@@ -184,34 +181,28 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
 
     event VaultContributionFailed(address indexed vault, uint256 amount);
     event VaultContributionRetried(address indexed vault, uint256 amount);
-    /// @notice The vault's alignment target has been de-curated (`isVaultRegistered` false), so the
-    ///         community cut it would have funded was returned to the creator. Withdraw still succeeds.
-    /// @dev INVARIANT: de-curation may destroy value; it may not transfer value to the protocol. No
-    ///      `isVaultRegistered`-false branch in this contract routes to `protocolTreasury`.
+    /// @dev Emitted by {withdraw} when the vault's alignment target is de-curated
+    /// (`isVaultRegistered` false) and the vault cut goes to the creator instead.
     event VaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
-    /// @notice A vault cut stashed by a failed push was returned to the creator on retry, because the
-    ///         vault's alignment target was de-curated while it sat.
-    /// @dev Distinct from `VaultCutReturnedToCreator`, which the primary withdraw path emits when a
-    ///      cut is returned as it is earned. Only that one is new revenue; a single shared event would
-    ///      double-count a cut that was stashed once and returned later.
+    /// @dev Emitted by {retryVaultContribution} when a stashed vault cut goes to the creator because
+    /// the target was de-curated while it sat.
+    ///
+    /// Note: Separate from {VaultCutReturnedToCreator} so an indexer does not count a stashed cut as
+    /// new revenue twice.
     event PendingVaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
 
     event EditionMetadataUpdated(uint256 indexed editionId, string metadataURI);
-    /// @dev ERC-1155 required event. Emitted wherever an edition's metadata URI is set: at creation
-    ///      (`addEdition`, where it is fixed) and on change (`updateEditionMetadata`). The
-    ///      collection-level ERC-7572 `contractURI` is not a per-id URI and is not a site for this.
+    /// @dev ERC-1155 event, emitted when an edition's metadata URI is set, by {addEdition} and
+    /// {updateEditionMetadata}.
     event URI(string value, uint256 indexed id);
     event FreeMintClaimed(address indexed user, uint256 indexed editionId);
     /// @dev Emitted when an edition's free-mint allocation is set, at creation or on adjustment.
     event FreeMintAllocationSet(uint256 indexed editionId, uint256 allocation);
-    /// @dev Emitted when an edition's close time or per-wallet ceiling is set, at creation or on
-    ///      reschedule. Always carries both, so one event is the whole schedule.
+    /// @dev Emitted when an edition's close time and per-wallet ceiling are set; carries both.
     event EditionScheduleSet(uint256 indexed editionId, uint256 closeTime, uint256 maxPerWallet);
     event ContractURIUpdated();
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ============ Constructor ============
 
     // ── Clone guard ───────────────────────────────────────────────────────
 
@@ -219,18 +210,16 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
     ///      moment the factory initializes it.
     bool private _initialized;
 
-    /// @notice Locks the implementation this file deploys directly.
-    /// @dev Collections are EIP-1167 clones of one implementation, and an uninitialized
-    ///      implementation could be initialized and owned by anyone. Setting the flag in the
-    ///      constructor leaves clones, whose storage starts empty, as the only contracts `initialize`
-    ///      can run on.
+    /// @dev Locks the implementation, so only clones, whose storage starts empty, can run
+    /// {initialize}; an uninitialized implementation could be claimed by anyone.
     constructor() {
         _initialized = true;
     }
 
-    /// @notice Bind a freshly cloned instance to its collection. Called by the factory in the same
-    ///         transaction that deploys the clone, so there is no window in which an uninitialized
-    ///         clone exists at a known address for anyone else to claim.
+    /// @dev Binds a fresh clone to its collection. Reverts {InstanceAlreadyInitialized} on a second call.
+    ///
+    /// Note: The factory calls this in the transaction that deploys the clone, so no uninitialized
+    /// clone exists at a known address for anyone else to claim.
     function initialize(
         string calldata _name,
         address _creator,
@@ -276,18 +265,14 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         agentDelegationEnabled = _agentCreated;
     }
 
-    /// @notice Update the ERC-7572 collection metadata URI. Owner-only.
+    /// @dev Sets `contractURI` to `newContractURI`. Owner only. Emits a {ContractURIUpdated} event.
     function setContractURI(string calldata newContractURI) external onlyOwner {
         contractURI = newContractURI;
         emit ContractURIUpdated();
     }
 
-    /// @notice Accept ETH pushed by alignment vaults when fees are claimed.
-    /// @dev Alignment vaults pay the benefactor (this instance) via a raw ETH push
-    ///      (payable(recipient).call{value}("")). Without a receive() that push fails and
-    ///      claimFees()/claimAllFees() revert TransferFailed, stranding the fees as unclaimable.
-    ///      Force-fed ETH is contained: withdraw() is capped at totalProceeds - totalWithdrawn
-    ///      (mint proceeds only), so a direct transfer here cannot inflate creator withdrawals.
+    /// @dev Accepts the raw ETH push alignment vaults pay this instance, as benefactor, on
+    /// `claimFees`; without it those claims revert.
     receive() external payable { }
 
     // ── IInstanceLifecycle ─────────────────────────────────────────────────────
@@ -298,11 +283,10 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
 
     // ── Free mint ─────────────────────────────────────────────────────────────
 
-    /// @notice Set the collection-level gating scope. Called by the factory once after construction.
-    /// @dev Free-mint allocation is per edition, set by `addEdition`'s `freeMintAlloc` or
-    ///      `setEditionFreeMintAllocation`. Editions do not exist at create time, so only the
-    ///      collection-level gating `scope` is stored here; `ERC1155Factory` rejects a non-zero
-    ///      `FreeMintParams.allocation`.
+    /// @dev Sets the collection-level gating `scope`. Factory only, once.
+    ///
+    /// Note: Free-mint allocation is per edition ({addEdition}, {setEditionFreeMintAllocation}), since
+    /// no edition exists at create time.
     function initializeFreeMint(GatingScope scope) external {
         if (msg.sender != factory) revert OnlyFactory();
         if (_freeMintInitialized) revert AlreadyInitialized();
@@ -310,15 +294,15 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         gatingScope = scope;
     }
 
-    /// @notice Toggle agent delegation for this instance
+    /// @dev Sets whether registry agents may manage editions. Owner only.
     function setAgentDelegation(bool enabled) external {
         if (msg.sender != owner()) revert Unauthorized();
         agentDelegationEnabled = enabled;
     }
 
-    /// @notice Claim one free token of a specified edition at zero ETH cost.
-    /// @param editionId  The edition to claim from. Must exist.
-    /// @param gatingData Passed to gatingModule.canMint if scope requires it.
+    /// @dev Mints one free token of `editionId` to the caller, once per wallet per edition, within
+    /// the edition's allocation, schedule and supply. `gatingData` goes to the gating module unless
+    /// the scope is `PAID_ONLY`. Emits {FreeMintClaimed} and {TransferSingle}.
     // slither-disable-next-line reentrancy-benign,reentrancy-no-eth,unused-return
     function claimFreeMint(uint256 editionId, bytes calldata gatingData) external nonReentrant {
         uint256 alloc = freeMintAllocation[editionId];
@@ -360,9 +344,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit TransferSingle(msg.sender, address(0), msg.sender, editionId, 1);
     }
 
-    // ┌─────────────────────────┐
-    // │   Edition Management    │
-    // └─────────────────────────┘
+    // ============ Edition Management ============
 
     /// @dev The owner-or-delegated-agent check every edition-management entry point shares.
     function _requireOwnerOrAgent() private view {
@@ -372,34 +354,21 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         revert Unauthorized();
     }
 
-    /// @dev A close time must fall after the edition opens, so an edition is never created or
-    ///      rescheduled into a window already over. `openTime == 0` means open now, so the comparison
-    ///      is against the current block there. `closeTime == 0` never closes and is always allowed.
+    /// @dev Reverts {InvalidCloseTime} unless `closeTime` is 0 or after the edition opens
+    /// (`openTime`, or now when `openTime` is 0).
     function _validateSchedule(uint256 openTime, uint256 closeTime) private view {
         if (closeTime == 0) return;
         uint256 opensAt = openTime == 0 ? block.timestamp : openTime;
         if (closeTime <= opensAt) revert InvalidCloseTime();
     }
 
-    /**
-     * @notice Add a new edition, with the schedule it runs to.
-     * @param pieceTitle Title of the piece
-     * @param basePrice Base price (for fixed) or starting price (for dynamic)
-     * @param supply Supply limit (0 = unlimited)
-     * @param metadataURI Metadata URI for the edition
-     * @param pricingModel Pricing model (UNLIMITED, LIMITED_FIXED, LIMITED_DYNAMIC)
-     * @param priceIncreaseRate Price increase rate in basis points (for dynamic pricing)
-     * @param openTime Unix timestamp; 0 = open immediately
-     * @param freeMintAlloc Per-edition free-mint allocation (0 = no free mints). Reserved from supply:
-     *        for a limited edition (supply > 0) it must be <= supply, so free claims come out of the
-     *        edition's supply; an unlimited edition (supply == 0) accepts any allocation.
-     * @param closeTime Unix timestamp at which minting stops; 0 = never closes. Must fall after the
-     *        edition opens.
-     * @param maxPerWallet Most tokens one wallet may mint of this edition, paid and free together;
-     *        0 = no ceiling.
-     * @dev The schedule is set in the creating transaction, so the edition is never live and
-     *      unbounded. It stays correctable until the first mint via `setEditionSchedule`.
-     */
+    /// @dev Adds an edition priced at `basePrice` (the starting price under `LIMITED_DYNAMIC`, rising
+    /// by `priceIncreaseRate` bps), with `supply` (0 only for `UNLIMITED`), its free-mint allocation
+    /// `freeMintAlloc` (at most `supply` when limited) and its schedule. Owner or delegated agent.
+    /// Emits {URI} and {EditionAdded}.
+    ///
+    /// Note: The schedule is set in the creating transaction, so the edition is never live and
+    /// unbounded; {setEditionSchedule} corrects it until the first mint.
     function addEdition(
         string memory pieceTitle,
         uint256 basePrice,
@@ -463,16 +432,11 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit EditionAdded(editionId, pieceTitle, basePrice, supply, pricingModel);
     }
 
-    /**
-     * @notice Set or clear an edition's close time and per-wallet ceiling, before it has sold.
-     * @dev Editable until the first mint and not after: a collector who has paid chose a drop with a
-     *      stated end and ceiling, and moving either would change the deal. The free-mint allocation
-     *      carries no such bound (`setEditionFreeMintAllocation`); a giveaway the creator can widen
-     *      is not a promise about what a buyer paid for.
-     * @param editionId The edition to reschedule. Must exist and have no mints.
-     * @param closeTime Unix timestamp at which minting stops; 0 = never closes.
-     * @param maxPerWallet Most tokens one wallet may mint of this edition; 0 = no ceiling.
-     */
+    /// @dev Sets `editionId`'s `closeTime` and `maxPerWallet` (0 clears either). Owner or delegated
+    /// agent. Reverts {EditionAlreadyMinted} once the edition has a mint. Emits {EditionScheduleSet}.
+    ///
+    /// Note: Frozen at the first mint because a paying collector chose a drop with a stated end and
+    /// ceiling.
     function setEditionSchedule(uint256 editionId, uint256 closeTime, uint256 maxPerWallet) external {
         _requireOwnerOrAgent();
         Edition storage edition = editions[editionId];
@@ -486,16 +450,11 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit EditionScheduleSet(editionId, closeTime, maxPerWallet);
     }
 
-    /**
-     * @notice Adjust an edition's free-mint allocation at any time (owner or delegated agent).
-     * @dev Same auth as `addEdition`. The allocation can change at any time, including after
-     *      mints. The reserve cap holds: for a limited edition the allocation must be <= supply; an
-     *      unlimited edition (supply == 0) accepts any value. Lowering below
-     *      `freeMintsClaimed[editionId]` is permitted: claimed mints stand and `claimFreeMint` stays
-     *      exhausted until the allocation is raised.
-     * @param editionId The edition to adjust. Must exist.
-     * @param allocation The new free-mint allocation.
-     */
+    /// @dev Sets `editionId`'s free-mint `allocation`, at any time; at most `supply` when limited.
+    /// Owner or delegated agent. Emits {FreeMintAllocationSet}.
+    ///
+    /// Note: Lowering it below `freeMintsClaimed` leaves claimed mints standing and {claimFreeMint}
+    /// exhausted until it is raised.
     function setEditionFreeMintAllocation(uint256 editionId, uint256 allocation) external {
         _requireOwnerOrAgent();
         Edition storage edition = editions[editionId];
@@ -506,11 +465,8 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit FreeMintAllocationSet(editionId, allocation);
     }
 
-    /**
-     * @notice Update edition metadata
-     * @param editionId Edition ID
-     * @param metadataURI New metadata URI
-     */
+    /// @dev Sets `editionId`'s `metadataURI`. Owner or delegated agent. Emits {URI} and
+    /// {EditionMetadataUpdated}.
     function updateEditionMetadata(uint256 editionId, string memory metadataURI) external {
         _requireOwnerOrAgent();
         if (editions[editionId].id == 0) revert EditionNotFound();
@@ -520,23 +476,14 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit EditionMetadataUpdated(editionId, metadataURI);
     }
 
-    /**
-     * @notice Get global message registry address (public getter for frontend)
-     * @return Address of the GlobalMessageRegistry contract
-     */
+    /// @dev Returns the global message registry's address.
     function getGlobalMessageRegistry() external view returns (address) {
         return address(globalMessageRegistry);
     }
 
-    // ┌─────────────────────────┐
-    // │   Pricing Functions    │
-    // └─────────────────────────┘
+    // ============ Pricing Functions ============
 
-    /**
-     * @notice Get current price for an edition
-     * @param editionId Edition ID
-     * @return price Current price for the next mint
-     */
+    /// @dev Returns the price of the next token of `editionId`.
     function getCurrentPrice(uint256 editionId) public view returns (uint256 price) {
         Edition storage edition = editions[editionId];
         if (edition.id == 0) revert EditionNotFound();
@@ -549,12 +496,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         }
     }
 
-    /**
-     * @notice Calculate total cost for minting multiple tokens
-     * @param editionId Edition ID
-     * @param amount Number of tokens to mint
-     * @return totalCost Total cost for minting the amount
-     */
+    /// @dev Returns the cost of minting `amount` tokens of `editionId` now.
     function calculateMintCost(uint256 editionId, uint256 amount) public view returns (uint256 totalCost) {
         Edition storage edition = editions[editionId];
         if (edition.id == 0) revert EditionNotFound();
@@ -570,17 +512,11 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         }
     }
 
-    // ┌─────────────────────────┐
-    // │    Minting Functions    │
-    // └─────────────────────────┘
+    // ============ Minting Functions ============
 
-    /**
-     * @notice Mint tokens with optional message
-     * @param editionId Edition ID
-     * @param amount Number of tokens to mint
-     * @param messageData Optional encoded message data (empty bytes skips registry call, saves gas)
-     * @param maxCost Maximum acceptable total cost (0 = no limit, uses msg.value as implicit cap)
-     */
+    /// @dev Mints `amount` tokens of `editionId` to the caller for at most `maxCost` (0 = capped by
+    /// `msg.value` only), refunding the excess. A non-empty `messageData` is posted to the global
+    /// message registry. Emits {TransferSingle} and {Minted}.
     // slither-disable-next-line reentrancy-benign,reentrancy-no-eth,timestamp,unused-return
     function mint(
         uint256 editionId,
@@ -608,21 +544,15 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
             revert ExceedsWalletLimit();
         }
 
-        // Gating check: forwards the authoritative editionId and openTime; gatingData is the raw
-        // module payload. FREE_MINT_ONLY leaves paid buys open (it gates free-mint claims only),
-        // as in the ERC404 buyBonding guard and IGatingModule's GatingScope doc; any other scope
-        // gates the paid buy.
+        // FREE_MINT_ONLY gates free claims only; any other scope gates the paid buy.
         if (address(gatingModule) != address(0) && gatingScope != GatingScope.FREE_MINT_ONLY) {
             (bool allowed,) = gatingModule.canMint(msg.sender, editionId, amount, edition.openTime, gatingData);
             if (!allowed) revert GatingCheckFailed();
             gatingModule.onMint(msg.sender, editionId, amount);
         }
 
-        // Supply limit. The unclaimed free-mint reserve is withheld from paid supply so every
-        // unclaimed free claim has supply behind it. `freeMintAllocation` can be lowered below
-        // `freeMintsClaimed`, so the reserve is clamped at zero. The allocation is capped at supply
-        // for a limited edition, so `minted + amount + reserve` gates paid mints to the non-reserved
-        // remaining supply without an underflowing subtraction.
+        // The unclaimed free-mint reserve is withheld from paid supply so every free claim has
+        // supply behind it. The allocation can fall below `freeMintsClaimed`, so it clamps at zero.
         if (edition.pricingModel != PricingModel.UNLIMITED) {
             uint256 claimed = freeMintsClaimed[editionId];
             uint256 alloc = freeMintAllocation[editionId];
@@ -641,9 +571,8 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         balanceOf[msg.sender][editionId] += amount;
         totalProceeds += totalCost;
 
-        // Forward message to global registry. `postForAction` refuses a caller the registry no longer
-        // approves (`revokeInstance` flips that), so revocation must not brick the mint: only that one
-        // condition is skipped, and every other `postForAction` revert still reverts the mint.
+        // `postForAction` refuses a revoked instance, so the message is skipped then rather than
+        // bricking the mint; any other `postForAction` revert still reverts the mint.
         if (messageData.length > 0 && masterRegistry.isInstanceFromApprovedFactory(address(this))) {
             globalMessageRegistry.postForAction(msg.sender, address(this), messageData);
         }
@@ -657,15 +586,12 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit Minted(msg.sender, editionId, amount, totalCost);
     }
 
-    // ┌─────────────────────────┐
-    // │   Withdraw Functions    │
-    // └─────────────────────────┘
+    // ============ Withdraw Functions ============
 
-    /**
-     * @notice Withdraw proceeds (1% protocol, 19% vault, 80% artist)
-     * @dev Applies 1/19/80 split: protocol treasury, alignment vault, artist
-     * @param amount Amount to withdraw
-     */
+    /// @dev Splits `amount` of mint proceeds 1% protocol / 19% vault / 80% creator. Owner only.
+    /// Reverts {InsufficientBalance} past `totalProceeds - totalWithdrawn`. Emits {Withdrawn}.
+    ///
+    /// Note: A vault that reverts leaves its cut in `pendingVaultCut` rather than blocking the creator.
     function withdraw(uint256 amount) external nonReentrant {
         if (msg.sender != owner()) revert Unauthorized();
         if (amount == 0) revert AmountMustBePositive();
@@ -673,9 +599,8 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         if (amount > totalProceeds - totalWithdrawn) revert InsufficientBalance();
         totalWithdrawn += amount;
 
-        // The split is family-blind: 1% protocol / 19% vault / 80% creator. The family read is a
-        // guard only: an unrecognized `vaultType()` on the pinned genesis vault (never the live
-        // `vault`) reverts `UnknownVaultFamily` rather than settling against an unclassified vault.
+        // The family read is a guard only: an unrecognized `vaultType()` on the genesis vault reverts
+        // `UnknownVaultFamily` rather than settling against an unclassified vault.
         RevenueSplitLib.isLiquidityFamily(IAlignmentVault(payable(genesisVault)).vaultType());
         RevenueSplitLib.Split memory s = RevenueSplitLib.split(amount);
 
@@ -685,15 +610,8 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
             SmartTransferLib.smartTransferETH(protocolTreasury, s.protocolCut, weth);
         }
 
-        // Vault cut — tracks this instance as benefactor.
-        // De-curation gate: if the vault's alignment target was revoked after this instance bound,
-        // `isVaultRegistered` reads false and the community cut folds into the creator's remainder
-        // instead of feeding the de-curated vault.
-        // INVARIANT: de-curation may destroy value; it may not transfer value to the protocol.
-        // Gaining a de-curated community's revenue is a conflict of interest, so this branch never
-        // routes to `protocolTreasury`. Withdraw succeeds either way, and the fold moves `s.vaultCut`
-        // as computed, not a fixed 19%. For an active target a vault revert is a transient issue,
-        // not curation, and takes the try/catch + `pendingVaultCut` retry path.
+        // A de-curated target's cut folds into the creator's remainder, never the treasury: the
+        // protocol gaining a de-curated community's revenue would be a conflict of interest.
         uint256 vaultCutSent;
         if (s.vaultCut > 0) {
             if (!masterRegistry.isVaultRegistered(address(vault))) {
@@ -719,17 +637,12 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         emit Withdrawn(owner(), s.remainder, vaultCutSent, s.protocolCut);
     }
 
-    /**
-     * @notice Retry sending any accumulated failed vault contributions.
-     * @dev Permissionless — anyone can call once the vault is restored.
-     */
+    /// @dev Re-sends `pendingVaultCut` to the vault, or to the creator when the target has been
+    /// de-curated. Permissionless. Emits {VaultContributionRetried} or {PendingVaultCutReturnedToCreator}.
     function retryVaultContribution() external nonReentrant {
         uint256 pending = pendingVaultCut;
         if (pending == 0) revert NoPendingVaultCut();
         pendingVaultCut = 0;
-        // De-curation gate: if the alignment target was revoked while the cut was stashed, the cut
-        // returns to the creator as in `withdraw`, never to the treasury. Otherwise it is re-sent
-        // to the vault.
         if (!masterRegistry.isVaultRegistered(address(vault))) {
             SmartTransferLib.smartTransferETH(owner(), pending, weth);
             emit PendingVaultCutReturnedToCreator(address(vault), owner(), pending);
@@ -739,19 +652,9 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         }
     }
 
-    /**
-     * @notice Claim accumulated vault fees on behalf of this project and distribute to creator
-     * @dev Only callable by the project creator
-     *      This instance was registered as the benefactor when tithes were sent to the vault
-     *      The creator calls this to claim fees and keep the rewards
-     * @dev Vault contributions (via the withdraw tithe) go to pendingETH and convert to
-     *      benefactorShares only when convertAndAddLiquidity() is called, so fees are claimable only
-     *      after a conversion.
-     * @return totalClaimed Amount of ETH claimed from vault
-     */
+    /// @dev Claims this instance's fees from `vault`, as benefactor, and forwards them to the owner.
+    /// Owner only. Returns the amount, measured as the balance delta. Reverts {NoFeesToClaim} on zero.
     function claimVaultFees() external onlyOwner nonReentrant returns (uint256 totalClaimed) {
-        // Vaults push ETH to the benefactor, landing via receive(). The amount is the balance delta,
-        // not the vault's return value; the ETH is held here first, then forwarded to the owner.
         uint256 before = address(this).balance;
         vault.claimFees();
         totalClaimed = address(this).balance - before;
@@ -760,18 +663,15 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         SmartTransferLib.smartTransferETH(owner(), totalClaimed, weth);
     }
 
-    /// @notice Migrate to a new vault. New vault must share this instance's alignment target.
-    /// @dev Updates local active vault and appends to registry vault array.
+    /// @dev Sets `vault` to `newVault` and records it in the registry, which requires it to share this
+    /// instance's alignment target. Owner only.
     function migrateVault(address newVault) external onlyOwner {
         vault = IAlignmentVault(payable(newVault));
         masterRegistry.migrateVault(address(this), newVault);
     }
 
-    /// @notice Claim accumulated fees from all vault positions (current and historical).
-    /// @dev Vaults push claimed ETH to this instance via receive(); the net amount across every vault
-    ///      is the balance delta and is forwarded to the owner. Each claimFees() is wrapped in
-    ///      try/catch so a vault that reverts (e.g. AlignmentEndowmentVault's NotSupported()) cannot
-    ///      block fee delivery from the rest.
+    /// @dev Claims fees from every vault this instance has used and forwards the total to the owner.
+    /// Owner only. A vault whose `claimFees` reverts is skipped.
     // slither-disable-next-line calls-loop,unused-return
     function claimAllFees() external onlyOwner nonReentrant {
         uint256 before = address(this).balance;
@@ -783,13 +683,9 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         if (received > 0) SmartTransferLib.smartTransferETH(owner(), received, weth);
     }
 
-    // ┌─────────────────────────┐
-    // │   ERC1155 Functions    │
-    // └─────────────────────────┘
+    // ============ ERC1155 Functions ============
 
-    /**
-     * @notice Transfer tokens
-     */
+    /// @dev ERC-1155 single transfer. Emits {TransferSingle}.
     function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes memory data) external {
         if (to == address(0)) revert InvalidAddress();
         if (from != msg.sender && !isApprovedForAll[from][msg.sender]) revert Unauthorized();
@@ -800,13 +696,10 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
 
         emit TransferSingle(msg.sender, from, to, id, amount);
 
-        /// @dev ERC1155 compliance: Check if recipient is a contract and call receiver hook
         _doSafeTransferAcceptanceCheck(msg.sender, from, to, id, amount, data);
     }
 
-    /**
-     * @notice Batch transfer tokens
-     */
+    /// @dev ERC-1155 batch transfer. Emits {TransferBatch}.
     function safeBatchTransferFrom(
         address from,
         address to,
@@ -826,23 +719,16 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
 
         emit TransferBatch(msg.sender, from, to, ids, amounts);
 
-        /// @dev ERC1155 compliance: Check if recipient is a contract and call receiver hook
         _doSafeBatchTransferAcceptanceCheck(msg.sender, from, to, ids, amounts, data);
     }
 
-    /**
-     * @notice Set approval for all
-     */
+    /// @dev Sets `operator`'s approval over all the caller's tokens. Emits {ApprovalForAll}.
     function setApprovalForAll(address operator, bool approved) external {
         isApprovedForAll[msg.sender][operator] = approved;
         emit ApprovalForAll(msg.sender, operator, approved);
     }
 
-    /**
-     * @notice Balances for a set of (account, id) pairs.
-     * @dev ERC-1155 required member. Reads the `balanceOf` mapping; reverts `LengthMismatch` when
-     *      the arrays differ in length, as the standard requires.
-     */
+    /// @dev Returns the balance of each (`accounts[i]`, `ids[i]`) pair. Reverts {LengthMismatch}.
     function balanceOfBatch(address[] memory accounts, uint256[] memory ids)
         external
         view
@@ -855,12 +741,8 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         }
     }
 
-    /**
-     * @notice ERC-165 interface detection.
-     * @dev Answers for ERC-165 (`0x01ffc9a7`), ERC-1155 (`0xd9b67a26`) and ERC-1155 metadata URI
-     *      (`0x0e89341c`), and returns `false`, never reverting, for anything else including
-     *      `0xffffffff`, as ERC-165 probes require.
-     */
+    /// @dev Returns true for ERC-165 (`0x01ffc9a7`), ERC-1155 (`0xd9b67a26`) and ERC-1155 metadata URI
+    /// (`0x0e89341c`), and false, without reverting, for anything else.
     function supportsInterface(bytes4 interfaceId) external pure returns (bool) {
         return
             interfaceId == 0x01ffc9a7 // ERC-165
@@ -868,23 +750,14 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
                 || interfaceId == 0x0e89341c; // ERC-1155 metadata URI
     }
 
-    // ┌─────────────────────────┐
-    // │   Metadata Functions    │
-    // └─────────────────────────┘
+    // ============ Metadata Functions ============
 
-    /**
-     * @notice ERC-1155 metadata URI for an edition.
-     * @dev Returns `editions[id].metadataURI`, the field `getEdition` exposes. An id that does not
-     *      exist answers with the empty string rather than reverting.
-     */
+    /// @dev Returns edition `id`'s metadata URI, or the empty string for an unknown `id`.
     function uri(uint256 id) external view returns (string memory) {
         return editions[id].metadataURI;
     }
 
-    /**
-     * @notice Get all edition IDs
-     * @return editionIds Array of all edition IDs
-     */
+    /// @dev Returns every edition id, `1` to `nextEditionId - 1`.
     function getAllEditionIds() external view returns (uint256[] memory editionIds) {
         uint256 count = nextEditionId - 1;
         editionIds = new uint256[](count);
@@ -893,48 +766,30 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         }
     }
 
-    /**
-     * @notice Get edition count
-     * @return count Total number of editions
-     */
+    /// @dev Returns the number of editions.
     function getEditionCount() external view returns (uint256 count) {
         return nextEditionId - 1;
     }
 
-    /**
-     * @notice Get full edition details
-     * @param editionId Edition ID
-     * @return Edition struct containing all edition details
-     */
+    /// @dev Returns edition `editionId`. Reverts {EditionNotFound}.
     function getEdition(uint256 editionId) external view returns (Edition memory) {
         Edition storage edition = editions[editionId];
         if (edition.id == 0) revert EditionNotFound();
         return edition;
     }
 
-    // ┌─────────────────────────┐
-    // │   Style Management      │
-    // └─────────────────────────┘
+    // ============ Style Management ============
 
-    /// @notice Set project-level style URI (creator only)
+    /// @dev Sets the collection's `styleUri`. Owner or delegated agent.
     function setStyle(string memory newStyleUri) external {
         _requireOwnerOrAgent();
         styleUri = newStyleUri;
     }
 
-    // ┌─────────────────────────────────────┐
-    // │   ERC1155 Receiver Safety Checks    │
-    // └─────────────────────────────────────┘
+    // ============ ERC1155 Receiver Safety Checks ============
 
-    /**
-     * @dev Internal function to invoke onERC1155Received on a target address
-     * @param operator The address which initiated the transfer
-     * @param from The address which previously owned the token
-     * @param to The address which will own the token
-     * @param id The token ID being transferred
-     * @param amount The amount of tokens being transferred
-     * @param data Additional data with no specified format
-     */
+    /// @dev Reverts {ERC1155RejectedTokens} unless a contract `to` answers `onERC1155Received` with its
+    /// selector.
     function _doSafeTransferAcceptanceCheck(
         address operator,
         address from,
@@ -953,15 +808,8 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
         }
     }
 
-    /**
-     * @dev Internal function to invoke onERC1155BatchReceived on a target address
-     * @param operator The address which initiated the batch transfer
-     * @param from The address which previously owned the tokens
-     * @param to The address which will own the tokens
-     * @param ids Array of token IDs being transferred
-     * @param amounts Array of amounts being transferred
-     * @param data Additional data with no specified format
-     */
+    /// @dev Reverts {ERC1155RejectedTokens} unless a contract `to` answers `onERC1155BatchReceived` with
+    /// its selector.
     function _doSafeBatchTransferAcceptanceCheck(
         address operator,
         address from,
@@ -982,33 +830,17 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
     }
 }
 
-/**
- * @title IERC1155Receiver
- * @dev Interface for contracts that want to support safe transfers from ERC1155 token contracts
- */
+/// @title IERC1155Receiver
+/// @notice The ERC-1155 receiver hooks a contract recipient implements.
 interface IERC1155Receiver {
-    /**
-     * @notice Handle the receipt of a single ERC1155 token type
-     * @param operator The address which initiated the transfer
-     * @param from The address which previously owned the token
-     * @param id The ID of the token being transferred
-     * @param value The amount of tokens being transferred
-     * @param data Additional data with no specified format
-     * @return bytes4 `bytes4(keccak256("onERC1155Received(address,address,uint256,uint256,bytes)"))`
-     */
+    /// @dev Returns `bytes4(keccak256("onERC1155Received(address,address,uint256,uint256,bytes)"))` to
+    /// accept a single transfer.
     function onERC1155Received(address operator, address from, uint256 id, uint256 value, bytes calldata data)
         external
         returns (bytes4);
 
-    /**
-     * @notice Handle the receipt of multiple ERC1155 token types
-     * @param operator The address which initiated the batch transfer
-     * @param from The address which previously owned the tokens
-     * @param ids An array containing ids of each token being transferred
-     * @param values An array containing amounts of each token being transferred
-     * @param data Additional data with no specified format
-     * @return bytes4 `bytes4(keccak256("onERC1155BatchReceived(address,address,uint256[],uint256[],bytes)"))`
-     */
+    /// @dev Returns `bytes4(keccak256("onERC1155BatchReceived(address,address,uint256[],uint256[],bytes)"))`
+    /// to accept a batch transfer.
     function onERC1155BatchReceived(
         address operator,
         address from,

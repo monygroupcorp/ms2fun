@@ -9,20 +9,15 @@ import { IComponentModule } from "../../../interfaces/IComponentModule.sol";
 interface IDynamicPricingModule is IComponentModule {
     error PriceCalculationError();
 
-    /// @notice Current price for the next single mint.
-    /// @param basePrice      Starting price in wei.
-    /// @param priceIncreaseRate  Basis-point rate per mint (e.g. 100 = 1%).
-    /// @param minted         Number already minted before this call.
+    /// @dev Returns the price of the next single mint after `minted`, from `basePrice` in wei rising
+    ///      `priceIncreaseRate` basis points per mint.
     function calculatePrice(uint256 basePrice, uint256 priceIncreaseRate, uint256 minted)
         external
         pure
         returns (uint256);
 
-    /// @notice Total cost to mint `amount` tokens starting at `startMinted`.
-    /// @param basePrice          Starting price in wei.
-    /// @param priceIncreaseRate  Basis-point rate per mint.
-    /// @param startMinted        Tokens already minted before this batch.
-    /// @param amount             Number of tokens in this batch.
+    /// @dev Returns the total cost of minting `amount` tokens after `startMinted`, priced as in
+    ///      {calculatePrice}.
     function calculateBatchCost(uint256 basePrice, uint256 priceIncreaseRate, uint256 startMinted, uint256 amount)
         external
         pure

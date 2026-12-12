@@ -7,22 +7,14 @@ import { IMetadataResolver } from "./IMetadataResolver.sol";
 import { IMasterRegistry } from "../master/interfaces/IMasterRegistry.sol";
 
 /// @title TokenTierBandResolver
-/// @notice Static band→art metadata resolver for Token Tiers. A tier NFT is a coin DENOMINATION:
-///         an id that sits in band N shows band N's art, unconditionally and forever. No threshold,
-///         no balance read, no reveal — art does not move when holdings move.
-/// @dev Singleton keyed by instance. Bands are sealed at create: the factory that registered this
-///      instance wires the whole band table once via `initBands` (validating non-overlapping ascending
-///      ranges), then it is frozen with no owner add/edit, since mutable rarity is a rug vector.
-///      Auth is `masterRegistry.getInstanceInfo(inst).factory == msg.sender`: only the instance's own
-///      registering factory, not any registered factory, which blocks a front-run of the seal on
-///      deterministic CREATE3 addresses.
-///
-///      Band ids live above the instance's id ceiling (`idLimit`): DN404's auto-mint bounds emitted ids
-///      to `[1..idLimit]`, so an ordinary buy never hands out a band id, which reserves them for the tier
-///      mint path. The resolver does not enforce this; it only maps id ranges to art.
-///
-///      Holds no tier weights. The escrow math `(w_N − 1)·unit` lives on the instance, where the coin
-///      accounting is; a copy here could drift.
+/// @notice Static band-to-art metadata resolver for Token Tiers: an id in band N always shows band N's
+///         art, whatever the holder's balance.
+/// @dev Note:
+///      - Singleton keyed by instance. Only the factory that registered an instance can seal its band
+///        table, once, via `initBands`; it is then frozen, since mutable rarity is a rug vector.
+///      - Band ids sit above the instance's DN404 `idLimit`, so ordinary buys never mint them; that is
+///        the instance's rule, not enforced here.
+///      - Holds no tier weights; the coin accounting lives on the instance.
 contract TokenTierBandResolver is IMetadataResolver, Ownable {
     error NotRegisteredFactory();
     error AlreadySealed();
@@ -51,9 +43,9 @@ contract TokenTierBandResolver is IMetadataResolver, Ownable {
         _initializeOwner(msg.sender);
     }
 
-    /// @notice Wire and freeze the band table for `inst`. Registered-factory-only, set-once.
-    /// @dev Ranges must be ascending and non-overlapping: bands[i].idEnd >= idStart and
-    ///      bands[i+1].idStart > bands[i].idEnd.
+    /// @notice Wire and freeze the band table for `inst`. Only its registering factory, once.
+    /// @dev Reverts {InvalidRange} or {RangesNotAscending} unless each range is non-empty and starts
+    ///      past the previous one's end. Emits {BandsSealed}.
     function initBands(address inst, Band[] calldata bs) external {
         if (masterRegistry.getInstanceInfo(inst).factory != msg.sender) revert NotRegisteredFactory();
         if (sealed_[inst]) revert AlreadySealed();

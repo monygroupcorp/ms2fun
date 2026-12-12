@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+/// @notice Swap sizing and TWAP quotes for alignment vaults.
 interface IVaultPriceValidator {
-    /// @notice Calculate the proportion of ETH to swap vs. hold for LP.
-    /// @dev Returns 5e17 (50%) for full-range positions or when no position exists.
-    ///      For concentrated positions, returns tick-weighted ratio.
-    /// @param token Alignment token address
-    /// @param tickLower Vault's current LP position lower tick
-    /// @param tickUpper Vault's current LP position upper tick
-    /// @param poolManager V4 PoolManager address
-    /// @param poolId V4 pool identifier (keccak256 of PoolKey)
-    /// @return proportionToSwap 1e18-scaled value (5e17 = 50%, 1e18 = 100%)
+    /// @dev Returns the 1e18-scaled fraction of pending ETH to swap into `token` for a zap-in to the
+    /// `[tickLower, tickUpper]` position, priced at the V4 spot of `poolId` on `poolManager`. Returns
+    /// 5e17 when no position exists (zero ticks), and 5e17 at every price for a full range.
     function calculateSwapProportion(
         address token,
         int24 tickLower,
@@ -19,23 +14,12 @@ interface IVaultPriceValidator {
         bytes32 poolId
     ) external view returns (uint256 proportionToSwap);
 
-    /// @notice Venue-agnostic swap proportion from a caller-supplied `sqrtPriceX96`.
-    /// @dev The venue-independent core of {calculateSwapProportion}: it needs only the LP tick range and
-    ///      a spot `sqrtPriceX96`, not a V4 PoolManager, so a non-V4 caller reading its own pool's spot
-    ///      price can size its own zap-in. Applies the SAME TWAP cross-check
-    ///      and absolute [35%,65%] clamp as {calculateSwapProportion}.
+    /// @dev As {calculateSwapProportion}, priced at a caller-supplied spot `sqrtPriceX96` instead of a
+    /// V4 pool, with the same TWAP cross-check and [35%, 65%] clamp.
     ///
-    ///      The numeraire ordering is NOT assumed — the caller passes `ethIsCurrency0` for its own pool.
-    ///      A V4 native-ETH pool has ETH = currency0 (address(0) sorts first), so its caller passes `true`.
-    ///      An ERC20/ERC20 pool is ordered by WNativeToken-vs-token address, so its caller
-    ///      passes `weth < token` (`false` when the alignment token sorts below WETH). Passing the wrong flag inverts the price direction and mis-sizes the swap,
-    ///      so the ordering MUST reflect the pool that produced `sqrtPriceX96`.
-    /// @param token Alignment token address (used to resolve the V3 TWAP cross-check pool)
-    /// @param tickLower Vault's current LP position lower tick
-    /// @param tickUpper Vault's current LP position upper tick
-    /// @param sqrtPriceX96 Caller-supplied spot price (Q64.96) to size the swap against
-    /// @param ethIsCurrency0 True iff the ETH/WETH numeraire is currency0 (token0) in the caller's pool
-    /// @return proportion 1e18-scaled fraction of ETH to swap into `token` (5e17 = 50%)
+    /// Note: `ethIsCurrency0` MUST describe the pool that produced `sqrtPriceX96`: `true` for a V4
+    /// native-ETH pool, `weth < token` for a WETH pool. The wrong flag inverts the price and mis-sizes
+    /// the swap.
     function calculateSwapProportionFromSqrtPrice(
         address token,
         int24 tickLower,
@@ -44,20 +28,12 @@ interface IVaultPriceValidator {
         bool ethIsCurrency0
     ) external view returns (uint256 proportion);
 
-    /// @notice Quote the ETH value of `amount` of `token` from ONE pinned canonical pool's TWAP.
-    /// @dev Reads the pinned `pool`'s time-weighted average price over at least `window` seconds and
-    ///      converts it to ETH. This NEVER returns 0 as a fail-open: if the
-    ///      pinned pool cannot produce a usable TWAP, it reverts (`ReferenceTwapUnavailable`); reverting
-    ///      over failing open is the chosen tradeoff. Callers supply a registry-guaranteed usable pool. The validator does not read the
-    ///      registry itself — the caller resolves the canonical `ReferencePool` and passes its params in.
-    /// @param pool Pinned canonical pool to read the TWAP from (WETH/`token`, either token ordering)
-    /// @param kind Pool family: 0 = Uniswap V3 (`observe`); 1 = ZAMM, where `pool` is the pool's
-    ///             `ZAMMReferenceCheckpoint` and the TWAP is ZAMM's cumulative price against a checkpointed
-    ///             value at least `window` old; anything else reverts
-    /// @param window TWAP lookback in seconds; 0 uses the validator's configured `twapSecondsAgo`
-    /// @param token Token to price (the non-WETH leg of `pool`)
-    /// @param amount Amount of `token` to value in ETH
-    /// @return ethAmount ETH value of `amount` at the pinned pool's TWAP (no slippage deduction applied)
+    /// @dev Returns the ETH value of `amount` of `token` at the TWAP of the pinned `pool` over at
+    /// least `window` seconds (0 uses `twapSecondsAgo`), with no slippage deduction. `kind` 0 is a
+    /// Uniswap V3 pool; `kind` 1 is a `ZAMMReferenceCheckpoint`. Reverts `UnsupportedPoolKind` for
+    /// another `kind`, and `ReferenceTwapUnavailable` rather than return 0 when the TWAP is unusable.
+    ///
+    /// Note: The validator does not read the registry; the caller resolves the canonical reference.
     function quoteEthForTokensVia(address pool, uint8 kind, uint32 window, address token, uint256 amount)
         external
         view

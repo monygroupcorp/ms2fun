@@ -6,8 +6,7 @@ import { IAlignmentRegistry } from "./interfaces/IAlignmentRegistry.sol";
 import { MetadataUtils } from "../shared/libraries/MetadataUtils.sol";
 import { IV4PriceCheckpoint } from "../interfaces/IV4PriceCheckpoint.sol";
 
-/// @notice Minimal Uniswap V3 pool surface the reference-pool setter probes. Hand-written (repo practice:
-///         see the identical interface in `peripherals/UniswapVaultPriceValidator.sol`) rather than vendored.
+/// @notice Minimal Uniswap V3 pool surface the reference-pool setter probes.
 interface IUniswapV3Pool {
     function observe(uint32[] calldata secondsAgos)
         external
@@ -15,20 +14,16 @@ interface IUniswapV3Pool {
         returns (int56[] memory tickCumulatives, uint160[] memory secondsPerLiquidityCumulativeX128s);
     function token0() external view returns (address);
     function token1() external view returns (address);
-    /// @dev Read from the candidate, which is untrusted: it is only a lookup key into the canonical
-    ///      factory, whose answer decides. A candidate that lies about its fee tier names a different
-    ///      pool, which fails the identity check.
+    /// @dev Untrusted when read from a candidate: only a lookup key into the canonical factory.
     function fee() external view returns (uint24);
 }
 
-/// @notice The canonical Uniswap V3 factory surface, used to prove a candidate pool's PROVENANCE.
-/// @dev Hand-written; the identical interface lives in `peripherals/UniswapVaultPriceValidator.sol`.
+/// @notice The canonical Uniswap V3 factory surface, used to prove a candidate pool's provenance.
 interface IUniswapV3Factory {
     function getPool(address tokenA, address tokenB, uint24 fee) external view returns (address pool);
 }
 
-/// @notice The ZAMM checkpoint factory surface, used to prove a kind-1 candidate's PROVENANCE.
-/// @dev Hand-written; the implementation is `peripherals/ZAMMReferenceCheckpoint.sol`.
+/// @notice The `ZAMMReferenceCheckpoint` factory surface, used to prove a kind-1 candidate's provenance.
 interface IZAMMReferenceCheckpointFactory {
     function isCheckpoint(address checkpoint) external view returns (bool);
 }
@@ -40,11 +35,18 @@ interface IZAMMReferenceCheckpoint {
     function currentCumulative() external view returns (uint256 cumulative, uint32 timestamp);
 }
 
-/**
- * @title AlignmentRegistryV1
- * @notice Manages alignment targets and ambassadors for the ms2.fun protocol
- * @dev UUPS upgradeable. Owner is the protocol Safe/Timelock.
- */
+/// @title AlignmentRegistryV1
+/// @notice Registry of alignment targets, their ambassadors, community payouts, acquisition routes and
+/// reference price pools.
+///
+/// @dev Note:
+/// - UUPS upgradeable; the owner is the protocol Safe/Timelock. Storage is append-only.
+/// - Ambassadors may edit only their target's description and metadata URI. Payout, route and
+///   reference-pool setters are owner only.
+/// - A community payout is pinned once by the owner and moved thereafter only by the address holding
+///   it ({rotateCommunityPayout}). The owner can still reach it by upgrading this contract, or through
+///   `MasterRegistryV1.setAlignmentRegistry` for vaults that resolve the registry live.
+/// - De-curation ({deactivateAlignmentTarget}) is one-way and does not block payout setting or rotation.
 contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     // ── Custom Errors ──
     error InvalidAddress();
@@ -58,68 +60,54 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     error InvalidReferenceKind();
     error ReferencePoolUnusable();
     error ReferencePoolTokenMismatch();
-    /// @notice The candidate is shaped like a pool but the canonical factory does not name it.
+    /// @dev The candidate is shaped like a pool but the canonical factory does not name it.
     error ReferencePoolNotCanonical();
-    /// @notice No canonical factory is configured for this reference kind on this deployment.
+    /// @dev No canonical factory is configured for this reference kind on this deployment.
     error ReferenceKindUnavailable();
     error ReferenceTwapWindowTooShort(uint32 window, uint32 minimum);
-    /// @notice A kind-2 reference's pair token has no kind-0 reference of its own to carry the price to ETH.
+    /// @dev A kind-2 reference's pair token has no kind-0 reference of its own to carry the price to ETH.
     error ReferencePairUnpinned();
-    /// @notice A kind-1 window is longer than the checkpoint keeps history for.
+    /// @dev A kind-1 window is longer than the checkpoint keeps history for.
     error ReferenceTwapWindowTooLong(uint32 window, uint32 maximum);
     error InvalidMetadataURI();
     error CommunityPayoutAlreadySet();
     error CommunityPayoutNotSet();
 
     // ── Events ──
-    /// @notice A caller asked the protocol to deploy a curated vault for `token` under `targetId`.
-    /// @dev Declared on the implementation, not `IAlignmentRegistry`: the request surface is an ask, not part
-    ///      of the registry's consumed read/write contract. Informational only: it grants no authority and
-    ///      creates no vault.
+    /// @dev A caller asked the protocol to deploy a curated vault for `token` under `targetId`.
+    /// Informational only: it grants no authority and creates no vault.
     event VaultRequested(uint256 indexed targetId, address indexed token, address indexed requester);
 
-    /// @notice Default TWAP window (seconds) used when a `ReferencePool.twapWindow` is left at 0.
+    /// @dev Default TWAP window (seconds) used when a `ReferencePool.twapWindow` is left at 0.
     uint32 internal constant DEFAULT_TWAP_WINDOW = 1800;
 
-    /// @notice Shortest TWAP window a reference pool may be pinned over.
-    /// @dev The pin is the vaults' only real price floor, quoted as "a price an attacker cannot move within
-    ///      a single transaction". Only the window's length contributes to that: a one-second window
-    ///      averages over at most one block, so the average is a spot read and the floor is as manipulable
-    ///      as the pool. The setter's other checks (factory provenance, the pair, that the oracle answers)
-    ///      say which pool is read and do not bound this.
+    /// @dev Shortest TWAP window a reference pool may be pinned over, in seconds.
     ///
-    ///      300 seconds spans ~25 mainnet blocks, so an attacker holding the price away from the market pays
-    ///      the arbitrage for every one of them. It is a floor under a governance mistake, not a claim that
-    ///      300 is deep enough for any pair; depth is the pinning owner's judgement.
+    /// Note: The window is what makes the floor unmovable within one transaction; a one-block window is a
+    /// spot read. 300 seconds spans ~25 mainnet blocks, each of which an attacker holding the price must
+    /// pay arbitrage on. Pool depth is the owner's judgement, not checked here.
     uint32 internal constant MIN_TWAP_WINDOW = 300;
 
-    /// @notice Kind of a reference priced from a Uniswap V3 token/WETH pool's own oracle.
+    /// @dev Kind of a reference priced from a Uniswap V3 token/WETH pool's own oracle.
     uint8 internal constant V3_REFERENCE = 0;
-    /// @notice Kind of a reference priced from a ZAMM pool's cumulative price through its `ZAMMReferenceCheckpoint`.
+    /// @dev Kind of a reference priced from a ZAMM pool's cumulative price through its `ZAMMReferenceCheckpoint`.
     uint8 internal constant ZAMM_REFERENCE = 1;
-    /// @notice Kind of a reference priced from a hookless V4 pool against another target's token: the pool's
-    ///         time-weighted price from `v4Checkpoint`, times the pair token's own V3 reference.
+    /// @dev Kind of a reference priced from a hookless V4 pool against another target's token: the pool's
+    /// time-weighted price from `v4Checkpoint`, times the pair token's own V3 reference.
     uint8 internal constant V4_REFERENCE = 2;
 
-    /// @notice Canonical WETH, injected at deploy. It is the mandatory counter-asset of every reference pool:
-    ///         the anti-sandwich floor denominates in ETH, so a reference pool's other side MUST be WETH or its
-    ///         TWAP is the wrong numeraire. Immutable: lives in impl bytecode, not proxy storage.
+    /// @dev Canonical WETH, the counter-asset of every kind-0 reference pool, since the floor denominates in ETH.
     address public immutable weth;
 
-    /// @notice Canonical Uniswap V3 factory, injected at deploy. A kind-0 reference pool is accepted only if
-    ///         THIS factory names it for the pair and fee tier the candidate reports. `address(0)` means the
-    ///         venue is not on this network and no kind-0 pool can be pinned, matching the deploy config's
-    ///         "address(0) means that AMM isn't here" convention. Immutable: impl bytecode, not proxy storage.
+    /// @dev Canonical Uniswap V3 factory, which must name a kind-0 reference pool. `address(0)` disables kind 0.
     address public immutable v3Factory;
 
-    /// @notice Factory of the ZAMM price checkpoints, injected at deploy. A kind-1 reference is accepted only
-    ///         if THIS factory deployed the checkpoint named as its pool. `address(0)` means ZAMM is not
-    ///         on this network and no kind-1 pool can be pinned. Immutable: impl bytecode, not proxy storage.
+    /// @dev Factory of the ZAMM price checkpoints, which must have deployed a kind-1 reference's checkpoint.
+    /// `address(0)` disables kind 1.
     address public immutable zammCheckpointFactory;
 
-    /// @notice The `V4PriceCheckpoint` every kind-2 reference reads, injected at deploy. Trusted as `v3Factory` is:
-    ///         it fixes which PoolManager a pool id is read from. `address(0)` disables kind-2 references.
-    ///         Immutable: impl bytecode, not proxy storage.
+    /// @dev The `V4PriceCheckpoint` every kind-2 reference reads; trusted, since it fixes which PoolManager
+    /// a pool id is read from. `address(0)` disables kind 2.
     address public immutable v4Checkpoint;
 
     // ── State ──
@@ -133,8 +121,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     mapping(uint256 => address) public communityPayout;
 
     // ── Appended storage ──
-    // Storage is append-only behind the UUPS proxy: new vars go after the last one so every var above keeps
-    // its slot. Layout pinned by AlignmentRegistryUpgrade.t.sol.
+    // Layout pinned by AlignmentRegistryUpgrade.t.sol.
     mapping(uint256 => mapping(address => AcquireRoute)) internal acquireRoutes;
 
     // Appended after `acquireRoutes`; layout pinned by AlignmentRegistryReferencePoolUpgrade.t.sol.
@@ -143,13 +130,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     // Appended after `referencePools`. Set beside a kind-2 reference, cleared when a kind-0 or kind-1 one replaces it.
     mapping(uint256 => mapping(address => V4ReferenceLeg)) internal v4ReferenceLegs;
 
-    /// @param _weth Canonical WETH address (the mandatory counter-asset of every reference pool). Stored as an
-    ///        immutable, so it lives in impl bytecode and adds nothing to proxy storage.
-    /// @param _v3Factory Canonical Uniswap V3 factory; `address(0)` disables kind-0 references entirely.
-    /// @param _zammCheckpointFactory ZAMM checkpoint factory; `address(0)` disables kind-1 references entirely.
-    /// @param _v4Checkpoint The `V4PriceCheckpoint` for kind-2 references; `address(0)` disables them.
-    /// @dev All four are immutables (impl bytecode, not proxy storage), so none moves a storage slot; the
-    ///      property is pinned by `AlignmentRegistryReferencePoolUpgrade.t.sol`.
+    /// @dev Sets the four immutables, which live in the implementation's bytecode and occupy no proxy slot.
     constructor(address _weth, address _v3Factory, address _zammCheckpointFactory, address _v4Checkpoint) {
         weth = _weth;
         v3Factory = _v3Factory;
@@ -158,10 +139,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         _initializeOwner(msg.sender);
     }
 
-    /**
-     * @notice Initialize the contract with a single owner (the protocol Safe/Timelock)
-     * @param _owner Address of the owner (Safe/Timelock)
-     */
+    /// @dev Sets the proxy's owner to `_owner`, once. Reverts {AlreadyInitialized} on a second call.
     function initialize(address _owner) public {
         if (_initialized) revert AlreadyInitialized();
         if (_owner == address(0)) revert InvalidAddress();
@@ -172,11 +150,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
 
     // ============ Authorization ============
 
-    /// @dev Passes if the caller is the owner OR an appointed ambassador of `targetId`. Ambassadors are trusted
-    ///      with the SAFE metadata field of the target they represent (description/metadataURI) and nothing else —
-    ///      fund- and price-authority setters (`setCommunityPayout`, `setAcquireRoute`, `setReferencePool`) are
-    ///      strictly `onlyOwner`, and `rotateCommunityPayout` answers only to the address the payout already
-    ///      points at. Reverts with `Unauthorized` (the same error `onlyOwner` uses) otherwise.
+    /// @dev Passes if the caller is the owner or an ambassador of `targetId`; reverts `Unauthorized` otherwise.
     modifier onlyOwnerOrAmbassador(uint256 targetId) {
         if (msg.sender != owner() && !_isAmbassador[targetId][msg.sender]) revert Unauthorized();
         _;
@@ -233,10 +207,8 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return alignmentTargets[targetId].active;
     }
 
-    /// @notice True iff `token` belongs to ANY currently-active alignment target.
-    /// @dev Exact reverse lookup for the request registry's dup guard: it scans every target the token is
-    ///      registered under (`tokenToTargetIds[token]`), not just index 0, so a token whose first target is
-    ///      inactive but a later one is active is still reported active.
+    /// @dev Returns whether `token` belongs to any active alignment target, scanning every target it is
+    /// registered under.
     function hasActiveTarget(address token) external view returns (bool) {
         uint256[] storage ids = tokenToTargetIds[token];
         for (uint256 i = 0; i < ids.length; i++) {
@@ -245,15 +217,8 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return false;
     }
 
-    /// @notice Signal interest in a curated vault for `(targetId, token)`. Anyone may ask; only the owner deploys.
-    /// @dev    A vault's family, price validator, pool and acquisition route are all chosen by the owner at
-    ///         deploy time, so a request carries an ask and no parameter from the requester. The pair is
-    ///         validated before the event: the target must be active and `token` must already belong to it.
-    ///
-    ///         Stateless: log indexing serves the signal, so there is no pending-request storage and
-    ///         requests are not deduplicated on-chain.
-    /// @param targetId ID of the alignment target (must be active)
-    /// @param token    Token that must already belong to the target
+    /// @dev Emits {VaultRequested} for `token` of active target `targetId`. Anyone may ask; the owner
+    /// chooses every parameter of a vault it deploys. Stateless: requests are not stored or deduplicated.
     function requestVault(uint256 targetId, address token) external {
         if (!alignmentTargets[targetId].active) revert TargetNotFound();
         if (!_isTokenInTarget(targetId, token)) revert TokenNotInTarget();
@@ -261,36 +226,19 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         emit VaultRequested(targetId, token, msg.sender);
     }
 
-    /// @notice Deactivate an approved alignment target. Owner only, and permanent.
-    /// @dev    `active` is set true once, at approval, and this is the only writer that clears it. There is no
-    ///         reactivate path: a withdrawn target cannot be quietly restored; recovery is a new target.
+    /// @dev Permanently deactivates `targetId`. Owner only. Emits {AlignmentTargetDeactivated}.
     ///
-    ///         Gated by `active = false`: `isAlignmentTargetActive` and `hasActiveTarget` (read by the
-    ///         request registry's dup guard) stop reporting the target, and the owner-only writers that
-    ///         require an active target, `setAcquireRoute` and `setReferencePool`, revert `TargetNotFound`.
-    ///         Already-stored config is left in place.
-    ///
-    ///         Ambassador spending is gated without clearing appointments: `isAmbassador` still answers true,
-    ///         `ambassadorCount` still counts them, and `updateAlignmentTarget` keeps working. An endowment
-    ///         vault's `execute` reads `isAlignmentTargetActive` alongside `isAmbassador` and reverts
-    ///         `TargetDecurated` once this clears, which freezes every ambassador's discretionary deploy at
-    ///         once. A frozen corpus is not stranded: the vault's `releaseCorpusToCommunity` delivers it to
-    ///         the community's own sink.
-    ///
-    ///         Not gated by `active = false`:
-    ///          - `setCommunityPayout`. A de-curated target's vaults may still hold an accrued community cut
-    ///            whose only exit resolves the payout from this registry, so the sink stays settable (once,
-    ///            since it is write-once) while that money exists.
-    ///          - `rotateCommunityPayout`. A pinned payout stays movable by the address holding it, so
-    ///            de-curation cannot freeze a sink at an address the community has lost.
+    /// Note: There is no reactivation; recovery is a new target. Stored config and ambassador appointments
+    /// stay, but the route and reference setters revert, and vaults that read {isAlignmentTargetActive}
+    /// stop ambassador spending.
     function deactivateAlignmentTarget(uint256 targetId) external override onlyOwner {
         if (alignmentTargets[targetId].approvedAt == 0) revert TargetNotFound();
         alignmentTargets[targetId].active = false;
         emit AlignmentTargetDeactivated(targetId);
     }
 
-    /// @dev Owner or an appointed ambassador of `targetId` may update the target's description/metadataURI,
-    ///      the safe metadata field an ambassador maintains for its community. No other authority.
+    /// @dev Sets `targetId`'s `description` and `metadataURI`. Owner or an ambassador of the target.
+    /// Emits {AlignmentTargetUpdated}.
     function updateAlignmentTarget(uint256 targetId, string memory description, string memory metadataURI)
         external
         override
@@ -344,9 +292,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         return _isAmbassador[targetId][account];
     }
 
-    /// @notice How many ambassadors are currently appointed on `targetId`.
-    /// @dev    Appointments survive de-curation (the spending power does not), so this is the number of seats
-    ///         that keep metadata authority and the number of `removeAmbassador` calls that end it.
+    /// @dev Returns the number of ambassadors appointed on `targetId`, de-curated or not.
     function ambassadorCount(uint256 targetId) external view override returns (uint256) {
         return alignmentTargetAmbassadors[targetId].length;
     }
@@ -363,40 +309,12 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
 
     // ============ Community Payout ============
 
-    /**
-     * @notice Pin the community payout address for an approved alignment target, write-once.
-     * @dev    The owner pins a target's payout exactly once, zero to nonzero; every later call reverts
-     *         `CommunityPayoutAlreadySet`. Once pinned, no function on this registry or on any vault reading
-     *         it moves it for anyone but the address holding it. That holds for this contract and the
-     *         vaults' read of it, subject to two calls that reach past this function and each leave their
-     *         own event on their own address:
-     *
-     *         (i) This registry is UUPS and `_authorizeUpgrade` is `onlyOwner`, so the owner can replace the
-     *         implementation. On-chain that is `Upgraded` on this address.
-     *
-     *         (ii) `MasterRegistryV1.setAlignmentRegistry` is a bare `onlyOwner` address write, and
-     *         `AlignmentEndowmentVault._targetSink()` resolves `masterRegistry.alignmentRegistry()` live at
-     *         send time, so one call re-points payout, ambassador and curation for every endowment clone
-     *         without touching this contract. On-chain that is `AlignmentRegistrySet` on `MasterRegistryV1`.
-     *
-     *         A monitor must watch both. The three liquidity vault families are not reached by (ii): they
-     *         pin their own `alignmentRegistry` at `initialize` and have no setter for it. Both registries
-     *         are `SafeOwnableUUPS` owned by the same timelock (`script/MigrateOwnership.s.sol`), so (ii)
-     *         grants no capability beyond (i). Narrowing either is a governance change on the owner.
-     *
-     *         There is no owner-side correction path: a lever that fixes a mistyped first address is the
-     *         redirect capability under another name. A wrong first address is permanent from the owner's
-     *         side; the address itself can move the payout with `rotateCommunityPayout`, and otherwise the
-     *         recovery is a new curated target.
-     *
-     *         Not gated on `active`. Every alignment vault accrues the target's cut and pays it out only
-     *         through this registry's answer, to a sink the caller cannot choose; a target de-curated before
-     *         its payout was pinned would otherwise seal that accrued ETH permanently, since
-     *         `deactivateAlignmentTarget` is one-way. Pinning on a de-curated target does not restore
-     *         curation and opens no redirect surface. `approvedAt` is still required.
-     * @param targetId ID of the alignment target
-     * @param payout   Address that receives the community's share from this target's alignment vaults
-     */
+    /// @dev Pins `targetId`'s community `payout`, once. Owner only. Reverts {CommunityPayoutAlreadySet} on a
+    /// second call. Emits {CommunityPayoutSet}.
+    ///
+    /// Note: The owner has no correction path, since one would be a redirect; only the payout itself can
+    /// move it. Not gated on `active`, so a target de-curated before its payout was pinned does not seal
+    /// the community cut its vaults have accrued.
     function setCommunityPayout(uint256 targetId, address payout) external override onlyOwner {
         if (alignmentTargets[targetId].approvedAt == 0) revert TargetNotFound();
         if (payout == address(0)) revert InvalidAddress();
@@ -406,17 +324,10 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         emit CommunityPayoutSet(targetId, payout);
     }
 
-    /**
-     * @notice Move a community's payout onward. Callable only by the address currently receiving it.
-     * @dev    Neither the owner nor an ambassador can move the payout; authority is the current sink, so the
-     *         caller already receives the funds and gains nothing by calling.
-     *
-     *         Not gated on `alignmentTargets[targetId].active`: the pinned sink keeps receiving whatever the
-     *         vaults still hold, and gating on `active` would let the owner freeze the payout by
-     *         deactivating the target.
-     * @param targetId  ID of the alignment target (must already have a payout pinned)
-     * @param newPayout Address that receives the community's share from here on
-     */
+    /// @dev Moves `targetId`'s payout to `newPayout`. Only the current payout address may call.
+    /// Emits {CommunityPayoutRotated}.
+    ///
+    /// Note: Not gated on `active`, so the owner cannot freeze a payout by de-curating the target.
     function rotateCommunityPayout(uint256 targetId, address newPayout) external override {
         address current = communityPayout[targetId];
         if (current == address(0)) revert CommunityPayoutNotSet();
@@ -427,25 +338,17 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         emit CommunityPayoutRotated(targetId, current, newPayout);
     }
 
-    /**
-     * @notice Return the community payout address for a given alignment target
-     * @param targetId ID of the alignment target
-     */
+    /// @dev Returns `targetId`'s community payout address, or zero when none is pinned.
     function getCommunityPayout(uint256 targetId) external view override returns (address) {
         return communityPayout[targetId];
     }
 
     // ============ Acquire Routing ============
 
-    /**
-     * @notice Set the owner-curated acquisition route for a target's token.
-     * @dev Routing is governance data curated by the owner, not supplied by a vault creator: a
-     *      creator-supplied route would let a vault be pointed at an attacker pool, so this is `onlyOwner`
-     *      with no other path.
-     * @param targetId ID of the alignment target (must exist and be active)
-     * @param token    Token that must already belong to the target
-     * @param route    Venue classification + the compact params that venue's swap leg consumes
-     */
+    /// @dev Sets the acquisition `route` for `token` of active target `targetId`. Owner only.
+    /// Emits {AcquireRouteSet}.
+    ///
+    /// Note: Owner only because a creator-supplied route could point a vault at an attacker's pool.
     function setAcquireRoute(uint256 targetId, address token, AcquireRoute calldata route) external override onlyOwner {
         if (alignmentTargets[targetId].approvedAt == 0) revert TargetNotFound();
         if (!alignmentTargets[targetId].active) revert TargetNotFound();
@@ -456,17 +359,14 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         emit AcquireRouteSet(targetId, token, route.venue);
     }
 
-    /**
-     * @notice Return the acquisition route for a (target, token) pair.
-     * @dev An unset pair returns `Venue.NONE` with zeroed params. Callers MUST treat `Venue.NONE` as
-     *      "no route configured" and revert rather than fall back to any hardcoded pool.
-     */
+    /// @dev Returns the acquisition route for `token` of `targetId`; `Venue.NONE` when unset.
+    ///
+    /// Note: Callers MUST treat `Venue.NONE` as no route and revert, NOT fall back to a hardcoded pool.
     function getAcquireRoute(uint256 targetId, address token) external view override returns (AcquireRoute memory) {
         return acquireRoutes[targetId][token];
     }
 
-    /// @dev Reject any route whose params are inconsistent with its venue; a malformed route (e.g. a UNI_V4
-    ///      leg with fee 0) would misroute a DAO convert.
+    /// @dev Reverts {InvalidRoute} when `route`'s params do not match its venue.
     function _validateRoute(AcquireRoute calldata route) private pure {
         if (route.venue == Venue.NONE) {
             // NONE clears the route; it must carry no params.
@@ -492,34 +392,13 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
 
     // ============ Reference Pool ============
 
-    /**
-     * @notice Pin the deep reference pool whose TWAP is the price authority for a `(targetId, token)` pair.
-     * @dev Governance data: the anti-sandwich vault floor reads this pool's own on-chain oracle TWAP, a
-     *      price an attacker cannot move within a single transaction. A creator-supplied reference would
-     *      let an adversary point the floor at a pool they control, so this is `onlyOwner` with no other
-     *      path (mirrors `setAcquireRoute`). It reverts unless the canonical factory for the kind names
-     *      this exact pool, its pair is exactly `{token, ETH}`, and it can serve a TWAP over the window.
-     *
-     *      Kind 1 names a ZAMM pool by its `ZAMMReferenceCheckpoint`, since a ZAMM pool is an id inside a
-     *      singleton and has no address of its own. The checkpoint factory proves the pair when it deploys
-     *      the checkpoint; here it must have deployed this one, for this token. A fresh checkpoint holds no
-     *      observation a window old yet, so a kind-1 pin is accepted before it can be read and the floor
-     *      reverts `ReferenceTwapUnavailable` until the window has passed. That is a fail-closed warm-up,
-     *      not a misconfiguration.
-     *
-     *      "Deep" in the name is an instruction to the owner, not a property the code checks: a canonical
-     *      pool can still be thin or freshly seeded. What is enforced is origin; depth is the pinning
-     *      owner's judgement.
-     *
-     *      The one magnitude enforced is the window, which must be at least `MIN_TWAP_WINDOW`: origin says
-     *      which pool is read, and only the window's length says over how long.
-     * @param targetId ID of the alignment target (must exist and be active)
-     * @param token    Token that must already belong to the target
-     * @param ref      Reference pool: `pool`, `kind` (0 = Uniswap V3 pool, 1 = ZAMM pool checkpoint; a kind-2
-     *                 reference is pinned with `setV4Reference`), `twapWindow`
-     *                 (0 => `DEFAULT_TWAP_WINDOW`, resolved here and stored, so what is read back is the
-     *                 window this pool was proved over and never a bare `0`)
-     */
+    /// @dev Pins a kind-0 or kind-1 reference pool `ref` for `token` of active target `targetId`. Owner only.
+    /// Reverts unless the kind's canonical factory names the pool, its pair is `{token, ETH}`, and it serves
+    /// a TWAP over the window. Emits {ReferencePoolSet}.
+    ///
+    /// Note: Owner only because the vault floor reads this pool, and a creator-supplied one could be a pool
+    /// the attacker controls. Origin is enforced; depth is the owner's judgement. A kind-1 pin is accepted
+    /// before its checkpoint holds a window of history, and the floor fails closed until it does.
     function setReferencePool(uint256 targetId, address token, ReferencePool calldata ref) external override onlyOwner {
         if (alignmentTargets[targetId].approvedAt == 0) revert TargetNotFound();
         if (!alignmentTargets[targetId].active) revert TargetNotFound();
@@ -531,38 +410,21 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         if (ref.kind == V3_REFERENCE) _probeUniswapReference(ref.pool, token, window);
         else _probeZAMMReference(ref.pool, token, window);
 
-        // Store the window that was proved, never the caller's `0`: a zero would otherwise resolve against
-        // `DEFAULT_TWAP_WINDOW` here and against the price validator's `twapSecondsAgo` at read time. The
-        // reader must ask for the window the prover used; a pool with 1800s of history pinned under a
-        // validator configured at 3600 would otherwise pin cleanly and then revert `ReferenceTwapUnavailable`
-        // in the vault's floor path.
+        // Store the window that was proved, never the caller's `0`, so the reader asks for the window the
+        // probe checked rather than its own default.
         referencePools[targetId][token] = ReferencePool({ pool: ref.pool, kind: ref.kind, twapWindow: window });
         delete v4ReferenceLegs[targetId][token];
         emit ReferencePoolSet(targetId, token, ref.pool, ref.kind);
     }
 
-    /**
-     * @notice Pin a kind-2 reference: price `token` from the hookless V4 pool that pairs it with `pairToken`,
-     *         where `pairToken` is another target's token with a V3 reference of its own.
-     * @dev For a token whose deep market is against another target's token rather than ETH. The price is the
-     *      pool's time-weighted price from `v4Checkpoint` (token in `pairToken`) times `pairToken`'s pinned
-     *      kind-0 reference (`pairToken` in ETH); the vaults compose the two at read time, so re-pinning the
-     *      pair moves this price with it.
-     *
-     *      The pool key is built here with no hooks, so the pinned pool is hookless by construction: a hook
-     *      could move the price it reports. A hookless pool keeps no price history, which is why the price is
-     *      the checkpoint's record of it and not the pool's own. Each record reads the pool's spot price as
-     *      it is written, so a record can be sandwiched; `V4PriceCheckpoint` bounds what one such record
-     *      moves and its fork test prices the attack against the pool's depth.
-     *
-     *      Reverts unless both tokens are in their targets, the pair has a kind-0 reference (the pair is not
-     *      itself composed, so a read is two oracles deep at most), and the checkpoint already serves this
-     *      pool over the window. That last check means the pool must have been recorded for a window before
-     *      it can be pinned.
-     * @param targetId ID of the alignment target `token` belongs to (must exist and be active)
-     * @param token    Token to price
-     * @param ref      The pool's fee and tick spacing, the pair, and the window (0 => `DEFAULT_TWAP_WINDOW`)
-     */
+    /// @dev Pins a kind-2 reference for `token` of active target `targetId`: the hookless V4 pool pairing it
+    /// with `ref.pairToken`, priced by `v4Checkpoint` and carried to ETH by the pair's kind-0 reference at
+    /// read time. Owner only. Reverts unless both tokens are in their targets, the pair has a kind-0
+    /// reference, and the checkpoint already serves the pool over the window. Emits {ReferencePoolSet} and
+    /// {V4ReferenceSet}.
+    ///
+    /// Note: The pool key carries no hook, since a hook could move the price it reports; a hookless pool
+    /// keeps no price history, so the checkpoint records it.
     function setV4Reference(uint256 targetId, address token, V4Reference calldata ref) external override onlyOwner {
         if (alignmentTargets[targetId].approvedAt == 0) revert TargetNotFound();
         if (!alignmentTargets[targetId].active) revert TargetNotFound();
@@ -589,40 +451,34 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         emit V4ReferenceSet(targetId, token, poolId, ref.pairTargetId, ref.pairToken);
     }
 
-    /**
-     * @notice The pool and pair a kind-2 reference prices through.
-     * @dev Zeroed unless the pair's reference is kind 2.
-     */
+    /// @dev Returns the pool and pair a kind-2 reference prices through; zeroed unless the reference is kind 2.
     function getV4ReferenceLeg(uint256 targetId, address token) external view override returns (V4ReferenceLeg memory) {
         return v4ReferenceLegs[targetId][token];
     }
 
-    /// @dev Resolve the `0` shorthand to `DEFAULT_TWAP_WINDOW` and hold the result to `MIN_TWAP_WINDOW`, so the
-    ///      shorthand meets the same floor as an explicit value.
+    /// @dev Returns `requested`, or `DEFAULT_TWAP_WINDOW` for 0. Reverts {ReferenceTwapWindowTooShort} below
+    /// `MIN_TWAP_WINDOW`.
     function _resolveWindow(uint32 requested) private pure returns (uint32 window) {
         window = requested == 0 ? DEFAULT_TWAP_WINDOW : requested;
         if (window < MIN_TWAP_WINDOW) revert ReferenceTwapWindowTooShort(window, MIN_TWAP_WINDOW);
     }
 
-    /// @dev The V4 pool id of the hookless pool on `{a, b}`: `keccak256` of the ABI-encoded `PoolKey`
-    ///      (currency0, currency1, fee, tickSpacing, hooks), currencies sorted and hooks zero.
+    /// @dev Returns the V4 pool id of the hookless pool on `{a, b}`: `keccak256` of the ABI-encoded `PoolKey`
+    /// (currency0, currency1, fee, tickSpacing, hooks), currencies sorted and hooks zero.
     function _hooklessPoolId(address a, address b, uint24 fee, int24 tickSpacing) private pure returns (bytes32) {
         (address c0, address c1) = a < b ? (a, b) : (b, a);
         return keccak256(abi.encode(c0, c1, fee, tickSpacing, address(0)));
     }
 
-    /**
-     * @notice Return the reference pool for a `(target, token)` pair.
-     * @dev An unset pair returns a zeroed struct (`pool == address(0)`); callers MUST treat that as
-     *      "no reference configured" and NOT fall back to any hardcoded pool.
-     */
+    /// @dev Returns the reference pool for `token` of `targetId`; zeroed when unset.
+    ///
+    /// Note: Callers MUST treat a zero `pool` as no reference, NOT fall back to a hardcoded pool.
     function getReferencePool(uint256 targetId, address token) external view override returns (ReferencePool memory) {
         return referencePools[targetId][token];
     }
 
-    /// @dev Probe a Uniswap V3 reference pool: the canonical factory must NAME it, its pair must be
-    ///      `{token, weth}`, and it must serve a TWAP over the window. A pool that reverts on `observe` or
-    ///      returns fewer than two cumulatives is unusable.
+    /// @dev Reverts unless `pool` is a canonical Uniswap V3 `{token, weth}` pool whose `observe` answers over
+    /// `window`.
     function _probeUniswapReference(address pool, address token, uint32 window) private view {
         address t0 = IUniswapV3Pool(pool).token0();
         address t1 = IUniswapV3Pool(pool).token1();
@@ -639,9 +495,8 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         }
     }
 
-    /// @dev Probe a ZAMM reference: the checkpoint factory must have deployed the candidate, which fixes the
-    ///      pool and proves it pairs ETH with the token the checkpoint names; that token must be `token`;
-    ///      the window must fit the history the checkpoint keeps; and the pool must answer.
+    /// @dev Reverts unless `pool` is a checkpoint `zammCheckpointFactory` deployed for `token`, `window` fits
+    /// its history, and it answers. The factory proves the ETH pair when it deploys a checkpoint.
     function _probeZAMMReference(address pool, address token, uint32 window) private view {
         if (zammCheckpointFactory == address(0)) revert ReferenceKindUnavailable();
         if (!IZAMMReferenceCheckpointFactory(zammCheckpointFactory).isCheckpoint(pool)) {
@@ -656,17 +511,10 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         }
     }
 
-    /**
-     * @dev Prove a kind-0 candidate is a pool the CANONICAL Uniswap V3 factory deployed, not merely a contract
-     *      shaped like one. Everything the candidate reports — `token0`, `token1`, `fee` — is attacker-chosen
-     *      if the candidate is attacker-authored, so none of it is trusted on its own; it is used only as a
-     *      lookup key, and `getPool` returning THIS address is the single fact that decides. A forgery names
-     *      either nothing (`address(0)`) or the genuine pool, and both fail the identity check.
-     *
-     *      It does not prove depth: a real factory-minted pool can still be thin, fresh, or seeded by the
-     *      party being priced. Depth is the owner's judgement; the code guarantees the TWAP is read from a
-     *      pool the venue made.
-     */
+    /// @dev Reverts {ReferencePoolNotCanonical} unless `v3Factory.getPool` names `pool` itself.
+    ///
+    /// Note: What the candidate reports is used only as the lookup key, so a forgery names either nothing
+    /// or the genuine pool, and fails the identity check either way.
     function _requireCanonicalUniswapPool(address pool, address t0, address t1) private view {
         if (v3Factory == address(0)) revert ReferenceKindUnavailable();
         if (IUniswapV3Factory(v3Factory).getPool(t0, t1, IUniswapV3Pool(pool).fee()) != pool) {
@@ -674,8 +522,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
         }
     }
 
-    /// @dev True iff `{t0, t1}` is exactly `{token, weth}` in either order. The reference floor denominates in
-    ///      ETH, so WETH MUST be one side — a non-WETH counter-asset would make the TWAP the wrong numeraire.
+    /// @dev Returns whether `{t0, t1}` is exactly `{token, weth}` in either order.
     function _isTokenWethPair(address t0, address t1, address token) private view returns (bool) {
         return (t0 == token && t1 == weth) || (t0 == weth && t1 == token);
     }

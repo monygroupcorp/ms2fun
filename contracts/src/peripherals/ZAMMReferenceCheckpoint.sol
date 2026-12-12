@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @notice The ZAMM pool getter the checkpoint reads. Both deployments (V0 and V1) store the same
-///         `Pool` struct, so its public getter returns the same seven words on each.
+/// @dev The ZAMM pool getter the checkpoint reads; V0 and V1 return the same seven words.
 interface IZAMMPools {
     function pools(uint256 poolId)
         external
@@ -18,7 +17,7 @@ interface IZAMMPools {
         );
 }
 
-/// @notice A ZAMM pool key, as ZAMM hashes it into a pool id.
+/// @dev A ZAMM pool key, as ZAMM hashes it into a pool id.
 struct ZAMMPoolKey {
     uint256 id0;
     uint256 id1;
@@ -27,49 +26,38 @@ struct ZAMMPoolKey {
     uint256 feeOrHook;
 }
 
-/**
- * @title ZAMMReferenceCheckpoint
- * @notice Remembers past values of one ZAMM pool's price accumulator so a time-weighted average price
- *         can be read from it. ZAMM keeps Uniswap-V2-style cumulative prices but, unlike Uniswap V3,
- *         no history: a TWAP needs the accumulator as it stood at least a window ago, and this
- *         contract is where that value is kept.
- * @dev Permissionless. Anyone may call {checkpoint}; it records at most one observation per `PERIOD`,
- *      so calling it often cannot push old observations out faster than one per `PERIOD`. With
- *      `CAPACITY` slots the oldest retained observation is always at least `MAX_WINDOW` older than the
- *      newest, which is why a reference window may not exceed `MAX_WINDOW`.
- *
- *      Recording at any moment is safe, including in the middle of a manipulated block. The value
- *      recorded is the accumulator extended to now with the pool's current reserves, and ZAMM accrues
- *      the pre-swap reserves and stamps the block at its first swap of a block. A swap in this block
- *      therefore adds nothing to the extension, and a price only enters the average for the time it
- *      actually stood in the pool.
- *
- *      Only the accumulator that prices the token in ETH is kept: `price1CumulativeLast` when ETH is
- *      token0 (reserve0 / reserve1), `price0CumulativeLast` when ETH is token1. Values are UQ112x112
- *      times seconds and wrap on overflow, as in ZAMM; differences are taken unchecked.
- *
- *      Deployed only by {ZAMMReferenceCheckpointFactory}, which proves the pool pairs ETH with `token`.
- */
+/// @title ZAMMReferenceCheckpoint
+/// @notice Keeps past values of one ZAMM pool's price accumulator, which ZAMM itself does not, so a
+/// TWAP can be read from it.
+///
+/// @dev Note:
+/// - Permissionless. {checkpoint} records at most one observation per `PERIOD`, so frequent calls
+///   cannot push history out; the oldest retained observation is at least `MAX_WINDOW` old.
+/// - Recording mid-block, even in a manipulated block, is safe: ZAMM accrues pre-swap reserves and
+///   stamps the block at its first swap, so a price enters the average only for the time it stood.
+/// - Only the ETH-per-token accumulator is kept. Values are UQ112x112 times seconds and wrap as in
+///   ZAMM; differences are taken unchecked.
+/// - Deployed only by {ZAMMReferenceCheckpointFactory}, which proves the pool pairs ETH with `token`.
 contract ZAMMReferenceCheckpoint {
     error NoObservationOldEnough(uint32 window);
     error WindowTooLong(uint32 window, uint32 maximum);
 
     event Checkpointed(uint32 timestamp, uint256 cumulative);
 
-    /// @notice Minimum spacing between two recorded observations.
+    /// @dev Minimum spacing between two recorded observations, in seconds.
     uint32 public constant PERIOD = 300;
-    /// @notice Number of observations retained.
+    /// @dev Number of observations retained.
     uint256 public constant CAPACITY = 24;
-    /// @notice Longest window this checkpoint can always serve once it has been running that long.
+    /// @dev Longest window this checkpoint can always serve once it has been running that long.
     uint32 public constant MAX_WINDOW = uint32(PERIOD * (CAPACITY - 1));
 
-    /// @notice The ZAMM deployment holding the pool.
+    /// @dev The ZAMM deployment holding the pool.
     address public immutable zamm;
-    /// @notice ZAMM's id for the pool: `keccak256(abi.encode(poolKey))`.
+    /// @dev ZAMM's id for the pool: `keccak256(abi.encode(poolKey))`.
     uint256 public immutable poolId;
-    /// @notice The ERC-20 this checkpoint prices in ETH.
+    /// @dev The ERC-20 this checkpoint prices in ETH.
     address public immutable token;
-    /// @notice True when ETH is the pool's token0.
+    /// @dev True when ETH is the pool's token0.
     bool public immutable ethIsToken0;
 
     struct Observation {
@@ -78,7 +66,7 @@ contract ZAMMReferenceCheckpoint {
     }
 
     Observation[CAPACITY] internal _observations;
-    /// @notice Number of observations recorded, capped at `CAPACITY`.
+    /// @dev Number of observations recorded, capped at `CAPACITY`.
     uint256 public count;
     /// @dev Slot of the newest observation.
     uint256 internal _newest;
@@ -91,9 +79,9 @@ contract ZAMMReferenceCheckpoint {
         _record(uint32(block.timestamp));
     }
 
-    /// @notice Record the pool's accumulator now, unless the newest observation is under `PERIOD` old.
-    /// @return recorded True when an observation was written. A call too soon is a no-op, never a revert,
-    ///         so keepers and integrators can call it unconditionally.
+    /// @dev Records the pool's accumulator now unless the newest observation is under `PERIOD` old.
+    ///      Returns whether it recorded; a call too soon is a no-op, never a revert.
+    ///      Emits a {Checkpointed} event when it records.
     function checkpoint() external returns (bool recorded) {
         uint32 now32 = uint32(block.timestamp);
         unchecked {
@@ -103,8 +91,8 @@ contract ZAMMReferenceCheckpoint {
         return true;
     }
 
-    /// @notice The ETH-per-token accumulator as it stands now, extended past the pool's last update with
-    ///         its current reserves exactly as ZAMM would accrue them at its next update.
+    /// @dev Returns the ETH-per-token accumulator now, extended past the pool's last update with its
+    ///      current reserves exactly as ZAMM would accrue them, and the current timestamp.
     function currentCumulative() public view returns (uint256 cumulative, uint32 timestamp) {
         (uint112 reserve0, uint112 reserve1, uint32 last, uint256 price0Cumulative, uint256 price1Cumulative,,) =
             IZAMMPools(zamm).pools(poolId);
@@ -120,9 +108,8 @@ contract ZAMMReferenceCheckpoint {
         }
     }
 
-    /// @notice The newest observation at least `window` seconds old.
-    /// @dev Reverts `NoObservationOldEnough` when none is. The average read against it spans between
-    ///      `window` seconds and `window` plus the gap to the next observation.
+    /// @dev Returns the newest observation at least `window` seconds old. Reverts {WindowTooLong} above
+    ///      `MAX_WINDOW`, {NoObservationOldEnough} when none is.
     function observationAtLeast(uint32 window) external view returns (uint256 cumulative, uint32 timestamp) {
         if (window > MAX_WINDOW) revert WindowTooLong(window, MAX_WINDOW);
         uint32 now32 = uint32(block.timestamp);
@@ -156,15 +143,14 @@ contract ZAMMReferenceCheckpoint {
     }
 }
 
-/**
- * @title ZAMMReferenceCheckpointFactory
- * @notice Deploys one {ZAMMReferenceCheckpoint} per ZAMM pool and is the origin the alignment registry
- *         checks a ZAMM reference against, as it checks the canonical Uniswap V3 factory for a V3 one.
- * @dev Permissionless. It accepts a pool only on a ZAMM deployment it was built with, and only when one
- *      side is ETH (native, or WETH as an ERC-20) and the other is the priced token, held either as its
- *      own ERC-20 (id 0) or as an entry in the Coins ledger whose id is the token's address. It proves
- *      the pair, not the depth: whether a pool is deep enough to be a price is the pinning owner's call.
- */
+/// @title ZAMMReferenceCheckpointFactory
+/// @notice Deploys one {ZAMMReferenceCheckpoint} per ZAMM pool; the alignment registry checks a ZAMM
+/// reference's origin against it.
+///
+/// @dev Note:
+/// - Permissionless. Accepts a pool only on a known ZAMM deployment, with ETH (native or WETH) on one
+///   side and the token, as its ERC-20 or its Coins ledger entry, on the other.
+/// - It proves the pair, not the depth: whether a pool is deep enough to price is the pinning owner's call.
 contract ZAMMReferenceCheckpointFactory {
     error UnknownZAMM();
     error NotAnEthPair();
@@ -172,18 +158,18 @@ contract ZAMMReferenceCheckpointFactory {
 
     event CheckpointCreated(address indexed zamm, uint256 indexed poolId, address indexed token, address checkpoint);
 
-    /// @notice Canonical WETH, accepted as the ETH side of an ERC-20-keyed pool.
+    /// @dev Canonical WETH, accepted as the ETH side of an ERC-20-keyed pool.
     address public immutable weth;
-    /// @notice The ERC-6909 Coins ledger whose entries are keyed by their ERC-20's address; `address(0)` = none.
+    /// @dev The ERC-6909 Coins ledger whose entries are keyed by their ERC-20's address; `address(0)` = none.
     address public immutable coins;
-    /// @notice The original ZAMM deployment; `address(0)` = not on this network.
+    /// @dev The original ZAMM deployment; `address(0)` = not on this network.
     address public immutable zammV0;
-    /// @notice The current ZAMM deployment; `address(0)` = not on this network.
+    /// @dev The current ZAMM deployment; `address(0)` = not on this network.
     address public immutable zammV1;
 
-    /// @notice Whether this factory deployed `checkpoint`.
+    /// @dev Whether this factory deployed `checkpoint`.
     mapping(address checkpoint => bool) public isCheckpoint;
-    /// @notice The checkpoint for a pool, or `address(0)`.
+    /// @dev The checkpoint for a pool, or `address(0)`.
     mapping(address zamm => mapping(uint256 poolId => address)) public checkpointOf;
 
     constructor(address _weth, address _coins, address _zammV0, address _zammV1) {
@@ -193,7 +179,8 @@ contract ZAMMReferenceCheckpointFactory {
         zammV1 = _zammV1;
     }
 
-    /// @notice Return the checkpoint for `key` on `zamm`, deploying it on first call.
+    /// @dev Returns the checkpoint for `key` on `zamm`, deploying it on first call. Reverts {UnknownZAMM},
+    ///      {NotAnEthPair} or {PoolEmpty}. Emits a {CheckpointCreated} event on deployment.
     function create(address zamm, ZAMMPoolKey calldata key) external returns (address checkpoint) {
         if (zamm == address(0) || (zamm != zammV0 && zamm != zammV1)) revert UnknownZAMM();
         uint256 poolId = uint256(keccak256(abi.encode(key)));

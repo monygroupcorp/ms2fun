@@ -10,12 +10,11 @@ import { IAlignmentVault } from "../../interfaces/IAlignmentVault.sol";
 import { IFactory } from "../../interfaces/IFactory.sol";
 import { CreateXSalt, ICreateX, CREATEX } from "../../shared/CreateXConstants.sol";
 
-/**
- * @title ERC721AuctionFactory
- * @notice Deploys and registers ERC721 auction instances for 1/1 artists.
- *         Single responsibility: validate → deploy via CREATE3 → register.
- *         Protocol fees flow directly to treasury — no custody.
- */
+/// @title ERC721AuctionFactory
+/// @notice Deploys ERC721 auction instances for 1/1 artists through CreateX CREATE3 and registers them.
+///
+/// @dev Note:
+/// - Holds no ETH: any fee sent with {createInstance} goes straight to `protocolTreasury`.
 contract ERC721AuctionFactory is Ownable, ReentrancyGuard, IFactory {
     error InvalidAddress();
     error InvalidName();
@@ -54,7 +53,8 @@ contract ERC721AuctionFactory is Ownable, ReentrancyGuard, IFactory {
         weth = _weth;
     }
 
-    /// @notice Deploy a new ERC721 auction instance. Any ETH forwarded directly to treasury.
+    /// @dev Deploys and registers an auction instance for `params.creator`, at the address `salt` gives
+    /// the caller. A caller other than the creator MUST be a registry agent. Emits {InstanceCreated}.
     function createInstance(bytes32 salt, CreateParams calldata params)
         external
         payable
@@ -121,9 +121,7 @@ contract ERC721AuctionFactory is Ownable, ReentrancyGuard, IFactory {
                 })
             )
         );
-        // CreateX reads its front-run guard off the SHAPE of this salt: first 20 bytes the caller,
-        // 21st byte 0x00, and the guard becomes keccak256(msg.sender, salt), which no third party can
-        // reproduce. See CreateXSalt.
+        // A permissioned salt makes CreateX guard it with the caller, so no third party can front-run it.
         bytes32 create3Salt = CreateXSalt.permissioned(address(this), msg.sender, salt);
         instance = ICreateX(CREATEX).deployCreate3(create3Salt, initCode);
         if (agentCreated) {
@@ -161,7 +159,7 @@ contract ERC721AuctionFactory is Ownable, ReentrancyGuard, IFactory {
 
     // ── Utilities ────────────────────────────────────────────────────────────
 
-    /// @notice Preview the deterministic address for a given salt.
+    /// @dev Returns the address {createInstance} deploys to for `creator` calling with `salt`.
     function computeInstanceAddress(address creator, bytes32 salt) external view returns (address) {
         bytes32 create3Salt = CreateXSalt.permissioned(address(this), creator, salt);
         return ICreateX(CREATEX).computeCreate3Address(CreateXSalt.guarded(address(this), create3Salt), CREATEX);
