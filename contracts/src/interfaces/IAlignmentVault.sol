@@ -3,246 +3,94 @@ pragma solidity ^0.8.20;
 
 import { Currency } from "v4-core/types/Currency.sol";
 
-/**
- * @title IAlignmentVault
- * @notice Standard interface for alignment vaults compatible with the ms2fun ecosystem
- * @dev All vaults must implement this interface to be approved by governance
- *
- * Design Philosophy:
- * - Vaults receive alignment taxes from project instances
- * - Vaults track contributors as "benefactors" and issue proportional shares
- * - Benefactors can claim accumulated fees based on their share percentage
- * - Vaults are responsible for yield generation strategy (V4 LP, Aave, Curve, etc.)
- * - Instances remain vault-agnostic and interact only via this interface
- *
- * Compliance Requirements:
- * 1. Must accept ETH via receiveContribution() and receive()
- * 2. Must track benefactor contributions and issue shares
- * 3. Must allow benefactors to claim proportional fees
- * 4. Must emit standard events for transparency
- * 5. Must declare vaultType() for governance classification
- */
+/// @title IAlignmentVault
+/// @notice The interface every alignment vault implements: it takes contributions, credits each to a
+/// benefactor as shares, and pays benefactors their pro-rata part of the fees its strategy earns.
+///
+/// @dev Note:
+/// - Instances stay vault-agnostic and reach a vault only through this interface.
+/// - A vault credits the `benefactor` it is given, not `msg.sender`.
+/// - `vaultType()` is non-empty and classifies the vault for governance.
 interface IAlignmentVault {
     // ========== Events ==========
 
-    /**
-     * @notice Emitted when a benefactor contributes ETH to the vault
-     * @param benefactor Address credited for the contribution
-     * @param amount ETH amount received
-     */
+    /// @dev Emitted when `benefactor` is credited with a contribution of `amount` ETH.
     event ContributionReceived(address indexed benefactor, uint256 amount);
 
-    /**
-     * @notice Emitted when a benefactor claims accumulated fees
-     * @param benefactor Address that claimed fees
-     * @param ethAmount ETH amount transferred to benefactor
-     */
+    /// @dev Emitted when `benefactor` claims `ethAmount` of fees.
     event FeesClaimed(address indexed benefactor, uint256 ethAmount);
 
-    /**
-     * @notice Emitted when vault accumulates new fees from yield generation
-     * @param amount New fees added to vault's accumulated total
-     */
+    /// @dev Emitted when the vault's strategy adds `amount` to its accumulated fees.
     event FeesAccumulated(uint256 amount);
 
     // ========== Fee Reception ==========
 
-    /**
-     * @notice Receive alignment contributions from project instances, hooks, or other vaults
-     * @dev Called by any registered contributor routing fees to this vault.
-     *      - V4 hooks call this after collecting swap taxes
-     *      - ERC1155 instances call this during creator withdrawals
-     *      - Meta-vaults call this when routing their alignment cut
-     *      - Must track 'benefactor' as the contributor (not msg.sender)
-     *      - Must emit ContributionReceived event
-     *
-     * @param currency Currency of the contribution (native ETH = address(0), or ERC20)
-     * @param amount Amount received (in wei or token units)
-     * @param benefactor Address to credit for this contribution
-     */
+    /// @dev Takes a contribution of `amount` in `currency` (native ETH is `address(0)`) and credits it to
+    /// `benefactor`. Called by hooks, instances and meta-vaults. Emits a {ContributionReceived} event.
     function receiveContribution(Currency currency, uint256 amount, address benefactor) external payable;
 
-    /**
-     * @notice Receive native ETH contributions via fallback
-     * @dev Must track msg.sender as benefactor when ETH sent directly
-     *      Implementation should call _trackBenefactorContribution(msg.sender, msg.value)
-     *      Used when instances send ETH without calling receiveContribution()
-     */
+    /// @dev Accepts native ETH sent directly.
     receive() external payable;
 
     // ========== Fee Claiming ==========
 
-    /**
-     * @notice Claim accumulated fees for caller
-     * @dev Must calculate proportional share based on benefactor's contribution
-     *      Formula: claimable = (accumulatedFees × benefactorShares[caller]) ÷ totalShares
-     *
-     *      Multi-claim support:
-     *      - Track shareValueAtLastClaim[benefactor] for delta calculation
-     *      - Only pay unclaimed amount since last claim
-     *      - Update shareValueAtLastClaim after transfer
-     *
-     * @return ethClaimed Amount of ETH transferred to caller
-     */
+    /// @dev Pays the caller its share of accumulated fees not yet claimed. Returns the ETH paid.
+    /// Emits a {FeesClaimed} event.
     function claimFees() external returns (uint256 ethClaimed);
 
-    /**
-     * @notice Calculate claimable amount for benefactor without claiming
-     * @dev Read-only version of claimFees() for UI/integration queries
-     *      Should return total proportional share (not delta)
-     *
-     * @param benefactor Address to query
-     * @return Amount of ETH claimable by this benefactor (total, not delta)
-     */
+    /// @dev Returns the fees {claimFees} would pay `benefactor` now.
     function calculateClaimableAmount(address benefactor) external view returns (uint256);
 
     // ========== Share Queries ==========
 
-    /**
-     * @notice Get benefactor's total historical contribution
-     * @dev Used for leaderboards and "bragging rights"
-     *      This is cumulative lifetime contribution, never decreases
-     *
-     * @param benefactor Address to query
-     * @return Total ETH contributed by this benefactor (all-time)
-     */
+    /// @dev Returns `benefactor`'s lifetime contribution in ETH, which never decreases.
     function getBenefactorContribution(address benefactor) external view returns (uint256);
 
-    /**
-     * @notice Get benefactor's current share balance
-     * @dev Shares represent proportional ownership of vault fees
-     *      Share units are vault-specific (not standardized)
-     *      Used for calculating fee claims: (accumulatedFees × shares) ÷ totalShares
-     *
-     * @param benefactor Address to query
-     * @return Share balance in vault-specific units
-     */
+    /// @dev Returns `benefactor`'s shares, in vault-specific units.
     function getBenefactorShares(address benefactor) external view returns (uint256);
 
     // ========== Vault Info ==========
 
-    /**
-     * @notice Get vault implementation type identifier
-     * @dev Used by governance for classification and risk assessment
-     *      Examples: "UniswapV4LP", "AaveYield", "CurveStable"
-     *      Must be non-empty string
-     *
-     * @return Vault type identifier (human-readable string)
-     */
+    /// @dev Returns the non-empty vault type identifier governance classifies the vault by.
     function vaultType() external view returns (string memory);
 
-    /**
-     * @notice Get vault description for frontend display
-     * @dev Human-readable description of vault strategy and purpose
-     *      Examples:
-     *      - "Full-range liquidity provision on Uniswap V4 with auto-compounding"
-     *      - "Low-risk stable yield via Aave ETH lending"
-     *      - "Curve stablecoin pools with minimal impermanent loss"
-     *
-     * @return Vault description (1-2 sentences)
-     */
+    /// @dev Returns a human-readable description of the vault's strategy.
     function description() external view returns (string memory);
 
-    /**
-     * @notice Get total accumulated fees in vault
-     * @dev Represents total ETH available for benefactor claims
-     *      Increases when yield is generated, decreases when fees claimed
-     *
-     * @return Total ETH fees accumulated (in wei)
-     */
+    /// @dev Returns the ETH fees held for benefactor claims.
     function accumulatedFees() external view returns (uint256);
 
-    /**
-     * @notice Get total shares issued across all benefactors
-     * @dev Used in proportional calculations: benefactorShare ÷ totalShares
-     *      Increases when new shares issued during conversions
-     *      May increase when dust is distributed
-     *
-     * @return Total shares across all benefactors (vault-specific units)
-     */
+    /// @dev Returns the shares issued across all benefactors, in vault-specific units.
     function totalShares() external view returns (uint256);
 
     // ========== Capability Discovery ==========
 
-    /**
-     * @notice Check if this vault supports a specific capability
-     * @dev Standard capability identifiers (use keccak256 of these strings):
-     *      - "YIELD_GENERATION"       : Vault generates yield from deposits (LP fees, lending, etc.)
-     *      - "GOVERNANCE"             : Vault provides governance/voting functionality
-     *      - "STAKING_ENFORCEMENT"    : Vault requires/enforces staking on instances
-     *      - "SHARE_TRANSFER"         : Vault supports transferring shares between addresses
-     *      - "MULTI_ASSET"            : Vault accepts multiple asset types (not just ETH)
-     *      - "BENEFACTOR_DELEGATION"  : Vault supports benefactor fee delegation
-     *
-     * @param capability keccak256 hash of the capability string
-     * @return True if this vault supports the capability
-     */
+    /// @dev Returns whether the vault supports `capability`, the `keccak256` of a capability name such as
+    /// "YIELD_GENERATION", "GOVERNANCE", "STAKING_ENFORCEMENT", "SHARE_TRANSFER", "MULTI_ASSET" or
+    /// "BENEFACTOR_DELEGATION".
     function supportsCapability(bytes32 capability) external view returns (bool);
 
     // ========== Policy & Compliance ==========
 
-    /**
-     * @notice Get vault's current policy requirements
-     * @dev Returns encoded policy data specific to vault type.
-     *      Empty bytes means no requirements (permissive vault).
-     *      Frontends decode this for display; instances use validateCompliance() instead.
-     *
-     *      Example policies by vault type:
-     *      - UniswapV4LP: empty bytes (no requirements)
-     *      - Staking vault: abi.encode(minStakeRatio, lockDuration)
-     *      - DAO vault: abi.encode(minVotingPower, quorumThreshold)
-     *
-     * @return Encoded policy data (vault-specific format)
-     */
+    /// @dev Returns the vault's policy, ABI-encoded in a vault-specific format; empty bytes means none.
     function currentPolicy() external view returns (bytes memory);
 
-    /**
-     * @notice Check if an instance meets this vault's requirements
-     * @dev Generic compliance check — replaces vault-type-specific validation.
-     *      Vaults with no requirements should always return true.
-     *      Called by instances before claiming fees or performing restricted actions.
-     *
-     * @param instance Address of the project instance to validate
-     * @return True if the instance is compliant with vault requirements
-     */
+    /// @dev Returns whether `instance` meets the vault's requirements; always true for a vault with none.
     function validateCompliance(address instance) external view returns (bool);
 
-    /**
-     * @notice Emitted when vault policy parameters change
-     * @param key Policy parameter identifier (e.g., keccak256("MIN_STAKE_RATIO"))
-     * @param value New value for the parameter (encoded, vault-specific)
-     */
+    /// @dev Emitted when the policy parameter `key` changes to the encoded `value`.
     event VaultPolicyUpdated(bytes32 indexed key, bytes value);
 
     // ========== Benefactor Delegation ==========
 
-    /**
-     * @notice Set a delegate to receive claimed fees on behalf of this benefactor
-     * @dev Only callable by the benefactor itself (the instance contract).
-     *      Setting delegate to address(0) removes delegation (fees go to caller).
-     *      The delegate is a fee-routing target, not a share transfer.
-     *
-     * @param delegate Address to receive fees on behalf of caller
-     */
+    /// @dev Routes the caller's claimed fees to `delegate`; `address(0)` removes the delegation. The
+    /// delegate receives fees and holds no shares.
     function delegateBenefactor(address delegate) external;
 
-    /**
-     * @notice Get the delegate for a benefactor
-     * @dev Returns the benefactor's own address if no delegation is set.
-     *
-     * @param benefactor Address to query
-     * @return Delegate address (or benefactor itself if no delegation)
-     */
+    /// @dev Returns `benefactor`'s delegate, or `benefactor` itself when none is set.
     function getBenefactorDelegate(address benefactor) external view returns (address);
 
-    /**
-     * @notice Batch claim fees for multiple benefactors as their delegate
-     * @dev Caller must be the registered delegate for every benefactor in the array.
-     *      Processes claims for each benefactor and sends one lump-sum ETH transfer
-     *      to the caller (delegate) at the end.
-     *
-     * @param benefactors Array of benefactor addresses to claim for
-     * @return totalClaimed Total ETH claimed across all benefactors
-     */
+    /// @dev Claims fees for each of `benefactors`, all of which MUST name the caller as delegate, and pays
+    /// the caller the total in one transfer. Returns the total.
     function claimFeesAsDelegate(address[] calldata benefactors) external returns (uint256 totalClaimed);
 }

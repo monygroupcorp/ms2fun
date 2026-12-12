@@ -6,40 +6,15 @@ import { IHooks } from "v4-core/interfaces/IHooks.sol";
 
 /**
  * @title HookAddressMiner
- * @notice Utility library for computing CREATE2 salts that produce valid Uniswap v4 hook addresses
- * @dev Uniswap v4 encodes hook permissions in the hook contract address. This library helps
- *      find salts that produce addresses with the required permission bits set.
- *
- * CRITICAL: Uniswap v4's validateHookPermissions() requires an EXACT match:
- *   - Required flags MUST be set
- *   - All other flags MUST NOT be set
- *
- * Hook Permission Bits (from Hooks.sol):
- *   BEFORE_INITIALIZE_FLAG = 1 << 13
- *   AFTER_INITIALIZE_FLAG = 1 << 12
- *   BEFORE_ADD_LIQUIDITY_FLAG = 1 << 11
- *   AFTER_ADD_LIQUIDITY_FLAG = 1 << 10
- *   BEFORE_REMOVE_LIQUIDITY_FLAG = 1 << 9
- *   AFTER_REMOVE_LIQUIDITY_FLAG = 1 << 8
- *   BEFORE_SWAP_FLAG = 1 << 7
- *   AFTER_SWAP_FLAG = 1 << 6
- *   BEFORE_DONATE_FLAG = 1 << 5
- *   AFTER_DONATE_FLAG = 1 << 4
- *   BEFORE_SWAP_RETURNS_DELTA_FLAG = 1 << 3
- *   AFTER_SWAP_RETURNS_DELTA_FLAG = 1 << 2
- *   AFTER_ADD_LIQUIDITY_RETURNS_DELTA_FLAG = 1 << 1
- *   AFTER_REMOVE_LIQUIDITY_RETURNS_DELTA_FLAG = 1 << 0
- *
- * For UniAlignmentV4Hook, we need:
- *   - BEFORE_SWAP_FLAG = 0x80 (1 << 7) — dynamic LP fee override + the ETH-specified fee take
- *   - AFTER_SWAP_FLAG = 0x40 (1 << 6) — the ETH-unspecified fee take
- *   - BEFORE_SWAP_RETURNS_DELTA_FLAG = 0x08 (1 << 3) — that fee settles on the SPECIFIED currency
- *   - AFTER_SWAP_RETURNS_DELTA_FLAG = 0x04 (1 << 2) — that fee settles on the UNSPECIFIED currency
- *   - Combined: 0xCC
- *   - All other flags must be 0
+ * @notice Computes CREATE2 salts whose addresses carry exactly the Uniswap v4 hook permission bits a hook needs.
+ * @dev Note:
+ *      - v4 encodes hook permissions in the low 14 bits of the hook address, and the hook constructor's
+ *        `validateHookPermissions()` requires an exact match: required flags set, every other flag clear.
+ *      - UniAlignmentV4Hook needs BEFORE_SWAP (dynamic LP fee and the specified-side fee take), AFTER_SWAP
+ *        (the unspecified-side take) and both swap RETURNS_DELTA flags: `0xCC`.
  */
 library HookAddressMiner {
-    /// @notice All possible hook permission flags combined (bits 0-13)
+    /// @dev Every hook permission flag combined, bits 0-13.
     uint160 constant ALL_HOOK_FLAGS = uint160(
         Hooks.BEFORE_INITIALIZE_FLAG | Hooks.AFTER_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG
             | Hooks.AFTER_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG | Hooks.AFTER_REMOVE_LIQUIDITY_FLAG
@@ -48,53 +23,36 @@ library HookAddressMiner {
             | Hooks.AFTER_ADD_LIQUIDITY_RETURNS_DELTA_FLAG | Hooks.AFTER_REMOVE_LIQUIDITY_RETURNS_DELTA_FLAG
     ); // = 0x3FFF (bits 0-13)
 
-    /// @notice Hook flags for UniAlignmentV4Hook
-    /// beforeSwap (bit 7) + afterSwap (bit 6) + beforeSwapReturnDelta (bit 3) + afterSwapReturnDelta (bit 2)
+    /// @dev The UniAlignmentV4Hook flags: beforeSwap, afterSwap, beforeSwapReturnDelta, afterSwapReturnDelta.
     uint160 constant ULTRA_ALIGNMENT_HOOK_FLAGS = uint160(
         Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG
             | Hooks.AFTER_SWAP_RETURNS_DELTA_FLAG
     ); // = 0xCC
 
-    /// @notice Flags that must NOT be set for UniAlignmentV4Hook
+    /// @dev Flags that MUST NOT be set on a UniAlignmentV4Hook address.
     uint160 constant ULTRA_ALIGNMENT_FORBIDDEN_FLAGS = ALL_HOOK_FLAGS ^ ULTRA_ALIGNMENT_HOOK_FLAGS;
 
-    /// @notice Absolute ceiling on the iterations a single mine may perform.
-    /// @dev The runaway bound, not the operating bound. It applies to the offset-less `mineSalt`
-    ///      overload, which scans `0 .. MAX_ITERATIONS` for the fixed vectors the tests pin. Production
-    ///      callers use the offset-taking overload, whose scan length is `SCAN_WINDOW`.
-    ///      `SCAN_WINDOW <= MAX_ITERATIONS` is a library invariant asserted in the tests.
+    /// @dev Iteration ceiling of the offset-less {mineSalt}, which scans `0 .. MAX_ITERATIONS`.
+    ///
+    ///      Note: `SCAN_WINDOW <= MAX_ITERATIONS` is a library invariant asserted in the tests.
     uint256 constant MAX_ITERATIONS = 250_000;
 
-    /// @notice Iterations a single offset-scanning mine performs before reverting `NoValidSaltFound`.
-    /// @dev Sized to fit inside a 30M-gas block alongside the rest of a graduation, so an unlucky search
-    ///      ends in a cheap named revert that a retry with a fresh window can recover from, rather than
-    ///      an out-of-gas.
+    /// @dev Iterations one offset-scanning {mineSalt} performs before reverting `NoValidSaltFound`.
     ///
-    ///      `HookAddressMinerGas.t.sol` measures ~182 gas/iteration, so 100,000 iterations cost ~18.2M
-    ///      gas; with the init-code hash, the CREATE2 deploy and the rest of graduation an attempt lands
-    ///      near 22M against the 30M limit. A 14-bit exact-flag constraint such as 0xCC is hit with
-    ///      probability 2^-14 per iteration, so a window misses with probability
-    ///      (1 - 2^-14)^100000 ~= 2.2e-3 and two independent attempts miss with probability ~5e-6.
-    ///      The failure is retryable because the offset varies per attempt (see
-    ///      `mineSalt(...,startOffset)`), so a second transaction scans different salts.
+    ///      Note: Sized so a graduation that mines fits a 30M-gas block (~182 gas/iteration, measured in
+    ///      `HookAddressMinerGas.t.sol`). A window misses a 14-bit exact match with probability ~2.2e-3,
+    ///      and a retry with a fresh offset scans different salts.
     uint256 constant SCAN_WINDOW = 100_000;
 
-    /// @notice Error when no valid salt found within iteration limit
+    /// @dev No salt in the scanned range yields an address with exactly `requiredFlags`.
     error NoValidSaltFound(uint256 iterations, uint160 requiredFlags);
 
-    /// @notice Error when computed address doesn't match expected
+    /// @dev The address {verifySalt} computes differs from `expected`.
     error AddressMismatch(address expected, address actual);
 
-    /**
-     * @notice Find a CREATE2 salt that produces a hook address with EXACTLY the required permission bits
-     * @dev The address must have requiredFlags set AND must NOT have any other hook flags set
-     * @param deployer The factory contract that will deploy the hook (CREATE2 deployer)
-     * @param initCodeHash The keccak256 hash of the hook's creation bytecode + constructor args
-     * @param requiredFlags The permission bits that must be set in the resulting address
-     * @param forbiddenFlags The permission bits that must NOT be set in the resulting address
-     * @return salt A bytes32 salt value that produces a valid hook address
-     * @return predictedAddress The address that will be deployed with this salt
-     */
+    /// @dev Returns the first salt in `0 .. MAX_ITERATIONS` whose CREATE2 address from `deployer` and
+    ///      `initCodeHash` has every `requiredFlags` bit set and no `forbiddenFlags` bit, and that address.
+    ///      Reverts `NoValidSaltFound` if there is none.
     function mineSalt(address deployer, bytes32 initCodeHash, uint160 requiredFlags, uint160 forbiddenFlags)
         internal
         pure
@@ -103,19 +61,11 @@ library HookAddressMiner {
         return _mineRange(deployer, initCodeHash, requiredFlags, forbiddenFlags, 0, MAX_ITERATIONS);
     }
 
-    /**
-     * @notice Find a CREATE2 salt as above, scanning a `SCAN_WINDOW`-long run of salts that begins at
-     *         `startOffset` instead of always beginning at zero.
-     * @dev The search is a pure function of `(deployer, initCodeHash, requiredFlags, forbiddenFlags)`,
-     *      all fixed for a given hook parameterization, so a zero-offset mine that does not fit in a
-     *      block fails identically on every retry. Varying the offset makes a retry a different search;
-     *      the factory derives it from block entropy.
-     *
-     *      Any salt whose address carries exactly the required bits is equally acceptable: the offset
-     *      changes which valid address is found, never whether it is valid. The hook constructor's
-     *      `validateHookPermissions()` is the on-chain check on the flags.
-     * @param startOffset First salt to try. The scan covers `startOffset .. startOffset + SCAN_WINDOW`.
-     */
+    /// @dev As {mineSalt}, scanning `startOffset .. startOffset + SCAN_WINDOW`.
+    ///
+    ///      Note: The search is otherwise a pure function of fixed hook parameters, so a zero-offset miss
+    ///      fails identically on every retry; the factory derives `startOffset` from block entropy. The
+    ///      offset changes which valid address is found, never whether it is valid.
     function mineSalt(
         address deployer,
         bytes32 initCodeHash,
@@ -126,11 +76,8 @@ library HookAddressMiner {
         return _mineRange(deployer, initCodeHash, requiredFlags, forbiddenFlags, startOffset, SCAN_WINDOW);
     }
 
-    /**
-     * @notice Scan `[startOffset, startOffset + window)` for a salt whose CREATE2 address carries exactly
-     *         the required permission bits, reverting `NoValidSaltFound` if the window is exhausted.
-     * @dev Shared body of both `mineSalt` overloads.
-     */
+    /// @dev Returns the first salt in `[startOffset, startOffset + window)` with exactly the required bits,
+    ///      and its address. Reverts `NoValidSaltFound` if the window is exhausted. Body of both {mineSalt}s.
     function _mineRange(
         address deployer,
         bytes32 initCodeHash,
@@ -143,21 +90,16 @@ library HookAddressMiner {
         uint256 forbidden = forbiddenFlags;
         uint256 found;
 
-        // A salt is a full bytes32, so `startOffset + window` can exceed uint256. Unchecked addition
-        // would wrap the end below the start and the scan would cover nothing; saturating the end at
-        // type(uint256).max keeps the scan short at the top of the range but never empty or wrapped.
-        // With a keccak-derived offset the case is unreachable in practice.
+        // `startOffset + window` can exceed uint256; the end saturates at type(uint256).max, so the scan
+        // is never empty or wrapped.
         uint256 end;
         unchecked {
             end = startOffset + window;
         }
         if (end < startOffset) end = type(uint256).max;
 
-        // The 85-byte CREATE2 preimage (0xff ++ deployer ++ salt ++ initCodeHash) is laid out once in
-        // fixed memory above the free-memory pointer, and each iteration rewrites only the salt word
-        // before hashing in place. Nothing is allocated in the loop, so per-iteration cost is constant
-        // and the mine is O(n). Salts and addresses equal the `computeAddress(deployer, bytes32(i), ...)`
-        // form, which the tests assert.
+        // The 85-byte CREATE2 preimage (0xff ++ deployer ++ salt ++ initCodeHash) is laid out once above
+        // the free-memory pointer; each iteration rewrites only the salt word, so the loop allocates nothing.
         assembly ("memory-safe") {
             let ptr := mload(0x40)
             mstore(add(ptr, 0x40), initCodeHash)
@@ -180,14 +122,7 @@ library HookAddressMiner {
         if (found == 0) revert NoValidSaltFound(end - startOffset, requiredFlags);
     }
 
-    /**
-     * @notice Find a salt specifically for UniAlignmentV4Hook deployment
-     * @dev Ensures address has ONLY beforeSwap, afterSwap, and afterSwapReturnDelta flags set
-     * @param deployer The hook factory address
-     * @param initCodeHash The keccak256 of hook creation code + constructor args
-     * @return salt Valid salt for deployment
-     * @return predictedAddress The hook address that will be created
-     */
+    /// @dev Returns {mineSalt} for exactly the UniAlignmentV4Hook flags, `ULTRA_ALIGNMENT_HOOK_FLAGS`.
     function mineSaltForUniAlignmentHook(address deployer, bytes32 initCodeHash)
         internal
         pure
@@ -196,20 +131,11 @@ library HookAddressMiner {
         return mineSalt(deployer, initCodeHash, ULTRA_ALIGNMENT_HOOK_FLAGS, ULTRA_ALIGNMENT_FORBIDDEN_FLAGS);
     }
 
-    /**
-     * @notice Compute the CREATE2 address for a given deployer, salt, and init code hash
-     * @param deployer The contract deploying via CREATE2
-     * @param salt The CREATE2 salt
-     * @param initCodeHash The keccak256 of the init code (creation code + constructor args)
-     * @return The predicted deployment address
-     */
-    /// @dev Derives the address in fixed scratch memory: the 85-byte CREATE2 preimage
-    ///      (0xff ++ deployer ++ salt ++ initCodeHash) is written above the free-memory pointer and hashed
-    ///      in place, leaving the pointer untouched. This keeps `mineSalt` linear in its iteration
-    ///      count: `abi.encodePacked` allocates a fresh buffer per call, and EVM memory is never
-    ///      reclaimed, so a loop of such calls grows quadratically. The preimage is byte-for-byte the
-    ///      `abi.encodePacked` form, asserted by a differential test (`HookAddressMinerGas.t.sol`)
-    ///      over a large sample of triples, including zero and max values.
+    /// @dev Returns the CREATE2 address of `initCodeHash` deployed by `deployer` with `salt`.
+    ///
+    ///      Note: Hashes the preimage in scratch memory above the free-memory pointer, leaving the pointer
+    ///      untouched, so {mineSalt} stays linear where `abi.encodePacked` would allocate per call.
+    ///      `HookAddressMinerGas.t.sol` asserts it equals the `abi.encodePacked` form.
     function computeAddress(address deployer, bytes32 salt, bytes32 initCodeHash) internal pure returns (address addr) {
         assembly ("memory-safe") {
             let ptr := mload(0x40)
@@ -222,58 +148,26 @@ library HookAddressMiner {
         }
     }
 
-    /**
-     * @notice Check if an address has EXACTLY the required flags (and no forbidden flags)
-     * @param addr The address to check
-     * @param requiredFlags Flags that MUST be set
-     * @param forbiddenFlags Flags that must NOT be set
-     * @return True if address has exactly the required flags
-     */
+    /// @dev Returns whether `addr` has every `requiredFlags` bit set and no `forbiddenFlags` bit.
     function hasExactFlags(address addr, uint160 requiredFlags, uint160 forbiddenFlags) internal pure returns (bool) {
         uint160 addrFlags = uint160(addr);
-        // Required flags must all be set
         bool hasRequired = (addrFlags & requiredFlags) == requiredFlags;
-        // Forbidden flags must all be unset
         bool noForbidden = (addrFlags & forbiddenFlags) == 0;
         return hasRequired && noForbidden;
     }
 
-    /**
-     * @notice Check if an address has the required permission flags set
-     * @dev WARNING: This only checks if flags ARE set, not if other flags are unset
-     * @param addr The address to check
-     * @param flags The required permission bits
-     * @return True if all required flags are set in the address
-     */
+    /// @dev Returns whether `addr` has every `flags` bit set; other bits are not checked.
     function hasRequiredFlags(address addr, uint160 flags) internal pure returns (bool) {
         return uint160(addr) & flags == flags;
     }
 
-    /**
-     * @notice Check if an address is valid for UniAlignmentV4Hook
-     * @dev Checks that ONLY beforeSwap, afterSwap, and afterSwapReturnDelta flags are set
-     * @param addr The address to validate
-     * @return True if the address has exactly the right flags for UniAlignmentV4Hook
-     */
+    /// @dev Returns whether `addr` carries exactly the UniAlignmentV4Hook flags.
     function isValidUniAlignmentHookAddress(address addr) internal pure returns (bool) {
         return hasExactFlags(addr, ULTRA_ALIGNMENT_HOOK_FLAGS, ULTRA_ALIGNMENT_FORBIDDEN_FLAGS);
     }
 
-    /**
-     * @notice Compute the init code hash for UniAlignmentV4Hook
-     * @param creationCode The type(UniAlignmentV4Hook).creationCode
-     * @param poolManager The IPoolManager address
-     * @param vault The UniAlignmentVault address
-     * @param weth The WETH address
-     * @param owner The hook owner address
-     * @param benefactor The fixed project instance the hook credits
-     * @param hookFeeBips The hook fee in basis points
-     * @param initialLpFeeRate The initial LP fee rate
-     * @param masterRegistry The registry the hook reads to learn that `vault` has been retired
-     * @param poolToken The alignment token that must be `currency1` of the pool the hook serves
-     * @param poolTickSpacing The tick spacing of the pool the hook serves
-     * @return The keccak256 hash of the full init code
-     */
+    /// @dev Returns the keccak256 of `creationCode` followed by the ABI-encoded UniAlignmentV4Hook
+    ///      constructor arguments, in the constructor's order.
     function computeInitCodeHash(
         bytes memory creationCode,
         address poolManager,
@@ -306,13 +200,7 @@ library HookAddressMiner {
         );
     }
 
-    /**
-     * @notice Verify a salt produces the expected address (sanity check)
-     * @param deployer The CREATE2 deployer
-     * @param salt The salt to verify
-     * @param initCodeHash The init code hash
-     * @param expectedAddress The address we expect
-     */
+    /// @dev Reverts `AddressMismatch` unless `salt` deploys `initCodeHash` from `deployer` at `expectedAddress`.
     function verifySalt(address deployer, bytes32 salt, bytes32 initCodeHash, address expectedAddress) internal pure {
         address computed = computeAddress(deployer, salt, initCodeHash);
         if (computed != expectedAddress) {
@@ -320,11 +208,7 @@ library HookAddressMiner {
         }
     }
 
-    /**
-     * @notice Get human-readable description of flags in an address
-     * @param addr The hook address to analyze
-     * @return A struct with boolean flags for each permission
-     */
+    /// @dev Returns the hook permissions encoded in `addr`.
     function decodeFlags(address addr) internal pure returns (Hooks.Permissions memory) {
         uint160 flags = uint160(addr);
         return Hooks.Permissions({

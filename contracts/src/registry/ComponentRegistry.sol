@@ -7,10 +7,10 @@ import { IComponentRegistry } from "./interfaces/IComponentRegistry.sol";
 /**
  * @title ComponentRegistry
  * @notice Protocol-level registry for DAO-approved, user-selectable singleton contracts.
- * @dev Factories consult isApprovedComponent() at instance creation to validate user selections.
- *      First component type: gating modules (tag = keccak256("gating")).
- *      UUPS upgradeable. Owner is the DAO via Timelock.
- *      Revocation blocks new instance creation only — existing instances are unaffected.
+ * @dev Note:
+ *      - Factories check a user's selection with {isApprovedForTag} at instance creation.
+ *      - UUPS upgradeable; the owner is the DAO through a Timelock.
+ *      - Revocation blocks new instance creation only; existing instances are unaffected.
  */
 contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
     // ============ Custom Errors ============
@@ -26,7 +26,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
     /// @notice Whether a component is currently approved.
     mapping(address => bool) public isApproved;
 
-    /// @notice Off-chain category tag per component (e.g. keccak256("gating")).
+    /// @notice Category tag per component (e.g. keccak256("gating")), checked by {isApprovedForTag}.
     mapping(address => bytes32) public componentTag;
 
     /// @notice Human-readable label per component for frontend display.

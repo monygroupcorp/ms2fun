@@ -2,20 +2,15 @@
 pragma solidity ^0.8.20;
 
 /// @notice Protocol-level registry for DAO-approved, user-selectable singleton contracts.
-/// @dev Factories consult this at instance creation time to validate component selections.
-///      Components are registered with an opaque tag (e.g. keccak256("gating")) for off-chain
-///      filtering and a human-readable name for frontend display.
-///      Type semantics live in factories and interfaces — the registry is type-agnostic.
+/// @dev Each component carries an opaque tag (e.g. keccak256("gating")) and a display name. Type semantics
+///      live in factories and interfaces, so the registry is type-agnostic.
 interface IComponentRegistry {
     event ComponentApproved(address indexed component, bytes32 indexed tag, string name);
     event ComponentRevoked(address indexed component);
 
     // ── DAO-only mutations ─────────────────────────────────────────────────────
 
-    /// @notice Approve a component for factory use.
-    /// @param component The contract address to whitelist.
-    /// @param tag       Opaque category tag, e.g. keccak256("gating").
-    /// @param name      Human-readable label for frontends.
+    /// @notice Approve `component` for factory use under category `tag`, with display label `name`.
     function approveComponent(address component, bytes32 tag, string calldata name) external;
 
     /// @notice Revoke a previously approved component. Does not affect existing deployed instances.
@@ -27,9 +22,8 @@ interface IComponentRegistry {
     function isApprovedComponent(address component) external view returns (bool);
 
     /// @notice Returns true if the component is currently approved AND was approved under `tag`.
-    /// @dev Tag-scoped guard: an approved component only passes the slot whose tag it carries.
-    ///      Factories use this to stop a right-approved / wrong-typed module from being selected
-    ///      in the wrong slot (e.g. a liquidity deployer passed as a gating module).
+    /// @dev Factories use it so an approved module cannot fill a slot of another type (e.g. a liquidity
+    ///      deployer passed as a gating module).
     function isApprovedForTag(address component, bytes32 tag) external view returns (bool);
 
     // ── Frontend enumeration ──────────────────────────────────────────────────

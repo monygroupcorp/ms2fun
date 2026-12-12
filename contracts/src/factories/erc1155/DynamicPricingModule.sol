@@ -7,8 +7,10 @@ import { IDynamicPricingModule } from "./interfaces/IDynamicPricingModule.sol";
 
 /// @title DynamicPricingModule
 /// @notice Exponential pricing math for ERC1155 LIMITED_DYNAMIC editions.
-///         Extracted from ERC1155Instance to avoid inlining rpow into every deployed instance.
-///         Deploy once, approve in ComponentRegistry, set as factory default.
+///
+/// @dev Note:
+/// - A separate singleton so `rpow` is not inlined into every ERC1155 instance. Approved in
+///   ComponentRegistry and set as the factory default.
 contract DynamicPricingModule is Ownable, IDynamicPricingModule {
     using FixedPointMathLib for uint256;
 

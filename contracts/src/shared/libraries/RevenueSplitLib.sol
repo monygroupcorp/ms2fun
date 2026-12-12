@@ -6,13 +6,10 @@ pragma solidity ^0.8.20;
 ///         and for mint settlement alike; `carveAllowance` + `splitGraduation` = graduation with an
 ///         optional tithed creator carve.
 library RevenueSplitLib {
-    /// @notice A vaultType that matches neither the liquidity nor the yield set is a deploy-config
-    ///         error and reverts loud rather than being settled against silently.
+    /// @dev `vaultType` is in neither the liquidity nor the yield set.
     error UnknownVaultFamily(string vaultType);
 
-    // Precomputed keccak of the recognized vaultType() literals. The strings are compile-time
-    // constants, so hashing them once as `constant`s avoids recomputing three keccaks on every
-    // settlement call in `isLiquidityFamily`.
+    // Hashes of the recognized vaultType() literals, matched by `isLiquidityFamily`.
     bytes32 private constant _HASH_UNISWAP_V4_LP = keccak256(bytes("UniswapV4LP"));
     bytes32 private constant _HASH_ZAMM_LP = keccak256(bytes("ZAMMLP"));
     bytes32 private constant _HASH_AAVE_ENDOWMENT = keccak256(bytes("AaveEndowment"));
@@ -23,10 +20,7 @@ library RevenueSplitLib {
         uint256 remainder; // creator/LP share
     }
 
-    /// @notice The split, 1/19/80 — 1% protocol, 19% vault (the community tithe), 80% remainder to the
-    ///         creator or the LP. Every family takes it, on graduation and on mint settlement alike;
-    ///         it does not vary with anything.
-    /// @dev Protocol = amount / 100 (floor), vault = amount * 19 / 100 (floor),
+    /// @dev Splits `amount` 1/19/80: protocol = amount / 100, vault = amount * 19 / 100 (both floored),
     ///      remainder = amount - protocol - vault (absorbs rounding dust).
     function split(uint256 amount) internal pure returns (Split memory s) {
         s.protocolCut = amount / 100;
@@ -34,13 +28,8 @@ library RevenueSplitLib {
         s.remainder = amount - s.protocolCut - s.vaultCut;
     }
 
-    /// @notice Classify an alignment vault's `vaultType()` string into its revenue-split family.
-    /// @dev Liquidity set = {"UniswapV4LP","ZAMMLP"}; yield set = {"AaveEndowment"}.
-    ///      keccak256 over the UTF-8 bytes is an exact, collision-free string match. An unrecognized
-    ///      vaultType reverts `UnknownVaultFamily` — an unknown family is a deploy-config error caught
-    ///      loud, never silently defaulted.
-    /// @param vaultType The vault's self-reported `vaultType()`.
-    /// @return liquidityFamily True for the liquidity set, false for the yield set; reverts otherwise.
+    /// @dev Returns true if `vaultType` is in the liquidity set {"UniswapV4LP","ZAMMLP"}, false if in the
+    ///      yield set {"AaveEndowment"}. Reverts {UnknownVaultFamily} otherwise, never defaulting.
     function isLiquidityFamily(string memory vaultType) internal pure returns (bool liquidityFamily) {
         bytes32 h = keccak256(bytes(vaultType));
         if (h == _HASH_UNISWAP_V4_LP || h == _HASH_ZAMM_LP) {
@@ -54,8 +43,7 @@ library RevenueSplitLib {
 
     // ── Graduation carve-out ───────────────────────────────────────────────────
 
-    /// @notice Progressive-bracket parameters for the creator carve allowance (income-tax shape,
-    ///         inverted: the RATE falls as the raise grows). Owner-tunable at the factory.
+    /// @dev Bracket parameters for the creator carve allowance; the rate falls as the raise grows.
     struct BracketParams {
         uint256 b1; // first bracket upper bound (wei), e.g. 4 ether
         uint256 b2; // second bracket upper bound (wei), >= b1, e.g. 20 ether
@@ -89,20 +77,12 @@ library RevenueSplitLib {
         }
     }
 
-    /// @notice Graduation payout priority stack:
-    ///         protocol 1% of raise → vault 19% of raise → pool up to `minPoolEth` floor →
-    ///         tithed carve (80 creator / 19 vault / 1 protocol) → remainder to pool.
-    /// @dev Vault + protocol are computed on the FULL raise (alignment not dilutable); the carve
-    ///      comes only out of the LP 80. The pool floor is a carve-CLAMP, never a gate: when the
-    ///      LP share can't reach the floor the carve is squeezed (to zero if needed) and the pool
-    ///      takes everything — this function never reverts on a thin raise.
-    /// @dev PRECONDITION: with `minPoolEth = 0` this lib's own clamp only guarantees
-    ///      `carve <= lp` — the pool can be starved to zero. `carveEth` MUST already be clamped to
-    ///      the pool floor by the caller (as `ERC404Factory.effectiveCarveEth` does), OR a real
-    ///      `minPoolEth` must be passed here. Passing a raw (unclamped) carve request with
-    ///      `minPoolEth = 0` lets the carve consume the full LP 80 and starve the pool. Deployers pass
-    ///      the factory's already-clamped carve with `minPoolEth = 0`, so the real floor lives in the
-    ///      factory.
+    /// @dev Splits `raise` 1/19/80, then carves up to `carveEth` out of the LP 80, leaving at least
+    ///      `minPoolEth` for the pool, and tithes the carve 80 creator / 19 vault / 1 protocol. Never reverts:
+    ///      a thin raise squeezes the carve, to zero if needed.
+    ///
+    ///      Note: With `minPoolEth = 0` the carve can take the whole LP 80, so `carveEth` MUST already be
+    ///      clamped by the caller (as `ERC404Factory.effectiveCarveEth` does) or a real floor passed.
     function splitGraduation(uint256 raise, uint256 carveEth, uint256 minPoolEth)
         internal
         pure

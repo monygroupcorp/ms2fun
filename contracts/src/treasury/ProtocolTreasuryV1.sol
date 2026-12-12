@@ -6,14 +6,13 @@ import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
 
 /**
  * @title ProtocolTreasuryV1
- * @notice UUPS upgradeable treasury that receives protocol revenue from all sources.
- * @dev Lean revenue sink: `deposit(Source)` / `receive()` in, owner-gated `withdraw*` out, plus
- *      revenue-by-source views. Tracks per-source receipts and an aggregate withdrawn total.
- *
- *      The storage layout is slot-locked to the deployed UUPS proxy: unused slots are held as
- *      `deprecated_*` placeholders and must not be reordered or removed. Slot 2 co-hosts
- *      `_initialized` (packed at byte 20); its address placeholder must stay a same-size `address`
- *      so `_initialized` does not shift. Protocol-owned liquidity lives in `ProtocolOwnedLiquidityV1`.
+ * @notice UUPS treasury that receives protocol revenue from every source.
+ * @dev Note:
+ *      - Revenue enters through `deposit(Source)` or `receive()` (tagged OTHER), is tracked per source,
+ *        and leaves only through the owner-gated `withdraw*` functions.
+ *      - The storage layout is slot-locked to the deployed proxy: the `deprecated_*` placeholders MUST NOT
+ *        be reordered, removed or resized.
+ *      - Protocol-owned liquidity lives in `ProtocolOwnedLiquidityV1`.
  */
 contract ProtocolTreasuryV1 is SafeOwnableUUPS {
     // ============ Custom Errors ============

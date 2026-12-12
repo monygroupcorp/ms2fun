@@ -29,11 +29,9 @@ interface IDeployBondEscrow {
     function postBond(address instance, address creator) external payable;
 }
 
-/// @dev The curve-span calling convention this factory drives. `preset.curveComputer` is registry-gated
-///      under the `curve_computer` tag; the factory scales the curve to a bonding span it computes here
-///      — full supply, less the liquidity reserve, less the free-mint allocation — so the span the curve
-///      is designed against and the cap the instance enforces are one value. Declared locally (as with
-///      IDeployBondEscrow) to keep the shared ICurveComputer surface untouched.
+/// @dev The curve-span calling convention this factory drives: the curve is scaled to the bonding span
+///      computed here, so the span the curve is designed against and the cap the instance enforces are
+///      one value. Declared locally to keep the shared ICurveComputer surface untouched.
 interface ICurveSpanComputer {
     function computeCurveParamsFromBondingSupply(
         uint256 maxBondingSupply,
@@ -44,10 +42,13 @@ interface ICurveSpanComputer {
 
 /**
  * @title ERC404Factory
- * @notice Deploys and registers ERC404 bonding token instances.
- *         Single responsibility: validate → deploy via CREATE3 → register.
- *         Protocol fees flow directly to treasury — no custody.
- *         Bonding curve params are derived from LaunchManager presets.
+ * @notice Validates, deploys through CREATE3 and registers ERC404 bonding token instances.
+ * @dev Note:
+ *      - Holds no ETH: creation ETH goes to the treasury, and a deploy bond to `deployBondEscrow`.
+ *      - Bonding curve params are derived from `LaunchManager` presets.
+ *      - Each instance is sealed onto the carve terms standing at its create; the carve setters reach
+ *        only later creates.
+ *      - Only PROTOCOL_ROLE sets protocol levers; the role moves only through {transferProtocolRole}.
  */
 contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
     uint256 public constant PROTOCOL_ROLE = _ROLE_0; // 1 << 0 = 1
@@ -84,16 +85,12 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         uint16 declaredMaxAllowanceBps;
     }
 
-    /// @notice Metadata-resolution stack config (ADR-0006/0007). Empty (resolver == address(0)) = feature off.
-    /// @dev `resolver` is what the instance's METADATA_RESOLVER slot points at — a MetadataResolverRouter
-    ///      (then `childResolvers` is its ordered list) or a single resolver module (then childResolvers
-    ///      empty). `overlay`/`tier` are the concrete module addresses to seal per-instance config on
-    ///      (address(0) = skip that module). Everything is registry-validated, wired once, then frozen.
-    /// @dev `tiers` is the single source of truth for Token Tiers. The creator supplies the economic
-    ///      ladder once and the factory derives every id range from it, sealing the instance's ladder
-    ///      (`initTierBands`) and the resolver's art table (`initBands`) from the same derived ranges,
-    ///      so the two tables cannot describe different ids. Non-empty is required whenever `tier` is
-    ///      set: a tier module wired with no ladder is an instance whose tier ops are permanent no-ops.
+    /// @dev Metadata-resolution stack config; empty (`resolver == address(0)`) leaves the feature off.
+    ///      `resolver` is the instance's METADATA_RESOLVER target: a MetadataResolverRouter over
+    ///      `childResolvers`, or a single resolver module. `overlay`/`tier` name the modules to seal on.
+    ///
+    ///      Note: `tiers` is the single source of Token Tiers: the instance's ladder and the resolver's art
+    ///      table are sealed from the same derived ranges, so they cannot disagree. Required when `tier` is set.
     struct MetadataConfig {
         address resolver; // instance modules[METADATA_RESOLVER] target
         address[] childResolvers; // router's ordered children (empty if no router)
@@ -135,11 +132,8 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
     address public deployBondEscrow;
 
     // ── Graduation-carve params ───────────────────────────────────────────────
-    // These are the terms a create is made under. An instance is sealed onto the values standing at its
-    // own create (`_carveTermsOf`, written in `createInstance`), and `effectiveCarveEth` resolves
-    // against that seal rather than the live values. The pair below is the current regime: what the
-    // next create is sealed onto and what the wizard previews, never a term a deployed collection is
-    // exposed to.
+    // The terms the next create is sealed onto (`_carveTermsOf`) and the wizard previews. A deployed
+    // collection reads its own seal, never these.
 
     /// @notice Minimum ETH the LP pool must keep at graduation. A carve clamp, never a
     ///         graduation gate: thin raises still graduate, the floor only eats carve headroom.
@@ -148,12 +142,10 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
     RevenueSplitLib.BracketParams internal _carveBrackets =
         RevenueSplitLib.BracketParams({ b1: 4 ether, b2: 20 ether, r1: 5000, r2: 2500, r3: 1000 });
 
-    /// @notice Hard ceiling on `setMinPoolEth`, 4× the 1 ETH default.
-    /// @dev    The floor eats carve headroom out of the LP's 80% share, so a floor of F leaves nothing
-    ///         to carve until a raise clears `F / 0.8`. At this ceiling that dead band ends at 5 ETH;
-    ///         with an unbounded floor there is no raise size at which every carve stops being zero.
-    ///         The seal protects collections that already exist; this bounds what the protocol may
-    ///         offer the next one.
+    /// @dev Hard ceiling on `setMinPoolEth`, 4× the 1 ETH default.
+    ///
+    ///      Note: The floor eats carve headroom out of the LP's 80% share, so a floor of F zeroes every
+    ///      carve on raises below `F / 0.8`; this ceiling ends that dead band at 5 ETH.
     uint256 public constant MAX_MIN_POOL_ETH = 4 ether;
 
     /// @dev The carve terms one instance was created under. Flattened rather than holding a nested
@@ -196,10 +188,8 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
     error UnapprovedVault();
     error NameAlreadyTaken();
     error FreeMintAllocationExceedsNftCount();
-    /// @notice The free-mint allocation, in tokens, exceeds the supply left after the liquidity reserve,
-    ///         so the bonding cap `maxSupply - liquidityReserve - allocation·unit` would be negative.
-    ///         Stricter than `FreeMintAllocationExceedsNftCount` (`allocation >= nftCount`): it refuses
-    ///         every allocation that could produce an underflowing cap at the first buy or sell.
+    /// @dev The free-mint allocation exceeds the supply left after the liquidity reserve, which would make
+    ///      the bonding cap `maxSupply - liquidityReserve - allocation·unit` underflow.
     error FreeMintAllocationExceedsBondingCap();
     error UnapprovedLiquidityDeployer();
     error UnapprovedGatingModule();
@@ -259,10 +249,8 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         super.revokeRoles(user, roles);
     }
 
-    /// @dev Same invariant from the holder's side. `grantRoles` refuses to grant PROTOCOL_ROLE, so
-    ///      renouncing it would destroy every protocol lever — treasury, escrow, WETH, fee, pool floor
-    ///      and carve bracket — for every address including the owner, with no way back. The role moves
-    ///      only via `transferProtocolRole`, which hands it on rather than dropping it.
+    /// @dev Refuses to renounce PROTOCOL_ROLE: {grantRoles} cannot restore it, so renouncing would destroy
+    ///      every protocol lever. The role moves only through {transferProtocolRole}.
     function renounceRoles(uint256 roles) public payable override {
         if (roles & PROTOCOL_ROLE != 0) revert ProtocolRoleNotTransferable();
         super.renounceRoles(roles);
@@ -283,7 +271,7 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         return _createInstance(params, metadataURI, liquidityDeployer, gatingModule, freeMint, emptyMeta);
     }
 
-    /// @notice Create an instance and wire a metadata-resolution stack (ADR-0006/0007) in the same tx.
+    /// @notice Create an instance and wire a metadata-resolution stack in the same tx.
     /// @param metadataConfig Resolver pointer + router children + sealed band/overlay config.
     ///        Empty (resolver == address(0)) leaves the instance with no metadata augmentation.
     function createInstance(
@@ -339,11 +327,8 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         if (params.owner == address(0)) revert InvalidOwner();
         if (params.vault == address(0)) revert VaultRequired();
         if (params.vault.code.length == 0) revert VaultMustBeContract();
-        // Registry-gate the alignment vault at create. The 19% graduation vaultCut (the
-        // CULT-alignment tithe) must only flow to a vault the master registry has
-        // registered/alignment-validated — a code.length check alone lets the tithe be redirected
-        // to an unregistered contract. Vaults are not componentRegistry components; the authority
-        // is masterRegistry.isVaultRegistered (as in migrateVault's registry gate).
+        // Only a master-registry-registered vault may receive the 19% graduation tithe; a code-length
+        // check alone would let it be redirected. Vaults are not componentRegistry components.
         if (!masterRegistry.isVaultRegistered(params.vault)) revert UnapprovedVault();
         if (params.declaredMaxAllowanceBps > 10000) revert InvalidDeclaredMaxAllowance();
 
@@ -381,16 +366,10 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         if (params.stakingModule != address(0)) {
             ERC404BondingInstance(payable(instance)).initializeStaking(params.stakingModule);
         }
-        // Gating module is attached at create (see _deployAndInitialize); its config is authored
-        // post-create by the owner via the module's own typed setter. The factory threads no gating
-        // config at create — the generic gating slot must not bake in any one module's config shape.
-        // The metadata-resolution stack has its own wiring path, separate from gatingModule.
-        // Empty config (resolver == address(0)) = feature off.
+        // Empty metadata config (resolver == address(0)) = feature off.
         _wireMetadata(instance, metadataConfig);
-        // Seal the carve terms this collection is created under. `declaredMaxAllowanceBps` is written
-        // once with no setter, so the creator's ceiling is immutable; the seal fixes the two inputs
-        // the ceiling is measured against, so a later `setMinPoolEth` cannot move the economics of a
-        // collection already on chain.
+        // Seal the terms `declaredMaxAllowanceBps` is measured against, so a later `setMinPoolEth` or
+        // `setCarveBrackets` cannot move this collection's economics.
         _sealCarveTerms(instance);
         emit DeclaredMaxAllowance(instance, params.declaredMaxAllowanceBps);
         emit InstanceCreated(instance, params.owner, params.name, params.symbol, params.vault);
@@ -400,29 +379,18 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
     ///      are registry-validated; the instance slot + router list + band table + overlay config are
     ///      each wired exactly once here, then frozen (sealed mechanism — no owner setter).
     function _wireMetadata(address instance, MetadataConfig memory cfg) private {
-        // A ladder is only consumed under a wired `cfg.tier`, and only when the metadata feature is
-        // on — so a non-empty `tiers` with either pointer unset would be silently discarded: the
-        // create succeeds, the creator's ladder never reaches an instance, and the seal is create-only.
-        // Checked above the feature-off return, because `resolver == address(0)` is one of the two
-        // ways to drop it.
+        // A ladder is consumed only under a wired `cfg.tier` with the feature on; reject one that would be
+        // silently dropped. Checked before the feature-off return, since `resolver == address(0)` drops it.
         if (cfg.tiers.length != 0 && (cfg.resolver == address(0) || cfg.tier == address(0))) revert InvalidBand();
 
         if (cfg.resolver == address(0)) return; // feature off
 
-        // Mirror of the empty-ladder rejection below. A TIER-tagged module is resolver-family, so it can
-        // reach the metadata chain through the resolver slot or a router child with `cfg.tier` unset —
-        // and on that path neither `initTierBands` nor `initBands` runs. The instance then carries a
-        // tier resolver over an empty `tierBands`, which the instance's gas short-circuit reads as "opted
-        // out of tiers": every tier op is a permanent no-op, and the create-only seal cannot repair it.
-        // Component tags are exclusive (one tag per component), so this rejects exactly the TIER family
-        // members: a router, a resolver or an overlay in either position is unaffected, and a TIER module
-        // with `cfg.tier` set is the ordinary tiered path. `InvalidBand` for the same reason as below —
-        // the module is approved; what is invalid is wiring it with no band ladder behind it.
+        // An untiered create must not wire a TIER module anywhere in the chain: it would sit over an empty
+        // `tierBands`, which the instance reads as "opted out of tiers", and the create-only seal cannot
+        // repair it. Component tags are exclusive, so this rejects exactly the TIER family.
         bool untiered = cfg.tier == address(0);
 
-        // Resolver slot accepts any resolver-family module (a MetadataResolverRouter or a single
-        // resolver/overlay/tier module used directly), matching the MetadataConfig docstring. The
-        // family check rejects a gating/staking/liquidity module in the slot.
+        // The resolver slot accepts any resolver-family module and rejects gating/staking/liquidity ones.
         if (!_isApprovedResolverFamily(cfg.resolver)) revert UnapprovedResolver();
         if (untiered && componentRegistry.isApprovedForTag(cfg.resolver, FeatureUtils.TIER)) revert InvalidBand();
         ERC404BondingInstance(payable(instance)).initModule(METADATA_RESOLVER, cfg.resolver);
@@ -441,23 +409,16 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         if (cfg.tier != address(0)) {
             if (!componentRegistry.isApprovedForTag(cfg.tier, FeatureUtils.TIER)) revert UnapprovedResolver();
 
-            // The tier module must sit in the resolution chain this create is sealing — either as the
-            // resolver itself or as one of the router children wired above. `cfg.tier` only names where
-            // the band art is sealed; it wires nothing. A tier module outside the chain is sealed with a
-            // full art table that no `tokenURI` lookup can reach, while the economic ladder is written
-            // onto the instance — so the bands mint, price and burn as tiers but render as ordinary
-            // ids. That is the mirror of the empty-ladder state rejected just below, and like it the
-            // seal is create-only.
+            // The tier module must be in the chain this create seals (the resolver or a router child):
+            // outside it, the bands mint and burn as tiers but render as ordinary ids.
             bool tierInChain = cfg.tier == cfg.resolver;
             for (uint256 i = 0; !tierInChain && i < cfg.childResolvers.length; i++) {
                 tierInChain = cfg.childResolvers[i] == cfg.tier;
             }
             if (!tierInChain) revert InvalidBand();
 
-            // A tier module with no ladder produces an instance whose `tierBands` is empty, which the
-            // instance's gas short-circuit reads as "opted out of tiers" — mintUp/mintDown/escrow and
-            // the burn-safety hook all become permanent no-ops, and the ladder seal is create-only.
-            // That state must not be constructible.
+            // A tier module with no ladder leaves `tierBands` empty, which makes every tier op a
+            // permanent no-op; that state must not be constructible.
             if (cfg.tiers.length == 0) revert InvalidBand();
 
             // Derive every id range once, then seal the ladder and the art table from the same list.
@@ -478,31 +439,14 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         }
     }
 
-    /// @dev Derive the Token Tiers id ranges from the creator's ladder, and return them in both shapes:
-    ///      the instance's economic `TierBand[]` and the resolver's art `Band[]`. One derivation, two
-    ///      consumers, so the art table and the ladder cannot disagree.
+    /// @dev Derives the Token Tiers id ranges from `tiers` once and returns them as the instance's
+    ///      `TierBand[]` and the resolver's `Band[]`. Bands pack contiguously from `idLimit + 1`, each
+    ///      `min(count, idLimit / weight)` ids, `count == 0` meaning the maximum. Reverts `InvalidBand` on
+    ///      a zero-size tier and `BandIdOverflow` when an `idEnd` exceeds `uint32`.
     ///
-    ///      Geometry: `idLimit = maxSupply / unit` is the ordinary id ceiling (the same value the
-    ///      instance's `initTierBands` recomputes for its own bound). Bands pack contiguously ascending
-    ///      from `idLimit + 1`, so every band id is above the ordinary space and unreachable by DN404's
-    ///      auto-mint. Each tier's size is `min(count, idLimit / weight)`, with `count == 0` meaning
-    ///      the maximum — a caller asking for more than the coin supply could back is clamped, not
-    ///      rejected, while a smaller `count` is an intentional scarce tier.
-    ///
-    ///      All arithmetic is `uint256` and every range is rejected before narrowing. Bands pack above
-    ///      `idLimit`, and DN404 permits an `idLimit` as high as `0xfffffffe`, so a derived `idEnd` can
-    ///      exceed `uint32` on a large supply. A bare `uint32(...)` cast would truncate silently and
-    ///      wrap the band back down into the ordinary id space — handing auto-mintable ids to the tier
-    ///      path and sealing a band other than the one derived here. So `idEnd > type(uint32).max`
-    ///      reverts `BandIdOverflow` before any assignment into `TierBand`'s `uint32` fields. This is
-    ///      the only uint32 rejection in the system: at the seal the bound is structural (the `idEnd`
-    ///      field is itself `uint32`). `idEnd >= idStart` always, so checking `idEnd` alone covers the
-    ///      whole range.
-    ///
-    ///      `weight == 0` is caught by the zero-size rule rather than by a bare division: `idLimit / 0`
-    ///      would panic (0x12) before the seal could raise `InvalidBand`. The `weight >= 2` and
-    ///      strictly-increasing rules live only in the seal; a second copy of a money-code invariant
-    ///      can drift.
+    ///      Note: DN404 allows an `idLimit` up to `0xfffffffe`, so a derived `idEnd` can exceed `uint32`,
+    ///      and a bare cast would wrap the band into the ordinary id space. The `weight >= 2` and
+    ///      increasing-weight rules live only in the instance's `initTierBands`.
     function _deriveTierBands(address instance, TierSpec[] memory tiers)
         private
         view
@@ -535,10 +479,8 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         }
     }
 
-    /// @dev Resolver-family membership: an approved component tagged RESOLVER, OVERLAY, or TIER.
-    ///      The resolver slot and its child resolvers accept any of these (a router or a single
-    ///      resolver/overlay/tier module used directly). Membership is composed here in the factory
-    ///      (over three tag-scoped registry reads) so the registry stays type-agnostic.
+    /// @dev Returns whether `component` is approved under RESOLVER, OVERLAY or TIER. Composed here so the
+    ///      registry stays type-agnostic.
     function _isApprovedResolverFamily(address component) private view returns (bool) {
         return componentRegistry.isApprovedForTag(component, FeatureUtils.RESOLVER)
             || componentRegistry.isApprovedForTag(component, FeatureUtils.OVERLAY)
@@ -563,15 +505,11 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
 
         uint256 unit = preset.unitPerNFT * 1e18;
         uint256 maxSupply = params.nftCount * unit;
-        // The reserve is computed on the full supply — the basis the instance uses for its stored
-        // `liquidityReserve` (ERC404BondingInstance.initialize) and for the graduation reserve — so
-        // this value and the instance's are identical.
+        // On the full supply, the same basis the instance stores its `liquidityReserve` on.
         uint256 liquidityReserve = (maxSupply * preset.liquidityReserveBps) / 10000;
         uint256 allocationTokens = freeMint.allocation * unit;
-        // One bonding cap, defined once. The free-mint allocation is removed once, from the full
-        // supply after the reserve — the same expression `buyBonding`/`sellBonding` enforce as their cap.
-        // An allocation larger than the post-reserve supply is refused here rather than producing a cap
-        // that underflows at the first trade.
+        // The bonding cap, defined once: the same expression `buyBonding`/`sellBonding` enforce. An
+        // allocation larger than the post-reserve supply is refused rather than underflowing at first trade.
         if (allocationTokens > maxSupply - liquidityReserve) revert FreeMintAllocationExceedsBondingCap();
         uint256 maxBondingSupply = maxSupply - liquidityReserve - allocationTokens;
         ERC404BondingInstance.BondingParams memory bonding = ERC404BondingInstance.BondingParams({
@@ -579,9 +517,8 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
             unit: unit,
             liquidityReserveBps: preset.liquidityReserveBps,
             declaredMaxAllowanceBps: params.declaredMaxAllowanceBps,
-            // The curve raises `targetETH` across exactly the bonding cap the instance enforces, so a
-            // fully-sold curve reaches its endpoint. The free-mint allocation is deducted only in
-            // `maxBondingSupply` above, so it is not removed a second time on a different basis.
+            // The curve raises `targetETH` across exactly the cap the instance enforces, so a fully-sold
+            // curve reaches its endpoint.
             curve: ICurveSpanComputer(preset.curveComputer)
                 .computeCurveParamsFromBondingSupply(maxBondingSupply, preset.targetETH, preset.liquidityReserveBps)
         });
@@ -596,12 +533,9 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         bytes32 create3Salt = CreateXSalt.permissioned(address(this), msg.sender, params.salt);
         instance = ICreateX(CREATEX).deployCreate3(create3Salt, proxyCreationCode);
 
-        // The DN404 mirror is deployed here, not inside the instance: `new` is a CREATE, so the
-        // mirror's ~3.1KB of creation code would otherwise sit inline in the instance's runtime
-        // bytecode, and the instance is the contract against the EIP-170 limit. Deployer is
-        // `address(this)`, which is what `_initializeDN404` links with (`caller()`). It is constructed
-        // inline at the call site: clone + initialize are atomic within this function, so no external
-        // caller can supply a clone's mirror.
+        // The DN404 mirror is deployed here, not by the instance, so its creation code stays out of the
+        // instance's runtime under EIP-170. `_initializeDN404` links it with `caller()`, this factory; clone
+        // and initialize are atomic, so no outside caller can supply a mirror.
         ERC404BondingInstance(payable(instance))
             .initialize(
                 params.owner,
@@ -621,11 +555,8 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
                     weth: weth
                 })
             );
-        // `metadataURI` is the create call's collection URI — the string handed to
-        // `masterRegistry.registerInstance` in `_createInstance` — and lands in the instance's ERC-7572
-        // `contractURI`, so the instance and the registry hold the same copy. `params.tokenBaseURI` is
-        // the per-token base for `tokenURI` and goes to the instance's `metadataURI`. Two arguments,
-        // two slots, two meanings.
+        // `metadataURI` is the collection URI the registry also holds and becomes the instance's ERC-7572
+        // `contractURI`; `params.tokenBaseURI` is the per-token base and becomes its `metadataURI`.
         ERC404BondingInstance(payable(instance))
             .initializeMetadata(params.name, params.symbol, params.styleUri, params.tokenBaseURI, metadataURI);
         ERC404BondingInstance(payable(instance)).initializeFreeMint(freeMint.allocation, freeMint.scope);
@@ -664,8 +595,7 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
 
     /// @notice Set the graduation pool floor for later creates. A carve clamp only — it never blocks
     ///         graduation, and never reaches a collection that already exists.
-    /// @dev    Bounded at `MAX_MIN_POOL_ETH`: an unbounded floor is a one-call zeroing of the carve on
-    ///         every raise below it.
+    /// @dev    Reverts `MinPoolEthTooHigh` above `MAX_MIN_POOL_ETH`.
     function setMinPoolEth(uint256 _minPoolEth) external onlyRoles(PROTOCOL_ROLE) {
         if (_minPoolEth > MAX_MIN_POOL_ETH) revert MinPoolEthTooHigh();
         minPoolEth = _minPoolEth;
@@ -676,12 +606,8 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
     ///         Collections already deployed keep the brackets sealed at their own create.
     function setCarveBrackets(RevenueSplitLib.BracketParams calldata p) external onlyRoles(PROTOCOL_ROLE) {
         if (p.b1 > p.b2 || p.r1 > 10000 || p.r2 > 10000 || p.r3 > 10000) revert InvalidBracketParams();
-        // The first bracket's rate carries every ladder: with the monotonicity guard below, `r1 == 0`
-        // forces r2 and r3 to zero too, and an all-zero ladder is an allowance of zero on every raise —
-        // the carve switched off wholesale under a setter meant to tune its shape. Turning the carve
-        // off is a decision about what the protocol offers creators, so it is not reachable as a
-        // bracket tune. r2 and r3 may reach zero: a ladder that tapers to nothing on the largest
-        // raises is an ordinary regime.
+        // `r1 == 0` would force every rate to zero under the monotonicity guard, switching the carve off;
+        // that is not a bracket tune. r2 and r3 may taper to zero.
         if (p.r1 == 0) revert InvalidBracketParams();
         // Marginal rate must fall (or hold) as the raise grows — the income-tax-inverted shape
         // (r1 >= r2 >= r3). Stops a PROTOCOL_ROLE holder inverting it so larger raises carve a
@@ -707,18 +633,12 @@ contract ERC404Factory is OwnableRoles, ReentrancyGuard, IFactory {
         return _carveTermsFor(instance);
     }
 
-    /// @notice Effective creator-carve ETH for a graduation. Called by instances at graduation (and by
-    ///         their previewCarve view) — the bracket/floor math lives here because the DN404 instance
-    ///         has no EIP-170 headroom.
-    /// @dev effective = min(request, allowance(raise) × declaredMax / 10000, headroom above the
-    ///      pool floor). The floor is a carve clamp, never a graduation gate.
-    /// @dev The terms come from `msg.sender`'s own seal, not from the live values. The caller of record
-    ///      is the instance itself — both call sites are `ICarveParamsSource(factory).effectiveCarveEth`
-    ///      from inside the instance — so the seal needs no argument threaded through the instance and
-    ///      costs it no storage, which keeps it under EIP-170. Any other caller (an
-    ///      off-chain preview with no `from`, a wizard quote for a collection that does not exist yet)
-    ///      has no seal and gets the current terms, which is the right answer for a create that has not
-    ///      happened.
+    /// @notice Effective creator-carve ETH for a graduation, called by instances (and their `previewCarve`),
+    ///         since the instance has no EIP-170 headroom for the bracket math.
+    /// @dev Returns `min(request, allowance(raise) × declaredMax / 10000, headroom above the pool floor)`.
+    ///
+    ///      Note: Terms come from `msg.sender`'s own seal, so the instance threads no argument and stores
+    ///      nothing. Any other caller (a preview, a wizard quote) has no seal and gets the current terms.
     function effectiveCarveEth(uint256 raise, uint256 declaredMaxBps, uint256 carveRequestBps)
         external
         view

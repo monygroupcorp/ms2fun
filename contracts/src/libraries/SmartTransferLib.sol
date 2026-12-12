@@ -20,10 +20,8 @@ library SmartTransferLib {
     /// @dev Reverts when both ETH transfer and WETH fallback fail.
     error SmartTransferFailed(address to, uint256 amount);
 
-    /// @notice Transfer ETH to `to`, falling back to WETH if the direct transfer fails.
-    /// @param to     Recipient address.
-    /// @param amount Amount of ETH (in wei) to transfer.
-    /// @param weth   Address of the canonical WETH contract on this chain.
+    /// @notice Transfer `amount` wei to `to`, falling back to the chain's WETH at `weth` if the direct
+    ///         transfer fails.
     function smartTransferETH(address to, uint256 amount, address weth) internal {
         if (amount == 0) return;
 

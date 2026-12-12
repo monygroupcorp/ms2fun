@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-// ── Standard lifecycle state constants ────────────────────────────────────────
-// The recommended standard states. Instance types SHOULD use these where applicable
-// and MAY define additional bytes32 states. Any bytes32 value is valid, so indexers
-// must handle unknown states gracefully.
-
 // ── Standard instance type constants ──────────────────────────────────────────
 // Used by instanceType() — the on-chain source of truth for instance type.
 
 bytes32 constant TYPE_ERC404 = keccak256("erc404");
 bytes32 constant TYPE_ERC1155 = keccak256("erc1155");
 bytes32 constant TYPE_ERC721 = keccak256("erc721");
+
+// ── Standard lifecycle state constants ────────────────────────────────────────
+// Instance types SHOULD use these where they apply and MAY define other bytes32 states.
 
 bytes32 constant STATE_NOT_STARTED = keccak256("not-started"); // Deployed, not open
 bytes32 constant STATE_MINTING = keccak256("minting"); // Accepting mints / open editions
@@ -23,36 +21,19 @@ bytes32 constant STATE_ENDED = keccak256("ended"); // Permanently closed
 
 /**
  * @title IInstanceLifecycle
- * @notice Standardized lifecycle events for all MS2 instance types.
- * @dev All instance types (ERC404, ERC1155, ERC721) MUST implement.
- *      Enables unified state-based filtering on the discovery page without requiring
- *      instance-type-specific indexer logic.
- *
- *      State is maintained entirely off-chain by the indexer; no on-chain storage tracks
- *      lifecycle. The STATE_* constants above are the recommended standard set; instance
- *      types may emit custom states beyond these.
- *
- *      Indexer integration flow:
- *        1. Discover instances via MasterRegistry.CreatorInstanceAdded events
- *        2. Subscribe to StateChanged across all addresses for state updates
- *        3. Replay StateChanged from each instance's deploy block to bootstrap
+ * @notice Standard lifecycle surface that every MS2 instance type (ERC404, ERC1155, ERC721) MUST implement.
+ * @dev Note:
+ *      - `MasterRegistryV1.registerInstance` calls {instanceType} and reverts on failure or a zero type,
+ *        which makes it the compliance gate.
+ *      - No on-chain storage tracks lifecycle: an indexer finds instances through
+ *        `MasterRegistryV1.CreatorInstanceAdded` and replays {StateChanged} from each deploy block.
+ *      - Any bytes32 is a valid state, so indexers MUST handle states outside the STATE_* set.
  */
 interface IInstanceLifecycle {
-    /**
-     * @notice Returns the type identifier for this instance.
-     * @dev MUST be implemented as a pure function returning a compile-time constant
-     *      (e.g. TYPE_ERC404, TYPE_ERC1155, TYPE_ERC721, or a custom bytes32).
-     *      MasterRegistry calls this during registerInstance — failure reverts registration,
-     *      making it the enforcement gate for IInstanceLifecycle compliance.
-     * @return Bytes32 type identifier matching one of the TYPE_* constants (or custom).
-     */
+    /// @dev Returns the instance's type identifier: a TYPE_* constant or a custom nonzero bytes32.
+    ///      MUST be a pure function returning a compile-time constant.
     function instanceType() external pure returns (bytes32);
 
-    /**
-     * @notice Emitted when the instance transitions to a new lifecycle state.
-     * @param newState The state being entered. Should match a STATE_* constant
-     *        where applicable, but may be any bytes32 for custom states.
-     *        Block timestamp is available from the enclosing block; not duplicated here.
-     */
+    /// @dev Emitted when the instance enters lifecycle state `newState`, a STATE_* constant where one applies.
     event StateChanged(bytes32 indexed newState);
 }

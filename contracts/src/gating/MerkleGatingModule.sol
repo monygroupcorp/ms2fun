@@ -8,30 +8,15 @@ import { Ownable } from "solady/auth/Ownable.sol";
 import { MerkleProofLib } from "solady/utils/MerkleProofLib.sol";
 
 /// @title MerkleGatingModule
-/// @notice Singleton gating module for per-edition, quantity-capped merkle allowlists. Gates BOTH the
-///         free-mint and paid-buy entry points (subject to the instance's GatingScope). State is keyed
-///         by the calling instance address (msg.sender), then by editionId — ERC1155 forwards the real
-///         edition, ERC404 forwards 0 (single curve).
+/// @notice Singleton gating module for per-edition, quantity-capped merkle allowlists, keyed by the
+/// calling instance (`msg.sender`) and then by edition id (ERC404 forwards 0).
 ///
-/// @dev  Leaf construction (byte-identical to app/src/lib/merkle.ts, which keys leaves on
-///       (address, maxQty)):
-///
-///           inner = keccak256(abi.encode(address user, uint256 maxQty))   // 64-byte ABI preimage
-///           leaf  = keccak256(bytes.concat(inner))                        // double-hash (32-byte domain)
-///
-///       Internal nodes use Solady's commutative / sorted-pair keccak (MerkleProofLib). The off-chain
-///       builder sorts leaves and pairs; only the 32-byte root is stored on-chain.
-///
-///       The proof arrives inside `IGatingModule.canMint`'s `bytes calldata data` and decodes to
-///       memory, so verification uses `MerkleProofLib.verify` (the memory variant) rather than
-///       `verifyCalldata`: same algorithm and roots, and a calldata proof array cannot be recovered
-///       from an abi-encoded `bytes` blob.
-///
-///       Tier model: `roots[instance][editionId]` holds one root per tier and `tierOpenTimes` the
-///       matching absolute open timestamps. A single-gate allowlist is one tier. A user provable in
-///       multiple tiers submits the proof for whichever tier grants the most generous maxQty; raising a
-///       user's maxQty via a new root lets a previously-capped user claim the delta. Cumulative claims
-///       per (instance, edition, user) are capped at the proven maxQty.
+/// @dev Note:
+/// - Leaf: `keccak256(bytes.concat(keccak256(abi.encode(user, maxQty))))`, matching
+///   `app/src/lib/merkle.ts`. Internal nodes are Solady's sorted-pair keccak (`MerkleProofLib`).
+/// - Each edition has one root per tier, each with an absolute open time. A user's claims across all
+///   tiers of an edition are capped at the `maxQty` they prove; a new root with a higher `maxQty`
+///   lets them claim the difference.
 contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
     // ── Errors ─────────────────────────────────────────────────────────────────
 
@@ -58,23 +43,20 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
 
     // ── State (keyed by instance = msg.sender) ─────────────────────────────────
 
-    /// @notice True once an instance has authored its first edition config (gates auth on updates).
+    /// @dev True once `instance` has configured its first edition; from then on only its owner configures.
     mapping(address instance => bool) public configured;
-    /// @notice One merkle root per tier, per edition.
+    /// @dev One merkle root per tier, per edition.
     mapping(address instance => mapping(uint256 editionId => bytes32[])) private _roots;
-    /// @notice Absolute unix open timestamp per tier, per edition (parallel to _roots).
+    /// @dev Absolute unix open timestamp per tier, per edition, parallel to `_roots`.
     mapping(address instance => mapping(uint256 editionId => uint256[])) private _tierOpenTimes;
-    /// @notice Cumulative claimed amount per (instance, edition, user), across all tiers of that edition.
+    /// @dev Cumulative claimed amount per (instance, edition, user), across all tiers of that edition.
     mapping(address instance => mapping(uint256 editionId => mapping(address user => uint256))) public claimed;
 
     // ── Configuration ──────────────────────────────────────────────────────────
 
-    /// @notice Configure or update the merkle allowlist for ONE edition of `instance`.
-    /// @dev Initial configuration (first edition ever configured for the instance) may be authored by
-    ///      the factory that registered this specific instance or by the instance owner. The owner
-    ///      path is the usual one: factories attach a gating module without threading its config, so
-    ///      the owner configures it in a follow-up tx. Every later call (further editions, or updates)
-    ///      must come from the instance owner.
+    /// @dev Sets the tier roots and open times of `config.editionId` for `instance`. The first call may
+    /// come from the factory that registered `instance` or from its owner; every later one only from the
+    /// owner. Reverts on a length mismatch, an empty root set or a zero root.
     function configureFor(address instance, MerkleConfig calldata config) external override {
         if (!configured[instance]) {
             if (
@@ -100,12 +82,9 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
 
     // ── IGatingModule ──────────────────────────────────────────────────────────
 
-    /// @dev msg.sender is the calling instance. `openTime` (the edition/bonding open timestamp) is
-    ///      unused here: tier phasing uses absolute `tierOpenTimes` configured directly. The parameter
-    ///      belongs to the shared IGatingModule interface.
-    /// @param data abi.encode(uint256 tierId, uint256 maxQty, bytes32[] proof)
-    ///             tierId: which tier's root to prove against · maxQty: the per-user cap encoded in the
-    ///             leaf · proof: merkle proof for leaf(user, maxQty) against roots[.. ][tierId].
+    /// @dev Allows `user` to mint `amount` of `editionId` for the calling instance if `data`, an
+    /// `abi.encode(tierId, maxQty, proof)`, proves `(user, maxQty)` in an open tier and the claim stays
+    /// within `maxQty`. Never permanent. The interface's `openTime` is unused; tiers carry their own.
     // slither-disable-next-line timestamp
     function canMint(address user, uint256 editionId, uint256 amount, uint256, bytes calldata data)
         external
@@ -127,7 +106,7 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
         permanent = false; // never self-deactivates — allowlist stays enforced
     }
 
-    /// @dev msg.sender is the calling instance. Increments the edition-scoped cumulative claim.
+    /// @dev Adds `amount` to `user`'s cumulative claim on `editionId` of the calling instance.
     function onMint(address user, uint256 editionId, uint256 amount) external override {
         claimed[msg.sender][editionId][user] += amount;
     }

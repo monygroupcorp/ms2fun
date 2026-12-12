@@ -18,17 +18,14 @@ import { IMasterRegistry } from "../master/interfaces/IMasterRegistry.sol";
 
 /**
  * @title ProtocolOwnedLiquidityV1
- * @notice UUPS upgradeable holder of protocol-owned Uniswap V4 liquidity (POL), kept apart from
- *         ProtocolTreasuryV1 so the always-live treasury carries no V4 `unlock` reentrancy surface.
- *         This contract owns its POL positions and the fees it collects.
- * @dev `receivePOL` is gated to registered instances; a registered instance calls it at graduation
- *      to stand up treasury-owned LP. `claimPOLFees` is permissionless (censorship-resistant fee
- *      collection). The V4 `unlock`/callback is this contract's only external interaction surface,
- *      so it is guarded with `nonReentrant`. `withdrawPOL` is the
- *      owner-gated exit for the LP principal: it routes a negative `liquidityDelta` through the same
- *      `unlock` callback the deposit uses, returning principal (plus anything accrued on it) to this
- *      contract. Owner sweeps recovered principal and collected fees out via `withdrawETH` /
- *      `withdrawERC20`.
+ * @notice UUPS holder of protocol-owned Uniswap V4 liquidity (POL) and the fees it collects.
+ * @dev Note:
+ *      - Kept apart from ProtocolTreasuryV1, so the always-live treasury carries no V4 `unlock` reentrancy
+ *        surface.
+ *      - Only a registered instance, or `approvedDeployer` on its behalf, funds a position ({receivePOL}).
+ *      - {claimPOLFees} is permissionless; {withdrawPOL}, {withdrawETH} and {withdrawERC20} are owner-only.
+ *      - The V4 `unlock` callback is the only external interaction surface; every entry to it is
+ *        `nonReentrant`.
  */
 // slither-disable-next-line missing-inheritance
 contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCallback {
@@ -78,14 +75,10 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
     address public weth;
     IMasterRegistry public masterRegistry;
 
-    /// @notice A liquidity-deployer module allowed to fund a registered instance's POL position on
-    ///         that instance's behalf. `address(0)` (the default) disables the bypass entirely; a
-    ///         registered instance calling `receivePOL` for itself is unaffected either way.
-    /// @dev A graduation venue's deployer module is a singleton shared by every instance that
-    ///      graduates through it, so its own address can never be the per-instance key `receivePOL`
-    ///      stores positions under. This lets such a module be `msg.sender` while the position is
-    ///      still keyed, gated and enumerated by the `instance` argument, exactly as a direct call
-    ///      from the instance itself would be.
+    /// @notice A liquidity-deployer module allowed to fund a registered instance's POL position on its
+    ///         behalf; `address(0)` disables the bypass.
+    /// @dev A deployer module is a singleton shared by every instance graduating through it, so the
+    ///      position is keyed, gated and enumerated by the `instance` argument, never by the module.
     address public approvedDeployer;
 
     // ============ POL Position Tracking ============
@@ -104,10 +97,9 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
     /// @notice Cumulative POL fees collected (in wei-equivalents summed across both currencies).
     uint256 public totalPOLFeesCollected;
 
-    /// @dev Whether an instance already has an entry in `polInstances`. `polInstances` is an append-only
-    ///      enumeration with no removal path, and an instance may hold a position more than once over its
-    ///      lifetime (deploy, full `withdrawPOL` exit, re-deploy), so the push is keyed on this flag rather
-    ///      than on the live position. Appended at the end of the layout to stay upgrade-safe.
+    /// @dev Whether an instance is in the append-only `polInstances`. An instance can deploy again after a
+    ///      full {withdrawPOL} exit, so the push is keyed on this flag, not on the live position. Declared
+    ///      last in the layout for upgrade safety.
     mapping(address => bool) internal _polInstanceListed;
 
     // ============ V4 Callback Routing (mirrors UniAlignmentVault pattern) ============
@@ -187,19 +179,12 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
 
     // ============ Protocol-Owned Liquidity ============
 
-    /// @notice Called by a registered instance during graduation to deploy protocol-owned LP, either
-    ///         directly (`msg.sender == instance`) or via an `approvedDeployer` acting on the named
-    ///         instance's behalf.
-    /// @dev The caller (`msg.sender`) must escrow ALL capital for the position IN THIS CALL: the
-    ///      native-currency leg as `msg.value` (which must equal the native amount exactly) and every
-    ///      ERC20/WETH leg pulled from the caller via `transferFrom`. The V4 position is funded strictly
-    ///      from that escrow — never from this contract's shared balance (pooled fees, treasury seeding,
-    ///      or other instances' funds). Any escrow the position does not consume is refunded to the
-    ///      caller, so a `receivePOL` caller can neither drain the shared balance nor leave dust stranded
-    ///      here. The position itself is tracked under `instance`, not under `msg.sender`: a graduation
-    ///      venue's deployer module is one singleton shared by every instance that graduates through it,
-    ///      so its own address could never be the per-instance key.
-    /// @param instance The registered instance this POL position belongs to.
+    /// @notice Deploy protocol-owned LP for the registered `instance` at graduation, called by the instance
+    ///         or by `approvedDeployer` on its behalf.
+    /// @dev The caller escrows all capital in this call: the native leg as exactly `msg.value`, each ERC20
+    ///      leg by `transferFrom`. The position is funded only from that escrow, never from this contract's
+    ///      shared balance, and unconsumed escrow is refunded. Reverts `POLAlreadyDeployed` while the
+    ///      instance holds a live position. Emits {POLPositionDeployed}.
     // slither-disable-next-line reentrancy-benign,reentrancy-events,reentrancy-no-eth,unused-return
     function receivePOL(
         address instance,
@@ -224,15 +209,10 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
         Currency currency0 = poolKey.currency0;
         Currency currency1 = poolKey.currency1;
 
-        // Escrow the caller's capital for THIS deploy. The native leg (address(0)) must arrive as
-        // `msg.value`; each ERC20/WETH leg is pulled from the caller now (not assumed already pooled
-        // here). `msg.value` must equal the native leg exactly — for a token-only pool the native leg
-        // is 0, so any `msg.value` is rejected.
-        //
-        // No ERC20 allowance is granted to the PoolManager: the settle path pays every ERC20 leg with
-        // `IERC20Minimal.transfer` (`CurrencySettler.settle` with `payer == address(this)`, which is how
-        // `_settleDelta` calls it), so an allowance would never be read.
-        // `test_receivePOL_NoPoolManagerAllowance` asserts the deploy succeeds with the allowance at zero.
+        // Escrow the caller's capital: the native leg arrives as `msg.value`, which must equal it exactly
+        // (so a token-only pool rejects any `msg.value`), and each ERC20 leg is pulled now. No PoolManager
+        // allowance is granted: `_settleDelta` pays ERC20 legs by `transfer`
+        // (`test_receivePOL_NoPoolManagerAllowance`).
         uint256 nativeAmount;
         if (currency0.isAddressZero()) {
             nativeAmount = amount0;
@@ -272,9 +252,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
         _polPositions[instance] = POLPosition({
             poolKey: poolKey, tickLower: tickLower, tickUpper: tickUpper, salt: salt, liquidity: liquidity
         });
-        // Enumerate each instance exactly once. A re-deploy after a full exit is permitted by the guard
-        // above (the position's liquidity is back to zero), so the append is conditional on the instance
-        // not already being listed.
+        // Enumerate each instance once; one re-deploying after a full exit is already listed.
         if (!_polInstanceListed[instance]) {
             _polInstanceListed[instance] = true;
             polInstances.push(instance);
@@ -288,10 +266,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
         _refundUnusedEscrow(currency1, amount1, used1);
     }
 
-    /// @dev Return `provided - used` of `currency` to the caller (native via ETH transfer, ERC20 via
-    ///      token transfer). `used` is the amount the V4 position actually pulled and is always
-    ///      `<= provided` (liquidity is sized within the provided amounts), so the subtraction is a
-    ///      no-op when the whole escrow was consumed.
+    /// @dev Returns `provided - used` of `currency` to the caller; a no-op when the escrow was consumed.
     function _refundUnusedEscrow(Currency currency, uint256 provided, uint256 used) internal {
         if (provided <= used) return;
         uint256 refund;
@@ -329,15 +304,10 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
         emit POLFeesCollected(instance, amount0, amount1);
     }
 
-    /// @notice Owner-gated exit for a protocol-owned LP position: burn `liquidity` from the position and
-    ///         bring the underlying principal back to this contract.
-    /// @dev Mirrors the deposit seam: the same `unlock` callback and `_settleDelta`, with a negative
-    ///      `liquidityDelta`. The amounts credited by the burn (principal, plus any fees accrued on the
-    ///      burnt share) are `take`n to this contract, where `withdrawETH` / `withdrawERC20` move them
-    ///      on. Partial withdrawal is supported: the tracked liquidity is reduced by `liquidity` and the
-    ///      position stays readable via `getPolPosition`.
-    /// @param instance The registered instance whose position is being exited.
-    /// @param liquidity Amount of position liquidity to burn; must be non-zero and at most the tracked amount.
+    /// @notice Owner-only exit: burns `liquidity` from `instance`'s position and takes the principal, plus
+    ///         fees accrued on the burnt share, to this contract.
+    /// @dev Reverts `InvalidLiquidityAmount` for zero or more than the tracked liquidity. A partial
+    ///      withdrawal leaves the rest readable through {getPolPosition}. Emits {POLPositionWithdrawn}.
     // slither-disable-next-line reentrancy-benign,reentrancy-events
     function withdrawPOL(address instance, uint128 liquidity)
         external
