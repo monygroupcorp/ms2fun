@@ -117,8 +117,8 @@ test('chain selection defaults to the local fork and refuses an unknown id', () 
   expect(() => resolveActiveChainId('sepolia')).toThrow(/no deployment config/)
 })
 
-test('mainnet resolves to a known chain whose committed record is still the zero placeholder', () => {
+test('mainnet resolves to a known chain whose committed record carries the live deployment', () => {
   expect(addressesForChain(1)).toBeDefined()
-  expect(isChainDeployed(1)).toBe(false)
-  expect(deployBlockForChain(1)).toBe(BigInt(0))
+  expect(isChainDeployed(1)).toBe(true)
+  expect(deployBlockForChain(1)).toBe(BigInt(26_616_827))
 })
