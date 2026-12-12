@@ -46,7 +46,7 @@ interface IZAMMReferenceCheckpoint {
  * @dev UUPS upgradeable. Owner is the protocol Safe/Timelock.
  */
 contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
-    // ── Custom Errors ──
+    // ==== Custom Errors ====
     error InvalidAddress();
     error InvalidTitle();
     error NoAssets();
@@ -71,7 +71,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     error CommunityPayoutAlreadySet();
     error CommunityPayoutNotSet();
 
-    // ── Events ──
+    // ==== Events ====
     /// @notice A caller asked the protocol to deploy a curated vault for `token` under `targetId`.
     /// @dev Declared on the implementation, not `IAlignmentRegistry`: the request surface is an ask, not part
     ///      of the registry's consumed read/write contract. Informational only: it grants no authority and
@@ -122,7 +122,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     ///         Immutable: impl bytecode, not proxy storage.
     address public immutable v4Checkpoint;
 
-    // ── State ──
+    // ==== State ====
     bool private _initialized;
     uint256 public nextAlignmentTargetId;
     mapping(uint256 => AlignmentTarget) public alignmentTargets;
@@ -132,7 +132,7 @@ contract AlignmentRegistryV1 is SafeOwnableUUPS, IAlignmentRegistry {
     mapping(address => uint256[]) public tokenToTargetIds;
     mapping(uint256 => address) public communityPayout;
 
-    // ── Appended storage ──
+    // ==== Appended storage ====
     // Storage is append-only behind the UUPS proxy: new vars go after the last one so every var above keeps
     // its slot. Layout pinned by AlignmentRegistryUpgrade.t.sol.
     mapping(uint256 => mapping(address => AcquireRoute)) internal acquireRoutes;

@@ -94,7 +94,7 @@ contract TokenTierBandResolver is IMetadataResolver, Ownable {
         return bands[inst].length;
     }
 
-    // ── Internal ────────────────────────────────────────────────────────────────
+    // ==== Internal ====
 
     /// @dev Explicit (found, Band) with no idEnd==0 sentinel. O(bands).
     function _bandForId(address inst, uint256 id) internal view returns (bool, Band memory) {
@@ -109,7 +109,7 @@ contract TokenTierBandResolver is IMetadataResolver, Ownable {
         return (false, none);
     }
 
-    // ── IComponentModule self-description (wizard) ──────────────────────────────
+    // ==== IComponentModule self-description (wizard) ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;

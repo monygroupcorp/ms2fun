@@ -95,7 +95,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
 
     string private _metadataURI;
 
-    // ── Alignment-hook type selection ─────────────────────────────────────────
+    // ==== Alignment-hook type selection ====
     /// @notice The alignment-hook type factory selected for graduation pools. `address(0)` (the default)
     ///         means no hook: graduation uses the static `poolFee` with `hooks: address(0)`, an untaxed
     ///         pool. When set, each graduation calls `deployHook` on the factory to mint that pool's
@@ -147,7 +147,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     ///         tick space; the diverted leg fell back to `protocolTreasury` instead.
     event ProtocolOwnedLiquidityFundingSkipped(address indexed instance, uint256 ethAmount);
 
-    // ── Protocol-owned liquidity (owner-settable; OFF by default) ───────────────────────────────
+    // ==== Protocol-owned liquidity (owner-settable; OFF by default) ====
     /// @notice `ProtocolOwnedLiquidityV1` funded from part of the protocol fee leg at graduation.
     ///         `address(0)` (the default) means every graduation's protocol fee goes to
     ///         `protocolTreasury` exactly as it always has.
@@ -898,7 +898,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     /// @notice Accept ETH.
     receive() external payable { }
 
-    // ── IComponentModule ───────────────────────────────────────────────────────
+    // ==== IComponentModule ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;
@@ -909,7 +909,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         emit MetadataURIUpdated(uri);
     }
 
-    // ── Alignment-hook type selection setters (owner-only) ───────────────────
+    // ==== Alignment-hook type selection setters (owner-only) ====
 
     /// @notice Select the alignment-hook type factory used at graduation. `address(0)` = off (an
     ///         untaxed static-fee pool). A non-zero factory makes every later graduation a dynamic-fee

@@ -12,7 +12,7 @@ import { IGlobalMessageRegistry } from "../../registry/interfaces/IGlobalMessage
 import { IGatingModule, GatingScope } from "../../gating/IGatingModule.sol";
 import { IERC404StakingModule } from "../../interfaces/IERC404StakingModule.sol";
 
-// ── Reroll errors (shared by the instance trampoline + the delegatecall Ops) ────────────────────
+// ==== Reroll errors (shared by the instance trampoline + the delegatecall Ops) ====
 // The instance's reroll body lives in ERC404BondingOps (reached by a discard-returndata delegatecall
 // trampoline). Ops reverts with these specific errors; the trampoline discards returndata (a via_ir
 // size cliff forbids bubbling), so a caller sees the generic `RerollFailed()`. The specifics remain
@@ -23,7 +23,7 @@ error TokenAmountMustRepresentNFT();
 error BalanceMismatchAfterReroll();
 error RerollFailed();
 
-// ── Token Tiers errors (shared by the instance seal/trampolines + the delegatecall Ops) ─────────
+// ==== Token Tiers errors (shared by the instance seal/trampolines + the delegatecall Ops) ====
 // Same split as reroll: the tier bodies (`mintUp` / `mintDown`) live in ERC404BondingOps and revert
 // with these specific errors; the instance's discard-returndata trampoline surfaces the generic
 // `TierOpFailed()` (the specifics stay visible in traces). `InvalidBand` is raised by the
@@ -38,12 +38,13 @@ error NotTierZeroId();
 error TierOpFailed();
 error BandIdOverflow();
 
-// ── Escrow release errors — raised by the instance's own `claimReleasedEscrow`, so they surface
-// verbatim (no trampoline in that path).
+// ==== Escrow release errors ====
+// Raised by the instance's own `claimReleasedEscrow`, so they surface verbatim (no trampoline in
+// that path).
 error NothingToClaim();
 error EscrowReleaseFailed();
 
-// ── Value-path errors (shared by the instance + the delegatecall Ops) ───────────────────────────
+// ==== Value-path errors (shared by the instance + the delegatecall Ops) ====
 // The value-path bodies (`claimFreeMint`, `claimAllFees`, `withdrawDust`, `stake`, `unstake`,
 // `claimStakingRewards`) live in ERC404BondingOps and revert with these specific errors; the
 // instance's discard-returndata trampoline surfaces one generic error per entry point (below).
@@ -61,7 +62,7 @@ error StakingModuleNotSet();
 error NothingToWithdraw();
 error WithdrawFailed();
 
-// ── Generic errors surfaced by the value-path trampolines ───────────────────────────────────────
+// ==== Generic errors surfaced by the value-path trampolines ====
 // One per entry point. Returndata is discarded (bubbling triggers the via_ir size cliff), so an
 // Ops-side revert reaches the caller as the generic error for that entry point; the specific error
 // stays visible in traces.
@@ -72,7 +73,7 @@ error StakeFailed();
 error UnstakeFailed();
 error ClaimRewardsFailed();
 
-// ── Config-path errors (shared by the instance + the delegatecall Ops) ──────────────────────────
+// ==== Config-path errors (shared by the instance + the delegatecall Ops) ====
 // The init/admin/setter bodies (`initializeProtocol`, `setMetadataURI`, `setContractURI`,
 // `initializeFreeMint`, `initTierBands`, `initializeStaking`, `initModule`, `setAgentDelegation`,
 // `setAgentDelegationFromFactory`, `setBondingOpenTime`, `setBondingMaturityTime`, `setBondingActive`,
@@ -99,7 +100,7 @@ error CannotActivateAfterLiquidityDeployed();
 error StakingAlreadyActive();
 error NoFeeClaimingVault();
 
-// ── The "no pull-claim model" signal ────────────────────────────────────────────────────────────
+// ==== The "no pull-claim model" signal ====
 // `AlignmentEndowmentVault.claimFees()` is `revert NotSupported()`: an endowment holds a permanent
 // position and never hands ETH back on a pull, so it answers the pull-claim entry point by refusing
 // it. `claimAllFees` skips that revert; `activateStaking` reads it, which needs the selector on
@@ -110,7 +111,7 @@ error NoFeeClaimingVault();
 // by construction — an assertion in `ERC404EndowmentStakingGuard.t.sol` pins them equal.
 error NotSupported();
 
-// ── Bonding schedule bound ──────────────────────────────────────────────────────────────────────
+// ==== Bonding schedule bound ====
 // The longest bonding period `setBondingMaturityTime` will accept, measured from `bondingOpenTime`.
 // The protocol's outer horizon for a creator bond: the `DeployBondEscrow` defaults `maxBondDuration`
 // (180 days) plus `graceDays` (30 days), the two terms its forfeit deadline is built from. Past that
@@ -124,7 +125,7 @@ error NotSupported();
 // each bond at post so no later action moves a deadline already in force.
 uint256 constant MAX_BONDING_DURATION = 210 days;
 
-// ── Generic errors surfaced by the config trampolines ───────────────────────────────────────────
+// ==== Generic errors surfaced by the config trampolines ====
 // One per entry point, with returndata discarded as for the value paths. The ones the factory calls
 // during `createInstance` — `InitProtocolFailed`, `InitFreeMintFailed`, `InitModuleFailed`,
 // `InitStakingFailed` — have their own selectors rather than one shared error, so a failed launch
@@ -144,7 +145,7 @@ error SetBondingMaturityTimeFailed();
 error SetBondingActiveFailed();
 error ActivateStakingFailed();
 
-// ── Graduation errors (raised on the Ops side; surfaced by the instance trampoline) ─────────────
+// ==== Graduation errors (raised on the Ops side; surfaced by the instance trampoline) ====
 // The `deployLiquidity` body lives in `ERC404BondingOps`, so the errors it raises are declared here
 // where both sides compile them. `AlreadyDeployed` and `NoReserve` are importable from
 // `ERC404BondingInstance.sol` by name (it re-imports them). `NothingForPool`: the parity clamp
@@ -252,7 +253,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
     mapping(bytes32 => address) public modules;
     bytes32 internal constant METADATA_RESOLVER = keccak256("metadata.resolver");
 
-    // ── Token Tiers ─────────────────────────────────────────────────────────────────────────────
+    // ==== Token Tiers ====
     // Tiers are coin denominations: a tier-N NFT is exactly one DN404 unit of balance (DN404's
     // `ownedLength == balance / unit` invariant is absolute) plus `(w_N - 1) * unit` of the holder's own
     // coin escrowed in this instance. The escrow is derived from the id's band, never stored per holder.
@@ -289,7 +290,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
     /// @dev Set-once seal flag for `initTierBands`.
     bool internal _tiersSealed;
 
-    // ── Burn-safety escrow release ───────────────────────────────────────────────────────────────
+    // ==== Burn-safety escrow release ====
     // DN404 reconciles NFTs to balance on every debit: `numNFTBurns = _zeroFloorSub(ownedLength,
     // balance / unit)` ids are burned LIFO off the tail of `owned[holder]` (in `_transfer` and
     // `_burn`). That loop knows nothing about bands, so a band NFT can be burned out from under its
@@ -307,7 +308,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
     ///      and keeps `withdrawDust`-style sweeps honest about what this balance already owes.
     uint256 public totalPendingEscrowRelease;
 
-    // ── ERC-7572 collection metadata ─────────────────────────────────────────────────────────────
+    // ==== ERC-7572 collection metadata ====
 
     /// @notice The collection-level metadata URI (ERC-7572): the project's own image/banner/description
     ///         document, the same string the master registry is handed at create. Marketplaces and
@@ -319,11 +320,11 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
     ///         `test/factories/erc404/eip170-diet-gate.sh`).
     string public contractURI;
 
-    // ── Reroll events (emitted by Ops in the instance's context under delegatecall) ─────────────
+    // ==== Reroll events (emitted by Ops in the instance's context under delegatecall) ====
     event RerollInitiated(address indexed user, uint256 tokenAmount, uint256[] exemptedNFTIds);
     event RerollCompleted(address indexed user, uint256 tokensReturned);
 
-    // ── Token Tiers events (emitted by Ops in the instance's context under delegatecall) ─────────
+    // ==== Token Tiers events (emitted by Ops in the instance's context under delegatecall) ====
     event MintedUp(address indexed holder, uint8 indexed tierN, uint256 tierZeroId, uint256 bandId);
     event MintedDown(address indexed holder, uint8 indexed tierN, uint256 bandId, uint256 tierZeroId);
     event TierBandsSealed(uint256 bandCount);
@@ -332,13 +333,13 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
     ///         now claimable by `holder` and the id is back on its band's free list.
     event EscrowReleased(address indexed holder, uint256 indexed bandId, uint256 amount);
 
-    // ── Value-path events (emitted by Ops in the instance's context under delegatecall) ──────────
+    // ==== Value-path events (emitted by Ops in the instance's context under delegatecall) ====
     event FreeMintClaimed(address indexed user);
     event Staked(address indexed user, uint256 amount);
     event Unstaked(address indexed user, uint256 amount, uint256 rewardPaid);
     event StakingRewardsClaimed(address indexed user, uint256 amount);
 
-    // ── Graduation events (emitted by Ops in the instance's context under delegatecall) ──────────
+    // ==== Graduation events (emitted by Ops in the instance's context under delegatecall) ====
     event LiquidityDeployed(address indexed deployer, uint256 amountToken, uint256 amountETH);
 
     /// @notice How graduation sized the pool's coin side and what it did with the rest.
@@ -364,7 +365,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
     ///         creator's declared carve stays distinguishable from the clamp's residue.
     event GraduationEthDiverted(uint256 ethToPool, uint256 excessEth, uint256 creatorCarveEth);
 
-    // ── Config-path events (emitted by Ops in the instance's context under delegatecall) ─────────
+    // ==== Config-path events (emitted by Ops in the instance's context under delegatecall) ====
     event BondingOpenTimeSet(uint256 openTime);
     event BondingMaturityTimeSet(uint256 maturityTime);
     event BondingActiveChanged(bool active);
@@ -372,7 +373,7 @@ abstract contract ERC404BondingStorage is DN404, Ownable, ReentrancyGuard {
     event StakingActivated(address indexed stakingModule);
     event ModuleSet(bytes32 indexed role, address module);
 
-    // ── DN404 unit override (shared: DN404 internals in both the instance and Ops read this) ────
+    // ==== DN404 unit override (shared: DN404 internals in both the instance and Ops read this) ====
     function _unit() internal view override returns (uint256) {
         return unit;
     }

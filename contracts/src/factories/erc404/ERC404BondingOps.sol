@@ -335,7 +335,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         emit MintedDown(msg.sender, uint8(idx + 1), bandId, tierZeroId);
     }
 
-    // ── Token Tiers internals ────────────────────────────────────────────────────────────────────
+    // ==== Token Tiers internals ====
 
     /// @dev Resolve a 1-based tier number to its sealed band.
     function _bandOfTier(uint8 tierN) private view returns (TierBand memory band, uint256 idx) {

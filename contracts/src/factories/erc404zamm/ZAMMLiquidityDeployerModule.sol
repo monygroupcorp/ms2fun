@@ -421,7 +421,7 @@ contract ZAMMLiquidityDeployerModule is ILiquidityDeployerModule, Ownable {
 
     receive() external payable { }
 
-    // ── IComponentModule ───────────────────────────────────────────────────────
+    // ==== IComponentModule ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;

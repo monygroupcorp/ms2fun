@@ -52,7 +52,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
     error InvalidSelection();
     error CommissionUriChanged(); // unlock's uriHash does not match the URI on chain right now
 
-    // ── Pointer encoding ────────────────────────────────────────────────────────
+    // ==== Pointer encoding ====
     uint256 internal constant AUTO = 0;
     uint256 internal constant BASE = 1;
     uint256 internal constant COMMISSION = 2;
@@ -125,7 +125,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         _initializeOwner(msg.sender);
     }
 
-    // ── Auth helpers ──────────────────────────────────────────────────────────
+    // ==== Auth helpers ====
 
     function _onlyInstanceOwner(address inst) internal view {
         if (msg.sender != IOverlayInstance(inst).owner()) revert NotInstanceOwner();
@@ -136,7 +136,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         if (msg.sender != IOverlayInstance(inst).ownerOf(id)) revert NotHolder();
     }
 
-    // ── Factory wiring (set-once) ───────────────────────────────────────────────
+    // ==== Factory wiring (set-once) ====
 
     /// @notice Seed initial collection config. Registered-factory-only, set-once. `autoLatest`
     ///         stays owner-mutable afterward (it is policy, not mechanism — holders keep pin control).
@@ -150,7 +150,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         emit OverlayConfigured(inst, autoLatest_, defaultPayout_);
     }
 
-    // ── Artist writes (owner of the instance) ───────────────────────────────────
+    // ==== Artist writes (owner of the instance) ====
 
     /// @notice Update collection auto-latest policy. Owner-mutable; holders always retain pin.
     function setAutoLatest(address inst, bool v) external {
@@ -188,7 +188,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         emit CommissionSet(inst, id);
     }
 
-    // ── Holder writes (NFT owner) ───────────────────────────────────────────────
+    // ==== Holder writes (NFT owner) ====
 
     /// @notice Pin a version. ptr: 0=AUTO, 1=BASE, 2=COMMISSION, >=3 → wave index (ptr-3).
     function select(address inst, uint256 id, uint256 ptr) external {
@@ -244,7 +244,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         _route(inst, wv.price, wv.payout);
     }
 
-    // ── Payment routing ─────────────────────────────────────────────────────────
+    // ==== Payment routing ====
 
     function _route(address inst, uint256 price, Payout payout) internal {
         if (price == 0) return;
@@ -299,7 +299,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         if (toArtist > 0) SafeTransferLib.forceSafeTransferETH(artist, toArtist);
     }
 
-    // ── Resolution (IMetadataResolver) ──────────────────────────────────────────
+    // ==== Resolution (IMetadataResolver) ====
 
     /// @inheritdoc IMetadataResolver
     function resolve(address inst, uint256 id, address holder) external view override returns (string memory) {
@@ -322,7 +322,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         return _newestEligibleWave(inst, id, holder);
     }
 
-    // ── Eligibility (public views for indexer / UI) ─────────────────────────────
+    // ==== Eligibility (public views for indexer / UI) ====
 
     function commissionVisible(address inst, uint256 id) external view returns (bool) {
         return _commissionVisible(inst, id);
@@ -337,7 +337,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         return waves[inst].length;
     }
 
-    // ── Internal eligibility ────────────────────────────────────────────────────
+    // ==== Internal eligibility ====
 
     function _commissionVisible(address inst, uint256 id) internal view returns (bool) {
         if (bytes(commissionURI[inst][id]).length == 0) return false;
@@ -377,7 +377,7 @@ contract MetadataOverlayModule is IMetadataResolver, Ownable, ReentrancyGuard {
         return IOverlayStakedReader(sm).stakedBalance(inst, holder);
     }
 
-    // ── IComponentModule self-description (wizard) ──────────────────────────────
+    // ==== IComponentModule self-description (wizard) ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;

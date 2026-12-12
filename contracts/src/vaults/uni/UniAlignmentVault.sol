@@ -93,11 +93,11 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
     error InsufficientOutput();
     error AcquirerEthMismatch();
 
-    // ── Anti-DoS constants ────────────────────────────────────────────────
+    // ==== Anti-DoS constants ====
     uint256 public constant MIN_CONTRIBUTION = 0.001 ether;
     uint256 public constant MAX_CONVERSION_PARTICIPANTS = 500;
 
-    // ── Solady ReentrancyGuard slot mirror ────────────────────────────────
+    // ==== Solady ReentrancyGuard slot mirror ====
     // Solady stores address(this) in this slot while a nonReentrant call is active (codesize() when
     // idle), so `sload(_RG_SLOT) == address(this)` means "mid-operation". Compile-time asserted so a
     // Solady change that moves the slot breaks the build instead of silently disabling the check.
@@ -353,7 +353,7 @@ contract UniAlignmentVault is ReentrancyGuard, Ownable, IUnlockCallback, IAlignm
      *      {ReferenceQuote.ReferenceWarming} and returns 0 having converted nothing; retry it later.
      * @return lpPositionValue Total value of LP position added (ethSwapped + tokenReceived), or 0 when warming
      */
-    // ── Internal result structs for convertAndAddLiquidity helpers ──────────────
+    // ==== Internal result structs for convertAndAddLiquidity helpers ====
     struct SwapLPResult {
         uint256 targetTokenReceived;
         uint256 liquidityUnitsAdded;

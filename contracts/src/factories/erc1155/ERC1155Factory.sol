@@ -179,7 +179,7 @@ contract ERC1155Factory is Ownable, ReentrancyGuard, IFactory {
             );
     }
 
-    // ── Admin ─────────────────────────────────────────────────────────────────
+    // ==== Admin ====
 
     /// @notice Set the default dynamic pricing module for new instances.
     ///         address(0) disables dynamic pricing for new deployments.
@@ -204,7 +204,7 @@ contract ERC1155Factory is Ownable, ReentrancyGuard, IFactory {
         emit ProtocolTreasuryUpdated(old, _treasury);
     }
 
-    // ── IFactory ─────────────────────────────────────────────────────────────
+    // ==== IFactory ====
 
     function protocol() external view returns (address) {
         return owner();
@@ -227,7 +227,7 @@ contract ERC1155Factory is Ownable, ReentrancyGuard, IFactory {
         return new bytes32[](0);
     }
 
-    // ── Utilities ────────────────────────────────────────────────────────────
+    // ==== Utilities ====
 
     /// @notice Preview the deterministic address for a given creator + salt.
     /// @dev Salt is bound to the creator (msg.sender at deploy) to prevent front-running.

@@ -170,7 +170,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     ///         post-migrate deposit cannot re-open a dead position.
     bool public migrated;
 
-    // ── Per-benefactor accounting ─────────────────────────────────────────────
+    // ==== Per-benefactor accounting ====
     /// @notice A benefactor's immutable weight in the pooled corpus. Minted at deposit against the pool's
     ///         live price (`totalPrincipal / totalPrincipalShares`) and never burned or rescaled: a
     ///         withdrawal moves the price, not the shares, which is what makes withdrawal O(1) over an
@@ -183,7 +183,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     /// @notice The funding round a benefactor's shares were minted in (see `fundingRound`).
     mapping(address => uint256) public fundingRoundOf;
 
-    // ── Aggregates / accumulator ──────────────────────────────────────────────
+    // ==== Aggregates / accumulator ====
     /// @notice The live principal basis: every wei of principal still in the Aave position. Grows on
     ///         deposit, shrinks only when principal is physically withdrawn (`execute`,
     ///         `releaseCorpusToCommunity`, `migratePosition`) or written down by impairment.
@@ -231,7 +231,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     ///      benefactor's final settlement is computed against.
     mapping(uint256 => uint256) internal _accAtRoundEnd;
 
-    // ── Cumulative stat counters ──────────────────────────────────────────────
+    // ==== Cumulative stat counters ====
     uint256 internal _totalPrincipalCommittedAllTime; // monotonic Σ of all principal ever deposited
     uint256 internal _totalDeployedByTarget; // Σ principal that left the vault on the target's behalf: execute, flushRoundResidue, release
     uint256 internal _totalYieldToCreators; // Σ creator leg routed to the accumulator
@@ -710,11 +710,11 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         if (basis == 0) return;
         if (basis * MIN_SHARE_PRICE_INVERSE >= shares) return;
 
-        // ── Interaction with the trusted position only: the residue leaves Aave. ──
+        // ==== Interaction with the trusted position only: the residue leaves Aave. ====
         uint256 got = _redeem(basis);
         if (got + REDEEM_DUST < basis) revert RedeemShortfall();
 
-        // ── Effects: it is now vault-held corpus, and the basis behind the shares is gone. ──
+        // ==== Effects: it is now vault-held corpus, and the basis behind the shares is gone. ====
         // Not booked in `_totalDeployedByTarget` here: the bookings are made against a departure from the
         // vault, and the residue has left the position but not the vault. `flushRoundResidue` and the
         // release sweep book it when it departs.
@@ -907,7 +907,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         uint256 got = _redeem(value);
         if (got + REDEEM_DUST < value) revert RedeemShortfall();
 
-        // ── Effects (before the arbitrary external call) ──
+        // ==== Effects (before the arbitrary external call) ====
         // Debit the corpus by `got`, what actually left the position, not the requested `value`. The dust
         // (`value − got`) stays in the corpus as still-deployable principal; debiting `value` would orphan
         // it into position-value-above-basis and leak it into the next harvest's yield legs.
@@ -924,7 +924,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         if (data.length >= 4) selector = bytes4(data[:4]);
         emit CapitalDeployed(msg.sender, to, got, selector, block.timestamp);
 
-        // ── Interaction: the arbitrary external call ──
+        // ==== Interaction: the arbitrary external call ====
         // Forward `got` (what was redeemed), not `value`: on a dusty redeem, forwarding `value` would cover
         // the shortfall from the vault's other native ETH (a creator `yieldPurse`).
         bool ok;
@@ -994,7 +994,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
             // target's corpus hostage; the remainder stays live basis for the next call.
             got = _redeem(corpus);
 
-            // ── Effects before the send (CEI) ──
+            // ==== Effects before the send (CEI) ====
             // Debit by `got`, as `execute` does: what the redeem could not deliver stays in the position
             // as releasable principal rather than leaking into the next harvest's yield legs.
             // `_totalDeployedByTarget` counts principal moved out on the target's behalf, and

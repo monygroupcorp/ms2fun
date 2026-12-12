@@ -62,7 +62,7 @@ import { IGatingModule, GatingScope } from "../../gating/IGatingModule.sol";
 import { IERC404StakingModule } from "../../interfaces/IERC404StakingModule.sol";
 import { SafeResolverLib } from "../../metadata/SafeResolverLib.sol";
 
-// ── Errors ────────────────────────────────────────────────────────────────────
+// ==== Errors ====
 // Errors raised by the Ops-side bodies (`BondingEnded`, `BondingNotConfigured`, `TooEarly`,
 // `GatingNotAllowed`, `FreeMint*`, `StakingModuleNotSet`, `NothingToWithdraw`, `WithdrawFailed`,
 // `NotInitialized`, `InvalidGlobalMessageRegistry`, `ModuleAlreadySet`, `TimeMustBeInFuture`,
@@ -150,7 +150,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
     // clone reads this same shared Ops.
     address internal immutable _ops;
 
-    // ── Events ────────────────────────────────────────────────────────────────
+    // ==== Events ====
     event BondingSale(address indexed user, uint256 amount, uint256 cost, bool isBuy);
     event BondingFeePaid(address indexed buyer, uint256 feeAmount);
 
@@ -232,7 +232,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         _initializeDN404(bonding.maxSupply, address(this), mirror);
     }
 
-    // ── Config trampolines ────────────────────────────────────────────────────────────────────────
+    // ==== Config trampolines ====
     // The init/admin/setter bodies below live in the immutable `ERC404BondingOps` and are reached by
     // a discard-returndata `delegatecall` trampoline, so each runs in this instance's storage
     // context. No value moves on any of these paths. For every one of them:
@@ -784,7 +784,7 @@ contract ERC404BondingInstance is ERC404BondingStorage, IInstanceLifecycle, IGra
         return ICarveParamsSource(factory).effectiveCarveEth(raise, declared, carveRequestBps);
     }
 
-    // ── IInstanceLifecycle ─────────────────────────────────────────────────────
+    // ==== IInstanceLifecycle ====
 
     function instanceType() external pure override returns (bytes32) {
         return TYPE_ERC404;

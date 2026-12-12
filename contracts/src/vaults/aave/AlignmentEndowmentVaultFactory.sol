@@ -97,7 +97,7 @@ contract AlignmentEndowmentVaultFactory is SafeOwnable, IFactory {
         vaultImplementation = address(new AlignmentEndowmentVault());
     }
 
-    // ── IFactory ───────────────────────────────────────────────────────────────
+    // ==== IFactory ====
     // The MasterRegistry gates factory registration on `protocol() != address(0)`. A vault factory
     // contributes no wizard component-steps, so its feature sets are empty (mirrors ERC721AuctionFactory).
 

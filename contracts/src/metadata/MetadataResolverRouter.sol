@@ -87,7 +87,7 @@ contract MetadataResolverRouter is IMetadataResolver, Ownable {
         return resolvers[inst].length;
     }
 
-    // ── IComponentModule self-description (wizard) ──────────────────────────────
+    // ==== IComponentModule self-description (wizard) ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;

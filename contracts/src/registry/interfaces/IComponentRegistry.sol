@@ -10,7 +10,7 @@ interface IComponentRegistry {
     event ComponentApproved(address indexed component, bytes32 indexed tag, string name);
     event ComponentRevoked(address indexed component);
 
-    // ── DAO-only mutations ─────────────────────────────────────────────────────
+    // ==== DAO-only mutations ====
 
     /// @notice Approve a component for factory use.
     /// @param component The contract address to whitelist.
@@ -21,7 +21,7 @@ interface IComponentRegistry {
     /// @notice Revoke a previously approved component. Does not affect existing deployed instances.
     function revokeComponent(address component) external;
 
-    // ── Factory validation ─────────────────────────────────────────────────────
+    // ==== Factory validation ====
 
     /// @notice Returns true if the component is currently approved.
     function isApprovedComponent(address component) external view returns (bool);
@@ -32,7 +32,7 @@ interface IComponentRegistry {
     ///      in the wrong slot (e.g. a liquidity deployer passed as a gating module).
     function isApprovedForTag(address component, bytes32 tag) external view returns (bool);
 
-    // ── Frontend enumeration ──────────────────────────────────────────────────
+    // ==== Frontend enumeration ====
 
     /// @notice Returns all currently approved component addresses.
     function getApprovedComponents() external view returns (address[] memory);

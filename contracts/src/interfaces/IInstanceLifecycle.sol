@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-// ── Standard lifecycle state constants ────────────────────────────────────────
+// ==== Standard lifecycle state constants ====
 // The recommended standard states. Instance types SHOULD use these where applicable
 // and MAY define additional bytes32 states. Any bytes32 value is valid, so indexers
 // must handle unknown states gracefully.
 
-// ── Standard instance type constants ──────────────────────────────────────────
+// ==== Standard instance type constants ====
 // Used by instanceType() — the on-chain source of truth for instance type.
 
 bytes32 constant TYPE_ERC404 = keccak256("erc404");

@@ -33,7 +33,7 @@ import { MerkleProofLib } from "solady/utils/MerkleProofLib.sol";
 ///       user's maxQty via a new root lets a previously-capped user claim the delta. Cumulative claims
 ///       per (instance, edition, user) are capped at the proven maxQty.
 contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
-    // ── Errors ─────────────────────────────────────────────────────────────────
+    // ==== Errors ====
 
     error LengthMismatch();
     error EmptyRootSet();
@@ -43,11 +43,11 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
     error InvalidProof();
     error QtyCapExceeded();
 
-    // ── Immutables ─────────────────────────────────────────────────────────────
+    // ==== Immutables ====
 
     IMasterRegistry public immutable masterRegistry;
 
-    // ── Metadata ───────────────────────────────────────────────────────────────
+    // ==== Metadata ====
 
     string private _metadataURI;
 
@@ -56,7 +56,7 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
         _initializeOwner(msg.sender);
     }
 
-    // ── State (keyed by instance = msg.sender) ─────────────────────────────────
+    // ==== State (keyed by instance = msg.sender) ====
 
     /// @notice True once an instance has authored its first edition config (gates auth on updates).
     mapping(address instance => bool) public configured;
@@ -67,7 +67,7 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
     /// @notice Cumulative claimed amount per (instance, edition, user), across all tiers of that edition.
     mapping(address instance => mapping(uint256 editionId => mapping(address user => uint256))) public claimed;
 
-    // ── Configuration ──────────────────────────────────────────────────────────
+    // ==== Configuration ====
 
     /// @notice Configure or update the merkle allowlist for ONE edition of `instance`.
     /// @dev Initial configuration (first edition ever configured for the instance) may be authored by
@@ -98,7 +98,7 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
         _tierOpenTimes[instance][config.editionId] = config.tierOpenTimes;
     }
 
-    // ── IGatingModule ──────────────────────────────────────────────────────────
+    // ==== IGatingModule ====
 
     /// @dev msg.sender is the calling instance. `openTime` (the edition/bonding open timestamp) is
     ///      unused here: tier phasing uses absolute `tierOpenTimes` configured directly. The parameter
@@ -132,7 +132,7 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
         claimed[msg.sender][editionId][user] += amount;
     }
 
-    // ── Views ──────────────────────────────────────────────────────────────────
+    // ==== Views ====
 
     function getRoots(address instance, uint256 editionId) external view returns (bytes32[] memory) {
         return _roots[instance][editionId];
@@ -142,7 +142,7 @@ contract MerkleGatingModule is IGatingModule, IMerkleGatingModule, Ownable {
         return _tierOpenTimes[instance][editionId];
     }
 
-    // ── IComponentModule ───────────────────────────────────────────────────────
+    // ==== IComponentModule ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;

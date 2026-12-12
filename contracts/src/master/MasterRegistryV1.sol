@@ -19,7 +19,7 @@ import { RevenueSplitLib } from "../shared/libraries/RevenueSplitLib.sol";
  *      Alignment target curation is handled by AlignmentRegistryV1.
  */
 contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
-    // ── Custom Errors ──
+    // ==== Custom Errors ====
     error InvalidAddress();
     error InvalidContractType();
     error InvalidTitle();
@@ -45,28 +45,28 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
     error NoAlignmentToken();
     error NotEmergencyRevoker();
 
-    // ── Core State ──
+    // ==== Core State ====
     uint256 public nextFactoryId;
     bool private _initialized;
 
-    // ── Factory Registry ──
+    // ==== Factory Registry ====
     mapping(uint256 => address) public factoryIdToAddress;
     mapping(address => FactoryInfo) public factoryInfo;
     mapping(address => bool) public registeredFactories;
 
-    // ── Instance Registry ──
+    // ==== Instance Registry ====
     mapping(address => IMasterRegistry.InstanceInfo) public instanceInfo;
     mapping(bytes32 => bool) public nameHashes;
 
-    // ── Vault Registry ──
+    // ==== Vault Registry ====
     mapping(address => IMasterRegistry.VaultInfo) public vaultInfo;
     mapping(address => bool) public registeredVaults;
 
-    // ── External Modules ──
+    // ==== External Modules ====
     IAlignmentRegistry public alignmentRegistry;
     IComponentRegistry public componentRegistry;
 
-    // ── Agent Management ──
+    // ==== Agent Management ====
     mapping(address => bool) public isAgent;
     address public emergencyRevoker;
 

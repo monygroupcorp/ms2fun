@@ -18,7 +18,7 @@ contract DynamicPricingModule is Ownable, IDynamicPricingModule {
         _initializeOwner(msg.sender);
     }
 
-    // ── IComponentModule ─────────────────────────────────────────────────────
+    // ==== IComponentModule ====
 
     function metadataURI() external view returns (string memory) {
         return _metadataURI;
@@ -29,7 +29,7 @@ contract DynamicPricingModule is Ownable, IDynamicPricingModule {
         emit MetadataURIUpdated(uri);
     }
 
-    // ── IDynamicPricingModule ─────────────────────────────────────────────────
+    // ==== IDynamicPricingModule ====
 
     /// @inheritdoc IDynamicPricingModule
     function calculatePrice(uint256 basePrice, uint256 priceIncreaseRate, uint256 minted)

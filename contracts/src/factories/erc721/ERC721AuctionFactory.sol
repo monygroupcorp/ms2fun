@@ -131,7 +131,7 @@ contract ERC721AuctionFactory is Ownable, ReentrancyGuard, IFactory {
         }
     }
 
-    // ── Admin ─────────────────────────────────────────────────────────────────
+    // ==== Admin ====
 
     function setWeth(address _weth) external onlyOwner {
         if (_weth == address(0)) revert InvalidAddress();
@@ -145,7 +145,7 @@ contract ERC721AuctionFactory is Ownable, ReentrancyGuard, IFactory {
         emit ProtocolTreasuryUpdated(old, _treasury);
     }
 
-    // ── IFactory ─────────────────────────────────────────────────────────────
+    // ==== IFactory ====
 
     function protocol() external view returns (address) {
         return owner();
@@ -159,7 +159,7 @@ contract ERC721AuctionFactory is Ownable, ReentrancyGuard, IFactory {
         return new bytes32[](0);
     }
 
-    // ── Utilities ────────────────────────────────────────────────────────────
+    // ==== Utilities ====
 
     /// @notice Preview the deterministic address for a given salt.
     function computeInstanceAddress(address creator, bytes32 salt) external view returns (address) {

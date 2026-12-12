@@ -11,13 +11,13 @@ import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";
 import { IGlobalMessageRegistry } from "../../registry/interfaces/IGlobalMessageRegistry.sol";
 import { IGatingModule, GatingScope } from "../../gating/IGatingModule.sol";
 
-// ── Free mint errors ─────────────────────────────────────────────────────────
+// ==== Free mint errors ====
 error FreeMintDisabled();
 error FreeMintAlreadyClaimed();
 error FreeMintExhausted();
 error FreeMintExceedsSupply();
 
-// ── ERC1155Instance errors ───────────────────────────────────────────────────
+// ==== ERC1155Instance errors ====
 error InvalidName();
 error InvalidAddress();
 error Unauthorized();
@@ -213,7 +213,7 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
     // │      Constructor        │
     // └─────────────────────────┘
 
-    // ── Clone guard ───────────────────────────────────────────────────────
+    // ==== Clone guard ====
 
     /// @dev True for the implementation from the moment it is deployed, and for a clone from the
     ///      moment the factory initializes it.
@@ -290,13 +290,13 @@ contract ERC1155Instance is Ownable, ReentrancyGuard, IInstanceLifecycle {
     ///      (mint proceeds only), so a direct transfer here cannot inflate creator withdrawals.
     receive() external payable { }
 
-    // ── IInstanceLifecycle ─────────────────────────────────────────────────────
+    // ==== IInstanceLifecycle ====
 
     function instanceType() external pure override returns (bytes32) {
         return TYPE_ERC1155;
     }
 
-    // ── Free mint ─────────────────────────────────────────────────────────────
+    // ==== Free mint ====
 
     /// @notice Set the collection-level gating scope. Called by the factory once after construction.
     /// @dev Free-mint allocation is per edition, set by `addEdition`'s `freeMintAlloc` or

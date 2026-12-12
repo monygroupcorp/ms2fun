@@ -52,7 +52,7 @@ library RevenueSplitLib {
         revert UnknownVaultFamily(vaultType);
     }
 
-    // ── Graduation carve-out ───────────────────────────────────────────────────
+    // ==== Graduation carve-out ====
 
     /// @notice Progressive-bracket parameters for the creator carve allowance (income-tax shape,
     ///         inverted: the RATE falls as the raise grows). Owner-tunable at the factory.

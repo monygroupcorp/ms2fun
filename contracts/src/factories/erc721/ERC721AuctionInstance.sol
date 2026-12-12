@@ -14,7 +14,7 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { RevenueSplitLib } from "../../shared/libraries/RevenueSplitLib.sol";
 import { IInstanceLifecycle, TYPE_ERC721, STATE_ACTIVE } from "../../interfaces/IInstanceLifecycle.sol";
 
-// ── ERC721AuctionInstance errors ──────────────────────────────────────────────
+// ==== ERC721AuctionInstance errors ====
 error InvalidAddress();
 error InvalidName();
 error InvalidSymbol();
@@ -216,7 +216,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         return address(globalMessageRegistry);
     }
 
-    // ── IInstanceLifecycle ─────────────────────────────────────────────────────
+    // ==== IInstanceLifecycle ====
 
     function instanceType() external pure override returns (bytes32) {
         return TYPE_ERC721;
