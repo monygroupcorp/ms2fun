@@ -124,9 +124,9 @@ about the code as it is:
 - **A why no reader would guess:** "intentionally kept the same as OpenZeppelin's Ownable to be
   compatible with indexers" (Solady, on `OwnershipTransferred`).
 
-Even then, a member's comment is a few lines. When a design needs a page, the page belongs in the
-contract header's `Note:` list or an ADR under `docs/decisions/`, and the member's comment points
-there.
+Even then, a member's comment is one or two short paragraphs. When a design needs more, the rule
+belongs in the contract header's `Note:` list and the member names it; the argument for it belongs
+in `docs/`, and the contract does not cite it.
 
 ## The smells
 
@@ -135,7 +135,7 @@ A review flags these. Each finding names the smell.
 | id | smell | what it looks like | cost |
 |---|---|---|---|
 | **D** | Drift | A comment names a member, error, test, file, selector, slot or number that does not exist or does not match the code beside it. | Wrong. A reader who trusts it is misled. Fix first. |
-| **P** | Process or history | Audit finding numbers or reports cited as authority, ticket ids, dates, "was", "now", "no longer", "deliberately kept", what a refactor changed. | Points at private history. Git holds the past and `audits/` holds audit status. |
+| **P** | Process or history | Audit finding numbers or reports cited as authority, ADR numbers, ticket ids, dates, "was", "now", "no longer", "deliberately kept", what a refactor changed. | Points at private history. Git holds the past and `audits/` holds audit status. |
 | **X** | Duplicate explanation | The same reason at a function and its callers, an error and its thrower, an interface and its implementation, a header and a storage slot, or two sibling contracts. | Copies drift apart. Only one gets updated. |
 | **E** | Essay | A member's comment of many paragraphs; a design argument on a storage slot; a multi-paragraph `@notice`. | Buries the line that matters. |
 | **R** | Restates the code | A line that only repeats the name; `@param`/`@return` that echo name and type; an inline comment outside assembly that reads the next line aloud. | Noise, and a new place for drift. |
