@@ -6,23 +6,21 @@ import { ReentrancyGuard } from "solady/utils/ReentrancyGuard.sol";
 import { SmartTransferLib } from "../../libraries/SmartTransferLib.sol";
 import { ProtocolTreasuryV1 } from "../../treasury/ProtocolTreasuryV1.sol";
 
-/// @dev Minimal read surface the escrow needs from a bonding instance: a public state getter on
-///      ERC404BondingInstance; the escrow has no graduation trigger of its own.
+/// @dev The one read the escrow needs from a bonding instance: whether it has graduated.
 interface IBondInstance {
     function graduated() external view returns (bool);
 }
 
 /**
  * @title DeployBondEscrow
- * @notice Standalone escrow for a refundable creator bond posted at ERC404 instance-create.
- *         Refunded to the creator once the collection graduates; forfeited to the protocol
- *         treasury (tagged `BOND_FORFEIT`) if it never graduates within the deadline. The bond
- *         is a neutral anti-spam deposit, not a punishment — hence `forfeit` (unclaimed-deposit
- *         semantics) and the owner `release` escape hatch.
- * @dev Non-upgradeable + `Ownable` (owner = Safe/Timelock), separate from the factory and the
- *      instance: it holds the ETH so the factory holds no ETH and nothing lands in the
- *      EIP-170-constrained instance. `bondAmount == 0` turns the lever off, so a factory with no
- *      escrow wired, or an escrow with a zero bond, takes no bond.
+ * @notice Escrow for the refundable anti-spam bond a creator posts when creating an ERC404 instance.
+ * @dev Note:
+ *      - Refunded to the creator once the instance graduates; forfeited to the treasury (tagged
+ *        `BOND_FORFEIT`) if it has not graduated by the bond's deadline; the owner may `release` early.
+ *      - A separate non-upgradeable contract, so neither the factory nor the EIP-170-bound instance
+ *        holds the ETH. `bondAmount == 0` takes no bond.
+ *      - Each bond records its forfeit terms at post, so no later change by either side moves its
+ *        deadline.
  */
 contract DeployBondEscrow is Ownable, ReentrancyGuard {
     // ── Errors ──────────────────────────────────────────────────────────────
@@ -44,8 +42,7 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
         uint256 amount; // escrowed ETH
         uint40 createdAt; // post timestamp; also the sentinel (0 == no bond)
         bool settled; // refunded / forfeited / released — terminal, blocks double-spend
-        // The forfeit terms in force at `createdAt`, recorded so that neither party can move this
-        // bond's deadline afterwards. Narrowed so all four fields pack into one slot.
+        // The forfeit terms in force at `createdAt`, narrowed so these four fields pack into one slot.
         uint40 maxBondDuration; // seconds, as `maxBondDuration` read at post
         uint32 graceDays; // days, as `graceDays` read at post
     }
@@ -54,10 +51,8 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
     /// @notice The only address allowed to post bonds — the ERC404 factory choke point.
     address public immutable factory;
 
-    /// @notice Canonical WETH used as the ETH-transfer fallback wrapper on the creator-paying legs
-    ///         (`refund`/`release`). If the recorded creator rejects plain ETH (e.g. a smart-wallet
-    ///         whose `receive()` reverts), the bond is wrapped to WETH and delivered to the SAME
-    ///         creator as an ERC20 — so a rejecting recipient can never strand its bond.
+    /// @notice WETH, used by `refund` and `release` to pay a creator that rejects plain ETH, so a
+    ///         rejecting recipient can never strand its bond.
     address public immutable weth;
 
     // ── Storage ───────────────────────────────────────────────────────────────
@@ -98,18 +93,15 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
 
     // ── Escrow lifecycle ──────────────────────────────────────────────────────
 
-    /// @notice Escrow a creator's bond for `instance`. Factory-only; the factory forwards exactly
-    ///         `bondAmount` here and the excess to the treasury (see `ERC404Factory._createInstance`).
-    /// @param instance The freshly-deployed bonding instance the bond is keyed to.
-    /// @param creator  The refund recipient recorded for this bond (the instance owner/creator).
+    /// @notice Escrow `msg.value`, exactly `bondAmount`, as the bond for `instance`, refundable to
+    ///         `creator`. Factory-only. Reverts if a bond is already posted. Emits {BondPosted}.
     function postBond(address instance, address creator) external payable {
         if (msg.sender != factory) revert OnlyFactory();
         if (instance == address(0) || creator == address(0)) revert InvalidAddress();
         if (msg.value == 0) revert NoBondValue();
         if (msg.value != bondAmount) revert IncorrectBondValue();
         if (bonds[instance].createdAt != 0) revert BondAlreadyPosted();
-        // The setters are unbounded `uint256`; refuse to record a term that would not survive the
-        // narrowing rather than silently truncating one — a truncated term shortens a real deadline.
+        // Refuse rather than truncate: a truncated term would shorten a real deadline.
         if (maxBondDuration > type(uint40).max || graceDays > type(uint32).max) revert BondTermsOutOfRange();
 
         bonds[instance] = Bond({
@@ -134,8 +126,6 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
         b.settled = true; // effects before interaction — blocks re-entrant double-refund
         uint256 amount = b.amount;
         address creator = b.creator;
-        // WETH-fallback delivery: attempt plain ETH first, and if the creator rejects it (reverting
-        // `receive()`), wrap to WETH and send it to the SAME creator — the bond is always deliverable.
         SmartTransferLib.smartTransferETH(creator, amount, weth);
         emit BondRefunded(instance, creator, amount);
     }
@@ -143,11 +133,8 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
     /// @notice Forfeit a bond to the treasury once the deadline has passed without graduation.
     ///         Permissionless. Deadline = `createdAt` plus the `maxBondDuration` and `graceDays`
     ///         recorded on the bond when it was posted.
-    /// @dev The forfeit deadline is fixed by the protocol-owned parameters in force at bond
-    ///      creation. No instance-side, creator-settable value extends it, and no later protocol
-    ///      action moves it. The instance's `bondingMaturityTime` (an owner-or-agent setter with no
-    ///      upper bound) is not read: anchoring on it would let a creator push the deadline past any
-    ///      protocol cap and strand the escrow.
+    /// @dev Note: The instance's creator-settable, unbounded `bondingMaturityTime` is not read; anchoring
+    ///      on it would let a creator push the deadline past any protocol cap.
     function forfeit(address instance) external nonReentrant {
         Bond storage b = bonds[instance];
         if (b.createdAt == 0) revert NoBond();
@@ -160,14 +147,12 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
         b.settled = true; // effects before interaction — blocks re-entrant double-forfeit
         uint256 amount = b.amount;
         address creator = b.creator;
-        // Tagged deposit (NOT the plain receive(), which force-tags OTHER) so treasury accounting
-        // attributes forfeited bonds to their own source bucket.
+        // Tagged deposit, not the plain `receive()` (tagged OTHER), so the treasury books it as a forfeit.
         ProtocolTreasuryV1(payable(protocolTreasury)).deposit{ value: amount }(ProtocolTreasuryV1.Source.BOND_FORFEIT);
         emit BondForfeited(instance, creator, amount);
     }
 
-    /// @notice Owner escape hatch — release an unsettled bond back to its creator ahead of the
-    ///         deadline (curation judgment; e.g. a legitimate collection that won't graduate).
+    /// @notice Return an unsettled bond to its creator ahead of the deadline. Owner-only.
     function release(address instance) external onlyOwner nonReentrant {
         Bond storage b = bonds[instance];
         if (b.createdAt == 0) revert NoBond();
@@ -176,8 +161,6 @@ contract DeployBondEscrow is Ownable, ReentrancyGuard {
         b.settled = true;
         uint256 amount = b.amount;
         address creator = b.creator;
-        // WETH-fallback delivery (same rationale as `refund`) — an ETH-rejecting creator still
-        // receives its bond as WETH via the owner escape hatch, so `release` can always rescue it.
         SmartTransferLib.smartTransferETH(creator, amount, weth);
         emit BondReleased(instance, creator, amount);
     }

@@ -10,18 +10,13 @@ import { FeatureUtils } from "../master/libraries/FeatureUtils.sol";
 
 /// @title MetadataResolverRouter
 /// @notice Composes an ordered list of child metadata resolvers behind one `IMetadataResolver`
-///         pointer (ADR-0007). `resolve` returns the first non-empty child result (precedence =
-///         list order), defensively try/catch'ing each child so a misbehaving resolver degrades
-///         to the next rather than reverting.
-/// @dev Singleton keyed by instance, holds no custody. The per-instance resolver list is sealed: the
-///      factory that registered this instance wires it once via `initResolvers`, then it is frozen
-///      (ADR-0006 mutability principle). Auth is `masterRegistry.getInstanceInfo(inst).factory ==
-///      msg.sender`, so only the instance's own registering factory can seal, not any registered factory.
-///      That survives factory upgrades and multiple factory types, and blocks a front-run of the seal on
-///      deterministic CREATE3 instance addresses. `initResolvers` validates each child against the
-///      ComponentRegistry (resolver-family tag), so the invariant that every sealed child is an approved
-///      resolver is enforced here at the trust anchor. `setMetadataURI` (IComponentModule
-///      self-description for the wizard) is the only owner power and touches no per-instance state.
+///         pointer; `resolve` returns the first non-empty child result.
+/// @dev Note:
+///      - Singleton keyed by instance; holds no custody.
+///      - Only the factory that registered an instance can seal its resolver list, once, which blocks a
+///        front-run of the seal on deterministic CREATE3 addresses.
+///      - Invariant: every sealed child is a ComponentRegistry-approved resolver-family component.
+///      - The owner can only `setMetadataURI`; it touches no per-instance state.
 contract MetadataResolverRouter is IMetadataResolver, Ownable {
     error NotRegisteredFactory();
     error AlreadySealed();
@@ -43,12 +38,13 @@ contract MetadataResolverRouter is IMetadataResolver, Ownable {
         _initializeOwner(msg.sender);
     }
 
-    /// @notice Wire the ordered child-resolver list for `inst`. Registered-factory-only, set-once.
+    /// @notice Wire the ordered child-resolver list for `inst`. Only its registering factory, once.
+    /// @dev Reverts {UnapprovedResolver} if any child is not an approved resolver-family component.
+    ///      Emits {ResolversSealed}.
     function initResolvers(address inst, address[] calldata rs) external {
         if (masterRegistry.getInstanceInfo(inst).factory != msg.sender) revert NotRegisteredFactory();
         if (sealed_[inst]) revert AlreadySealed();
-        // Each child must be an approved resolver-family component in the ComponentRegistry before it is
-        // sealed, so a factory that skips its own pre-check cannot seal children whose `resolve` returns
+        // Checked here, so a factory that skips its own pre-check cannot seal a child that returns
         // attacker-chosen strings.
         IComponentRegistry cr = masterRegistry.componentRegistry();
         uint256 len = rs.length;
@@ -60,9 +56,8 @@ contract MetadataResolverRouter is IMetadataResolver, Ownable {
         emit ResolversSealed(inst, rs);
     }
 
-    /// @dev Resolver-family membership: approved under the RESOLVER, OVERLAY, or TIER tag. Mirrors
-    ///      `ERC404Factory._isApprovedResolverFamily` so the router and factory agree on what a valid
-    ///      child is (the registry stays type-agnostic; the family is composed here).
+    /// @dev Returns whether `component` is approved under the RESOLVER, OVERLAY or TIER tag, the same
+    ///      family `ERC404Factory._isApprovedResolverFamily` accepts.
     function _isApprovedResolverFamily(IComponentRegistry cr, address component) private view returns (bool) {
         return cr.isApprovedForTag(component, FeatureUtils.RESOLVER)
             || cr.isApprovedForTag(component, FeatureUtils.OVERLAY) || cr.isApprovedForTag(component, FeatureUtils.TIER);
@@ -73,9 +68,7 @@ contract MetadataResolverRouter is IMetadataResolver, Ownable {
         address[] storage rs = resolvers[inst];
         uint256 len = rs.length;
         for (uint256 i; i < len; ++i) {
-            // SafeResolverLib.tryResolve degrades every hostile child class to `""`: a revert, a gas-bomb,
-            // an ABI-undecodable success (which a plain try/catch misses), and a code-less child. A bad
-            // child falls through to the next and never bricks the read.
+            // A reverting, gas-bombing, undecodable or code-less child reads as `""` and falls through.
             (, string memory u) = SafeResolverLib.tryResolve(rs[i], inst, id, holder);
             if (bytes(u).length != 0) return u; // first non-empty wins
         }

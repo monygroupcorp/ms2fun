@@ -11,23 +11,14 @@ interface IMasterRegistryMin {
 
 /**
  * @title ERC404StakingModule
- * @notice Factory-scoped singleton accounting backend for ERC404 staking
- * @dev Holds no ETH or tokens. All state keyed by instance address.
- *      Only registered instances (via MasterRegistry) can write to this module.
- *      ETH custody and token custody remain in the instance contract.
- *
- *      Authorization: msg.sender must be a registered instance in MasterRegistry.
- *      This is the same pattern used by GlobalMessageRegistry.
- *
- *      Accounting: the Synthetix `StakingRewards` model. Fees are not distributed as an
- *      instant lump — `recordFeesReceived` sets a per-second `rewardRate` that streams the
- *      delta over a fixed `rewardsDuration` window (`periodFinish`), folding any leftover from
- *      an unfinished prior window into the new rate. `rewardPerToken()` accrues continuously as
- *      `elapsed * rewardRate * 1e18 / totalStaked`; a global checkpoint (`_updateReward`) settles
- *      `rewardPerTokenStored`/`lastUpdateTime` at the start of every state-changing entry. Each
- *      user checkpoint (`rewardPerTokenPaid`) records the rate at their last interaction, so late
- *      joiners cannot claim retroactive fees and a flash-staker present for one block earns only
- *      that block's `rewardRate` sliver, which defeats the fee-post sandwich.
+ * @notice Factory-scoped singleton accounting backend for ERC404 staking, keyed by instance address.
+ * @dev Note:
+ *      - Holds no ETH or tokens; custody stays in the instance, which pays what this module computes.
+ *      - Every caller acts only on its own namespace (`msg.sender` is the instance). Entry paths
+ *        require a MasterRegistry-registered instance; exit paths do not, so a de-listed instance's
+ *        stakers can always leave and claim.
+ *      - Synthetix `StakingRewards` accounting: fees stream over {rewardsDuration}, so a staker present
+ *        for one block earns one block's `rewardRate`, which defeats the fee-post sandwich.
  */
 contract ERC404StakingModule is IComponentModule, Ownable {
     error NotRegisteredInstance();
@@ -47,24 +38,20 @@ contract ERC404StakingModule is IComponentModule, Ownable {
     mapping(address => uint256) public totalStaked; // instance => total
 
     // rewardPerToken accounting
-    mapping(address => uint256) public rewardPerTokenStored; // instance => cumulative ETH per staked token (scaled 1e18)
+    mapping(address => uint256) public rewardPerTokenStored; // instance => cumulative ETH per token, 1e18
     mapping(address => mapping(address => uint256)) public rewardPerTokenPaid; // instance => user => checkpoint
     mapping(address => mapping(address => uint256)) public rewardsAccrued; // instance => user => unclaimed ETH
 
     // Synthetix streaming state: fees stream over a fixed window rather than a lump.
-    /// @notice Fixed streaming window for staking rewards (mirrors Synthetix's default `StakingRewards`
-    ///         period). Not creator-settable: a constant closes the flash-stake sandwich uniformly.
+    /// @notice Fixed streaming window for staking rewards, Synthetix's default period. A constant, so
+    ///         no creator can shorten it and reopen the flash-stake sandwich.
     uint256 public constant rewardsDuration = 7 days;
     mapping(address => uint256) public rewardRate; // instance => reward wei streamed per second
     mapping(address => uint256) public periodFinish; // instance => timestamp the current stream ends
     mapping(address => uint256) public lastUpdateTime; // instance => last accrual checkpoint timestamp
 
-    // Un-accruable stream leak: wei that an active stream scheduled during an interval in
-    // which `totalStaked == 0` — `rewardPerToken` skips it (0 divisor) and `_updateReward` jumps
-    // `lastUpdateTime` past it, so no staker can accrue it. Tracked here as cumulative un-owed wei
-    // and released to the instance (which debits its `stakingReserve`, un-locking it for `withdrawDust`)
-    // exactly once via `settleAndReleaseLeak`. This is the only ETH the `withdrawDust` reserve guard
-    // releases: it is provably un-owed, unlike streamed rewards.
+    // Wei a stream scheduled while `totalStaked == 0`, which no staker can accrue. Released to the
+    // instance exactly once by `settleAndReleaseLeak`; the only streamed ETH known to be un-owed.
     mapping(address => uint256) public streamLeak; // instance => cumulative un-accruable wei, pending release
 
     // IComponentModule self-description (wizard metadata; owner-managed)
@@ -102,7 +89,7 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         uint256 total = totalStaked[instance];
         if (total == 0) return rewardPerTokenStored[instance];
         uint256 elapsed = lastTimeRewardApplicable(instance) - lastUpdateTime[instance];
-        return rewardPerTokenStored[instance] + (elapsed * rewardRate[instance] * 1e18) / total; // round down: dust stays in instance
+        return rewardPerTokenStored[instance] + (elapsed * rewardRate[instance] * 1e18) / total; // round down
     }
 
     // ── Internal helpers ─────────────────────────────────────────────────────
@@ -118,11 +105,8 @@ contract ERC404StakingModule is IComponentModule, Ownable {
     ///      `rewardPerTokenStored`/`lastUpdateTime` to now, then freezes `user`'s entitlement at the
     ///      new rate before their balance changes. Pass `address(0)` to settle only the global stream.
     function _updateReward(address instance, address user) private {
-        // Capture un-accruable leak before the checkpoint jumps `lastUpdateTime`. When
-        // `totalStaked == 0`, `rewardPerToken` returns the stored value unchanged (0 divisor) yet the
-        // stream kept scheduling `rewardRate` wei/sec over `(lastUpdateTime, lastTimeRewardApplicable]`.
-        // That scheduled ETH cannot accrue to a staker — record it as un-owed so the instance can
-        // release it from its `stakingReserve`. Round down (favor the pool): bounded by scheduled wei.
+        // With nothing staked, the wei scheduled since `lastUpdateTime` accrues to no one: record it as
+        // leak before the checkpoint jumps past it.
         if (totalStaked[instance] == 0) {
             uint256 applicable = lastTimeRewardApplicable(instance);
             uint256 last = lastUpdateTime[instance];
@@ -164,13 +148,10 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         emit Staked(instance, user, amount, totalStaked[instance]);
     }
 
-    /// @notice Record that `user` has unstaked `amount` tokens. Returns pending reward amount.
-    /// @dev Caller (instance) must pay the returned rewardAmount to `user` in ETH.
-    /// @dev Exit path, not gated by `onlyRegisteredInstance`: it settles only the caller-instance's
-    ///      own tracked balance, so a rogue caller can only touch its own empty namespace (reverts on
-    ///      the balance check). A gate here would let a registry de-listing confiscate stakers'
-    ///      custodied principal and accrued ETH. A revoked instance cannot accept stakes or fees
-    ///      (those paths are gated) but can always let its stakers exit.
+    /// @notice Record that `user` has unstaked `amount` tokens. Returns the reward the caller (instance)
+    ///         MUST pay `user` in ETH.
+    /// @dev Note: An exit path, so not registry-gated: a de-listing must not confiscate stakers' principal
+    ///      and accrued ETH.
     function recordUnstake(address user, uint256 amount) external returns (uint256 rewardAmount) {
         if (!stakingEnabled[msg.sender]) revert StakingNotEnabled();
         if (amount == 0) revert AmountMustBePositive();
@@ -194,15 +175,10 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         emit Unstaked(instance, user, amount, totalStaked[instance]);
     }
 
-    /// @notice Record that `delta` ETH was received from vault (already in instance) and STREAM it
-    ///         over `rewardsDuration` (Synthetix `notifyRewardAmount`), instead of an instant lump.
-    /// @dev Instance calls this after vault.claimFees() transfers ETH to instance. Any leftover from an
-    ///      unfinished prior window is folded into the new `rewardRate`, so no fees are lost on overlap.
-    ///      If totalStaked == 0, no stream is started (there is no one to accrue to): delta is
-    ///      unclaimable, held in the instance balance and recoverable by the owner via
-    ///      ERC404BondingInstance.withdrawDust(). This mirrors the instance's own `stakingReserve` credit
-    ///      guard, which likewise only records the liability when totalStaked > 0 — so the reserve
-    ///      covers the full delta whenever a stream is started.
+    /// @notice Record that `delta` ETH reached the instance and stream it, with any unfinished
+    ///         window's leftover, over {rewardsDuration}.
+    /// @dev Note: With nothing staked no stream starts and `delta` stays unowed in the instance, which
+    ///      likewise books its `stakingReserve` only while `totalStaked > 0`.
     function recordFeesReceived(uint256 delta) external onlyRegisteredInstance {
         if (!stakingEnabled[msg.sender]) revert StakingNotEnabled();
         address instance = msg.sender;
@@ -214,17 +190,15 @@ contract ERC404StakingModule is IComponentModule, Ownable {
             uint256 leftover = block.timestamp < periodFinish[instance]
                 ? (periodFinish[instance] - block.timestamp) * rewardRate[instance]
                 : 0;
-            rewardRate[instance] = (delta + leftover) / rewardsDuration; // round down: truncation dust stays in instance
+            rewardRate[instance] = (delta + leftover) / rewardsDuration; // round down
             lastUpdateTime[instance] = block.timestamp;
             periodFinish[instance] = block.timestamp + rewardsDuration;
         }
         emit FeesReceived(instance, delta, rewardPerTokenStored[instance]);
     }
 
-    /// @notice Compute and record a claim for `user`. Returns ETH amount instance must pay.
-    /// @dev Instance calls this, then transfers the returned amount to user in ETH.
-    /// @dev Exit path, not gated by `onlyRegisteredInstance`: settles only the caller-instance's own
-    ///      tracked rewards, so a de-listed instance's stakers can still claim.
+    /// @notice Compute and record a claim for `user`. Returns the ETH the caller (instance) MUST pay.
+    /// @dev Note: An exit path, so not registry-gated; a de-listed instance's stakers can still claim.
     function computeClaim(address user) external returns (uint256 rewardAmount) {
         address instance = msg.sender;
         if (!stakingEnabled[instance]) revert StakingNotEnabled();
@@ -241,17 +215,10 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         emit RewardsClaimed(instance, user, rewardAmount);
     }
 
-    /// @notice One-round-trip settle for `claimAllFees`: checkpoints the stream, then reports the
-    ///         caller-instance's current `totalStaked` (for the instance's credit guard) and releases
-    ///         its accumulated un-accruable stream leak — the wei a stream scheduled while nothing was
-    ///         staked that `rewardPerToken` skipped and no staker can accrue. Zeroes the leak counter
-    ///         so each wei is released exactly once; the instance debits `stakingReserve` by `leaked`
-    ///         so `withdrawDust` can recover the otherwise locked funds. One call for both reads keeps
-    ///         the instance under the EIP-170 ceiling.
-    /// @dev Exit path, not gated by `onlyRegisteredInstance` (as `recordUnstake`/`computeClaim`):
-    ///      touches only the caller's own namespace and never pays a staker, so a registry de-listing
-    ///      cannot strand the owner's un-owed ETH. Streamed rewards are untouched — only the provably
-    ///      un-accruable gap remainder is released.
+    /// @notice Checkpoints the caller's stream, returns its `totalStaked` and releases its {streamLeak},
+    ///         zeroing it so each wei is released once. Emits {StreamLeakReleased}.
+    /// @dev Note: Not registry-gated, so a de-listing cannot strand the owner's un-owed ETH. Both reads
+    ///      in one call keep the instance under the EIP-170 ceiling.
     function settleAndReleaseLeak() external returns (uint256 totalStaked_, uint256 leaked) {
         if (!stakingEnabled[msg.sender]) revert StakingNotEnabled();
         address instance = msg.sender;
@@ -266,9 +233,7 @@ contract ERC404StakingModule is IComponentModule, Ownable {
 
     // ── View functions (public) ───────────────────────────────────────────────
 
-    /// @notice Un-accruable stream leak currently pending release for `instance`: the
-    ///         tracked counter plus any leak that has accrued live since the last checkpoint while
-    ///         `totalStaked == 0`. This is exactly the `leaked` that `settleAndReleaseLeak` would return now.
+    /// @notice The `leaked` that {settleAndReleaseLeak} would return for `instance` now.
     function pendingStreamLeak(address instance) external view returns (uint256 leaked) {
         leaked = streamLeak[instance];
         if (totalStaked[instance] == 0) {
