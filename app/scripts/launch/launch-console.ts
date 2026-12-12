@@ -768,7 +768,10 @@ async function timelockStatus(): Promise<Status> {
   if (t) return { state: 'done', detail: `Timelock ${t}` }
   if (!(await deployLanded(record()))) return { state: 'blocked', detail: 'after the deploy' }
   if (interruptedBroadcast('DeployTimelock.s.sol'))
-    return { state: 'next', detail: 'INTERRUPTED: a previous broadcast did not land; forge can resume it' }
+    return {
+      state: 'next',
+      detail: 'INTERRUPTED: a previous broadcast did not land; forge can resume it',
+    }
   return { state: 'next', detail: 'deploy the Timelock' }
 }
 
@@ -999,7 +1002,10 @@ async function completeStatus(): Promise<Status> {
   if (op.state !== 3) return { state: 'blocked', detail: 'after part 1 executes' }
   const left = (await handoverExpiry(r, t)) - (await now())
   if (left <= 0n)
-    return { state: 'blocked', detail: 'EXPIRED: the 48h window passed; the request must be made again' }
+    return {
+      state: 'blocked',
+      detail: 'EXPIRED: the 48h window passed; the request must be made again',
+    }
   if (interruptedBroadcast('MigrateOwnership.s.sol'))
     return {
       state: 'next',
