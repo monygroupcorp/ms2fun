@@ -14,7 +14,7 @@ import { Currency } from "v4-core/types/Currency.sol";
 import { RevenueSplitLib } from "../../shared/libraries/RevenueSplitLib.sol";
 import { IInstanceLifecycle, TYPE_ERC721, STATE_ACTIVE } from "../../interfaces/IInstanceLifecycle.sol";
 
-// ── ERC721AuctionInstance errors ──────────────────────────────────────────────
+// ==== ERC721AuctionInstance errors ====
 error InvalidAddress();
 error InvalidName();
 error InvalidSymbol();
@@ -52,7 +52,7 @@ error Unauthorized();
  *        owner as a measured balance delta, never a reported figure.
  */
 contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLifecycle {
-    // ============ Types ============
+    // ==== Types ====
 
     struct Auction {
         uint24 tokenId;
@@ -65,7 +65,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         bool settled;
     }
 
-    // ============ Immutable Config ============
+    // ==== Immutable Config ====
 
     IAlignmentVault public vault;
     /// @notice The vault bound at construction. Immutable, so the vault family checked at settlement
@@ -81,7 +81,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     uint256 public immutable bidIncrement;
     address public immutable weth;
 
-    // ============ State Variables ============
+    // ==== State Variables ====
 
     string private _name;
     string private _symbol;
@@ -107,7 +107,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     /// @dev Vault cuts that could not be sent (vault reverted). Retry via flushPendingVaultCut().
     uint256 public pendingVaultCut;
 
-    // ============ Events ============
+    // ==== Events ====
 
     event PieceQueued(uint24 indexed tokenId, uint8 indexed line, uint256 minBid, string tokenURI);
     event AuctionStarted(uint24 indexed tokenId, uint40 startTime, uint40 endTime);
@@ -127,7 +127,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
     event PendingVaultCutReturnedToCreator(address indexed vault, address indexed creator, uint256 amount);
     event ContractURIUpdated();
 
-    // ============ Constructor ============
+    // ==== Constructor ====
 
     struct ConstructorParams {
         address vault;
@@ -201,13 +201,13 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         return address(globalMessageRegistry);
     }
 
-    // ── IInstanceLifecycle ─────────────────────────────────────────────────────
+    // ==== IInstanceLifecycle ====
 
     function instanceType() external pure override returns (bytes32) {
         return TYPE_ERC721;
     }
 
-    // ============ ERC721 Overrides ============
+    // ==== ERC721 Overrides ====
 
     function name() public view override returns (string memory) {
         return _name;
@@ -222,7 +222,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         return _tokenURIs[uint24(tokenId)];
     }
 
-    // ============ Piece Queuing ============
+    // ==== Piece Queuing ====
 
     /// @dev Queues a piece with metadata `_tokenURI`; `msg.value` is the creator's deposit and minimum
     ///      bid. Starts the auction if its round-robin line is idle. Owner, or an approved agent while
@@ -265,7 +265,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         }
     }
 
-    // ============ Bidding ============
+    // ==== Bidding ====
 
     /// @dev Bids `msg.value` on live auction `tokenId`: the first bid must meet `minBid`, later ones beat
     ///      the high bid by `bidIncrement`. Refunds the previous bidder and extends a late-bid auction to
@@ -311,7 +311,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         emit BidPlaced(tokenId, msg.sender, msg.value);
     }
 
-    // ============ Settlement ============
+    // ==== Settlement ====
 
     /// @dev Settles ended auction `tokenId` with bids: mints to the winner, refunds the creator deposit,
     ///      splits the winning bid, and starts the line's next piece. Permissionless. Emits {AuctionSettled}.
@@ -363,7 +363,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         _advanceLine(tokenId);
     }
 
-    // ============ Unsold Reclaim ============
+    // ==== Unsold Reclaim ====
 
     /// @dev Closes ended no-bid auction `tokenId` without minting: refunds `owner()` the deposit less a
     ///      1% protocol cut (none when the treasury is unset) and starts the line's next piece. Emits
@@ -402,7 +402,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         _advanceLine(tokenId);
     }
 
-    // ============ Vault Fee Claiming ============
+    // ==== Vault Fee Claiming ====
 
     /// @dev Claims `vault`'s fees and forwards the ETH received to the owner; returns that amount.
     ///      Owner-only. Reverts {NoFeesToClaim} if nothing arrived.
@@ -455,7 +455,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         if (delta > 0) SmartTransferLib.smartTransferETH(owner(), delta, weth);
     }
 
-    // ============ Internal Helpers ============
+    // ==== Internal Helpers ====
 
     function _startAuction(uint24 tokenId) internal {
         Auction storage auction = auctions[tokenId];
@@ -476,7 +476,7 @@ contract ERC721AuctionInstance is ERC721, Ownable, ReentrancyGuard, IInstanceLif
         }
     }
 
-    // ============ View Functions ============
+    // ==== View Functions ====
 
     /// @dev Returns the unsettled head of 0-based `line`, or 0 if none. Reverts {InvalidLine}.
     function getActiveAuction(uint8 line) external view returns (uint24 tokenId) {

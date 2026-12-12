@@ -24,7 +24,7 @@ interface IAlignmentRegistryDup {
 ///        an owner action.
 ///      - Non-upgradeable; the owner is a Safe or Timelock.
 contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
-    // ── Errors ──────────────────────────────────────────────────────────────
+    // ==== Errors ====
     error InvalidAddress();
     error InvalidTitle();
     error NoAssets();
@@ -38,7 +38,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
     error NotExpired();
     error NoRefund();
 
-    // ── Types ───────────────────────────────────────────────────────────────
+    // ==== Types ====
     enum Status {
         None,
         Pending,
@@ -59,7 +59,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         uint256 targetId; // set on approval — the target this request was approved against (0 until then)
     }
 
-    // ── Storage ─────────────────────────────────────────────────────────────
+    // ==== Storage ====
     IAlignmentRegistry public immutable alignmentRegistry;
     address public protocolTreasury;
 
@@ -82,7 +82,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
     uint256[] internal _pending;
     mapping(uint256 => uint256) internal _pendingIndex;
 
-    // ── Events ──────────────────────────────────────────────────────────────
+    // ==== Events ====
     event RequestSubmitted(
         uint256 indexed id, address indexed requester, address indexed token, string title, uint256 deposit
     );
@@ -114,7 +114,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         requestTTL = _requestTTL;
     }
 
-    // ── Intake (permissionless) ───────────────────────────────────────────────
+    // ==== Intake (permissionless) ====
 
     /// @notice Propose a new alignment target. Escrows exactly `requestDeposit` ETH.
     /// @dev Queues a Pending request for primary `token` and `assets` and returns its id. Reverts unless
@@ -166,7 +166,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         emit RequestSubmitted(id, msg.sender, token, title, msg.value);
     }
 
-    // ── Admin review (owner) ──────────────────────────────────────────────────
+    // ==== Admin review (owner) ====
 
     /// @notice Approve request `id` against the active `targetId` registered for it, and refund its deposit.
     /// @dev Reverts `TargetNotRegistered` unless `targetId` is active and `TokenNotInTarget` unless it holds
@@ -208,7 +208,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         emit RequestRejected(id, r.requester, forfeit, amount);
     }
 
-    // ── Expiry (permissionless anti-DoS) ──────────────────────────────────────
+    // ==== Expiry (permissionless anti-DoS) ====
 
     /// @notice Prune a Pending request past its TTL: auto-reject and refund the requester (expiry is not
     ///         spam). Callable by anyone so the queue can't be wedged full by un-acted requests.
@@ -234,7 +234,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         emit RefundWithdrawn(msg.sender, amount);
     }
 
-    // ── Views ─────────────────────────────────────────────────────────────────
+    // ==== Views ====
 
     function getRequest(uint256 id) external view returns (Request memory) {
         return _requests[id];
@@ -253,7 +253,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         return _pending.length;
     }
 
-    // ── Config (owner) ─────────────────────────────────────────────────────────
+    // ==== Config (owner) ====
 
     function setRequestDeposit(uint256 v) external onlyOwner {
         requestDeposit = v;
@@ -277,7 +277,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         emit ProtocolTreasuryUpdated(old, v);
     }
 
-    // ── Internal ────────────────────────────────────────────────────────────────
+    // ==== Internal ====
 
     /// @dev Returns whether `token` belongs to any active alignment target.
     function _tokenHasActiveTarget(address token) internal view returns (bool) {

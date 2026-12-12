@@ -19,7 +19,7 @@ import { RevenueSplitLib } from "../shared/libraries/RevenueSplitLib.sol";
  *      Alignment target curation is handled by AlignmentRegistryV1.
  */
 contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
-    // ── Custom Errors ──
+    // ==== Custom Errors ====
     error InvalidAddress();
     error InvalidContractType();
     error InvalidTitle();
@@ -45,28 +45,28 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
     error NoAlignmentToken();
     error NotEmergencyRevoker();
 
-    // ── Core State ──
+    // ==== Core State ====
     uint256 public nextFactoryId;
     bool private _initialized;
 
-    // ── Factory Registry ──
+    // ==== Factory Registry ====
     mapping(uint256 => address) public factoryIdToAddress;
     mapping(address => FactoryInfo) public factoryInfo;
     mapping(address => bool) public registeredFactories;
 
-    // ── Instance Registry ──
+    // ==== Instance Registry ====
     mapping(address => IMasterRegistry.InstanceInfo) public instanceInfo;
     mapping(bytes32 => bool) public nameHashes;
 
-    // ── Vault Registry ──
+    // ==== Vault Registry ====
     mapping(address => IMasterRegistry.VaultInfo) public vaultInfo;
     mapping(address => bool) public registeredVaults;
 
-    // ── External Modules ──
+    // ==== External Modules ====
     IAlignmentRegistry public alignmentRegistry;
     IComponentRegistry public componentRegistry;
 
-    // ── Agent Management ──
+    // ==== Agent Management ====
     mapping(address => bool) public isAgent;
     address public emergencyRevoker;
 
@@ -101,7 +101,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         nextFactoryId = 1;
     }
 
-    // ============ Alignment Registry Wiring ============
+    // ==== Alignment Registry Wiring ====
 
     function setAlignmentRegistry(address _alignmentRegistry) external onlyOwner {
         if (_alignmentRegistry == address(0)) revert InvalidAddress();
@@ -110,7 +110,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit AlignmentRegistrySet(old, _alignmentRegistry);
     }
 
-    // ============ ComponentRegistry Wiring ============
+    // ==== ComponentRegistry Wiring ====
 
     function setComponentRegistry(address _componentRegistry) external onlyOwner {
         if (_componentRegistry == address(0)) revert InvalidAddress();
@@ -118,7 +118,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit ComponentRegistrySet(_componentRegistry);
     }
 
-    // ============ Emergency Revoker Wiring ============
+    // ==== Emergency Revoker Wiring ====
 
     function setEmergencyRevoker(address _revoker) external onlyOwner {
         address old = emergencyRevoker;
@@ -126,7 +126,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit EmergencyRevokerSet(old, _revoker);
     }
 
-    // ============ Agent Management ============
+    // ==== Agent Management ====
 
     /// @notice Authorize or deauthorize a protocol agent (DAO only, via Timelock)
     function setAgent(address agent, bool authorized) external onlyOwner {
@@ -141,7 +141,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit AgentUpdated(agent, false);
     }
 
-    // ============ Factory Registration ============
+    // ==== Factory Registration ====
 
     /**
      * @notice Register a factory (admin only)
@@ -185,7 +185,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit FactoryRegistered(factoryAddress, factoryId, contractType);
     }
 
-    // ============ Factory Deactivation ============
+    // ==== Factory Deactivation ====
 
     function deactivateFactory(address factoryAddress) external override onlyOwner {
         if (!registeredFactories[factoryAddress]) revert NotRegistered();
@@ -218,7 +218,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit InstanceRevoked(instance);
     }
 
-    // ============ Instance Registration ============
+    // ==== Instance Registration ====
 
     /**
      * @notice Register an instance (called by factory)
@@ -276,7 +276,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit CreatorInstanceAdded(creator, instance);
     }
 
-    // ============ Factory Queries ============
+    // ==== Factory Queries ====
 
     function getFactoryInfo(uint256 factoryId) external view returns (FactoryInfo memory) {
         address factoryAddress = factoryIdToAddress[factoryId];
@@ -326,7 +326,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         return instanceByNameHash[MetadataUtils.toNameHash(name)];
     }
 
-    // ============ Vault Registry ============
+    // ==== Vault Registry ====
 
     /// @dev Registers `vault`, credited to `creator`, under alignment target `targetId`. Callable by an
     /// active factory or the owner.
@@ -396,7 +396,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         emit VaultDeactivated(vault);
     }
 
-    // ============ Instance Vault Migration ============
+    // ==== Instance Vault Migration ====
 
     // slither-disable-next-line timestamp
     function migrateVault(address instance, address newVault) external override {
@@ -432,7 +432,7 @@ contract MasterRegistryV1 is SafeOwnableUUPS, IMasterRegistry {
         return vaults[vaults.length - 1];
     }
 
-    // ============ Internal Helpers ============
+    // ==== Internal Helpers ====
 
     function _getVaultAlignmentToken(address vault) internal view returns (address) {
         (bool success, bytes memory data) = vault.staticcall(abi.encodeWithSignature("alignmentToken()"));

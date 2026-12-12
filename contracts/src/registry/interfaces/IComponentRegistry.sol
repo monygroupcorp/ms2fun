@@ -8,7 +8,7 @@ interface IComponentRegistry {
     event ComponentApproved(address indexed component, bytes32 indexed tag, string name);
     event ComponentRevoked(address indexed component);
 
-    // ── DAO-only mutations ─────────────────────────────────────────────────────
+    // ==== DAO-only mutations ====
 
     /// @notice Approve `component` for factory use under category `tag`, with display label `name`.
     function approveComponent(address component, bytes32 tag, string calldata name) external;
@@ -16,7 +16,7 @@ interface IComponentRegistry {
     /// @notice Revoke a previously approved component. Does not affect existing deployed instances.
     function revokeComponent(address component) external;
 
-    // ── Factory validation ─────────────────────────────────────────────────────
+    // ==== Factory validation ====
 
     /// @notice Returns true if the component is currently approved.
     function isApprovedComponent(address component) external view returns (bool);
@@ -26,7 +26,7 @@ interface IComponentRegistry {
     ///      deployer passed as a gating module).
     function isApprovedForTag(address component, bytes32 tag) external view returns (bool);
 
-    // ── Frontend enumeration ──────────────────────────────────────────────────
+    // ==== Frontend enumeration ====
 
     /// @notice Returns all currently approved component addresses.
     function getApprovedComponents() external view returns (address[] memory);

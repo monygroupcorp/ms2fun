@@ -67,7 +67,7 @@ contract AlignmentEndowmentVaultFactory is SafeOwnable, IFactory {
         vaultImplementation = address(new AlignmentEndowmentVault());
     }
 
-    // ── IFactory ───────────────────────────────────────────────────────────────
+    // ==== IFactory ====
     // A vault factory contributes no wizard component-steps, so its feature sets are empty.
 
     /// @inheritdoc IFactory

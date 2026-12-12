@@ -138,13 +138,13 @@ interface IERC721Card {
  *        `try`. The reader moves the decode into the child frame, where its failure is a caught revert.
  */
 contract QueryAggregator is SafeOwnableUUPS {
-    // ============ Custom Errors ============
+    // ==== Custom Errors ====
 
     error InvalidAddress();
     error LimitTooHigh();
     error TooManyInstances();
 
-    // ============ Data Structures ============
+    // ==== Data Structures ====
 
     /// @notice All data needed to render a project card in the UI
     struct ProjectCard {
@@ -243,7 +243,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         uint256 totalClaimable;
     }
 
-    // ============ State Variables ============
+    // ==== State Variables ====
 
     IMasterRegistry public masterRegistry;
     IFeaturedQueueManager public featuredQueueManager;
@@ -270,7 +270,7 @@ contract QueryAggregator is SafeOwnableUUPS {
 
     bool private _initialized;
 
-    // ============ Events ============
+    // ==== Events ====
 
     // slither-disable-next-line unindexed-event-address
     event Initialized(address masterRegistry, address featuredQueueManager);
@@ -279,13 +279,13 @@ contract QueryAggregator is SafeOwnableUUPS {
     // slither-disable-next-line unindexed-event-address
     event RegistriesUpdated(address masterRegistry, address featuredQueueManager);
 
-    // ============ Constructor ============
+    // ==== Constructor ====
 
     constructor() {
         _initializeOwner(msg.sender);
     }
 
-    // ============ Initialization ============
+    // ==== Initialization ====
 
     /**
      * @dev Sets the registry pointers and hands ownership to `_owner`. The third argument is ignored.
@@ -317,7 +317,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         emit Initialized(_masterRegistry, _featuredQueueManager);
     }
 
-    // ============ Main Query Methods ============
+    // ==== Main Query Methods ====
 
     /// @dev Returns up to `limit` hydrated featured cards starting at `offset`, and the active featured
     ///      total. Reverts if `limit` exceeds `MAX_QUERY_LIMIT`.
@@ -447,7 +447,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         } catch { }
     }
 
-    // ============ Internal Helpers ============
+    // ==== Internal Helpers ====
 
     /// @dev Returns the card for `instance`. Each source is read independently; a failed one leaves its
     ///      fields zero.
@@ -680,7 +680,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         });
     }
 
-    // ============ Guarded External Readers ============
+    // ==== Guarded External Readers ====
     //
     // Pass-throughs the hydration methods call as `try this.readX(...)` (see the contract header). Public
     // only because `this.` self-calls require it; calling one directly equals calling the target.
@@ -1065,7 +1065,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         }
     }
 
-    // ============ ERC1155 Edition Queries ============
+    // ==== ERC1155 Edition Queries ====
 
     struct EditionView {
         uint256 id;
@@ -1137,7 +1137,7 @@ contract QueryAggregator is SafeOwnableUUPS {
         }
     }
 
-    // ============ Admin Functions ============
+    // ==== Admin Functions ====
 
     /// @dev Replaces each non-zero registry pointer; the third argument is ignored. Owner-only.
     ///      Emits a {RegistriesUpdated} event.

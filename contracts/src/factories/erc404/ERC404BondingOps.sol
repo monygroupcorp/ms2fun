@@ -79,7 +79,7 @@ import { GatingScope } from "../../gating/IGatingModule.sol";
  *        instance trampolines carry none, since guarding both ends would self-revert.
  */
 contract ERC404BondingOps is ERC404BondingStorage {
-    // ============ Reroll (delegatecall) ============
+    // ==== Reroll (delegatecall) ====
 
     /// @dev Rerolls the caller's NFTs through a coin round trip of `tokenAmount`, keeping every id in
     ///      `exemptedNFTIds` and every band NFT the caller owns. Reverts `TokenAmountMustRepresentNFT`
@@ -186,7 +186,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         }
     }
 
-    // ============ Token Tiers (delegatecall) ============
+    // ==== Token Tiers (delegatecall) ====
     // A tier-N NFT is one DN404 unit of balance plus `(w_N - 1) * unit` of the holder's coin escrowed in
     // the instance. Both ops are an in-place id swap plus an escrow transfer: nothing is minted, burned or
     // taken from the curve, and `reserve` and `totalBondingSupply` are untouched. The buy cap is
@@ -280,7 +280,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         emit MintedDown(msg.sender, uint8(idx + 1), bandId, tierZeroId);
     }
 
-    // ── Token Tiers internals ────────────────────────────────────────────────────────────────────
+    // ==== Token Tiers internals ====
 
     /// @dev Resolve a 1-based tier number to its sealed band.
     function _bandOfTier(uint8 tierN) private view returns (TierBand memory band, uint256 idx) {
@@ -388,7 +388,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         if (!ok || ret.length != 32 || abi.decode(ret, (uint256)) != 1) revert TierOpFailed();
     }
 
-    // ============ Value paths (delegatecall) ============
+    // ==== Value paths (delegatecall) ====
     // Every dependency below is shared storage in the base; Ops has no constructor and no immutables.
 
     /// @dev Transfers one NFT's worth of coin (`unit`) to the caller for free, once per address, while the
@@ -499,7 +499,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         emit StakingRewardsClaimed(msg.sender, rewardAmount);
     }
 
-    // ============ Graduation (delegatecall) ============
+    // ==== Graduation (delegatecall) ====
 
     /**
      * @dev Graduates the collection: opens the venue pool at the curve's marginal price, settles the raise
@@ -650,7 +650,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         return ICarveParamsSource(factory).effectiveCarveEth(raise, declared, carveRequestBps);
     }
 
-    // ============ Config paths (delegatecall) ============
+    // ==== Config paths (delegatecall) ====
     // No value moves on these paths. `migrateVault`, `initialize` and `initializeMetadata` stay in the
     // instance.
 
@@ -860,7 +860,7 @@ contract ERC404BondingOps is ERC404BondingStorage {
         return allVaults.length != 0;
     }
 
-    // ============ DN404 concrete stubs ============
+    // ==== DN404 concrete stubs ====
     // DN404 leaves these abstract; Ops is never a token surface, so the stubs are never observed.
 
     function name() public view virtual override returns (string memory) {

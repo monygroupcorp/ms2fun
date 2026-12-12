@@ -34,7 +34,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
     using CurrencySettler for Currency;
     using StateLibrary for IPoolManager;
 
-    // ============ Custom Errors ============
+    // ==== Custom Errors ====
     // Note: AlreadyInitialized() and Unauthorized() are inherited from Ownable
 
     error InvalidAddress();
@@ -53,7 +53,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
     /// @notice The deploy priced out to zero liquidity, so it would have recorded a position that holds nothing.
     error ZeroLiquidityDeploy();
 
-    // ============ Events ============
+    // ==== Events ====
 
     event V4PoolManagerUpdated(address indexed newPoolManager);
     event WETHUpdated(address indexed newWETH);
@@ -65,11 +65,11 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
     event ETHWithdrawn(address indexed to, uint256 amount);
     event ERC20Withdrawn(address indexed token, address indexed to, uint256 amount);
 
-    // ============ Initialization ============
+    // ==== Initialization ====
 
     bool private _initialized;
 
-    // ============ Configuration ============
+    // ==== Configuration ====
 
     address public v4PoolManager;
     address public weth;
@@ -81,7 +81,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
     ///      position is keyed, gated and enumerated by the `instance` argument, never by the module.
     address public approvedDeployer;
 
-    // ============ POL Position Tracking ============
+    // ==== POL Position Tracking ====
 
     struct POLPosition {
         PoolKey poolKey;
@@ -102,7 +102,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
     ///      last in the layout for upgrade safety.
     mapping(address => bool) internal _polInstanceListed;
 
-    // ============ V4 Callback Routing (mirrors UniAlignmentVault pattern) ============
+    // ==== V4 Callback Routing (mirrors UniAlignmentVault pattern) ====
 
     enum CallbackOperation {
         DEPLOY_POL,
@@ -149,7 +149,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
     /// @notice Accept native ETH taken from the PoolManager during settlement.
     receive() external payable { }
 
-    // ============ Configuration ============
+    // ==== Configuration ====
 
     function setV4PoolManager(address _pm) external onlyOwner {
         if (_pm == address(0)) revert InvalidAddress();
@@ -177,7 +177,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
         emit ApprovedDeployerUpdated(_deployer);
     }
 
-    // ============ Protocol-Owned Liquidity ============
+    // ==== Protocol-Owned Liquidity ====
 
     /// @notice Deploy protocol-owned LP for the registered `instance` at graduation, called by the instance
     ///         or by `approvedDeployer` on its behalf.
@@ -346,7 +346,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
         emit POLPositionWithdrawn(instance, liquidity, amount0, amount1);
     }
 
-    // ============ V4 Callback ============
+    // ==== V4 Callback ====
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         if (msg.sender != v4PoolManager) revert Unauthorized();
@@ -443,7 +443,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
         }
     }
 
-    // ============ Owner Sweeps ============
+    // ==== Owner Sweeps ====
 
     function withdrawETH(address to, uint256 amount) external onlyOwner {
         if (to == address(0)) revert InvalidRecipient();
@@ -458,7 +458,7 @@ contract ProtocolOwnedLiquidityV1 is SafeOwnableUUPS, ReentrancyGuard, IUnlockCa
         emit ERC20Withdrawn(token, to, amount);
     }
 
-    // ============ Views ============
+    // ==== Views ====
 
     function getPolPosition(address instance)
         external

@@ -75,7 +75,7 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         _initializeOwner(msg.sender);
     }
 
-    // ── Streaming views (Synthetix) ───────────────────────────────────────────
+    // ==== Streaming views (Synthetix) ====
 
     /// @notice Last timestamp at which rewards still accrue for `instance` (min of now and periodFinish).
     function lastTimeRewardApplicable(address instance) public view returns (uint256) {
@@ -92,7 +92,7 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         return rewardPerTokenStored[instance] + (elapsed * rewardRate[instance] * 1e18) / total; // round down
     }
 
-    // ── Internal helpers ─────────────────────────────────────────────────────
+    // ==== Internal helpers ====
 
     function _earned(address instance, address user) private view returns (uint256) {
         uint256 staked = stakedBalance[instance][user];
@@ -122,7 +122,7 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         }
     }
 
-    // ── Write functions (instance-only) ──────────────────────────────────────
+    // ==== Write functions (instance-only) ====
 
     /// @notice Enable staking for the calling instance. Irreversible.
     function enableStaking() external onlyRegisteredInstance {
@@ -231,7 +231,7 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         }
     }
 
-    // ── View functions (public) ───────────────────────────────────────────────
+    // ==== View functions (public) ====
 
     /// @notice The `leaked` that {settleAndReleaseLeak} would return for `instance` now.
     function pendingStreamLeak(address instance) external view returns (uint256 leaked) {
@@ -271,7 +271,7 @@ contract ERC404StakingModule is IComponentModule, Ownable {
         pendingRewards = _earned(instance, user);
     }
 
-    // ── IComponentModule self-description (wizard) ──────────────────────────────
+    // ==== IComponentModule self-description (wizard) ====
 
     function metadataURI() external view override returns (string memory) {
         return _metadataURI;

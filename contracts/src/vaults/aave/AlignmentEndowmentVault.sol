@@ -54,7 +54,7 @@ interface IOwnable {
 /// - EIP-1167 clone, initialized once via {initialize}. The tradable-share and delegation methods of
 ///   `IAlignmentVault` revert `NotSupported`.
 contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
-    // ============ Custom Errors ============
+    // ==== Custom Errors ====
     // `AlreadyInitialized()` is inherited from solady Ownable.
     error InvalidAddress();
     error AmountMustBePositive();
@@ -80,7 +80,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     /// close is owed and has not run. Clears when the Aave liquidity crunch that caused it does.
     error RoundClosePending();
 
-    // ============ Constants ============
+    // ==== Constants ====
     uint256 internal constant BPS = 10_000;
     /// @dev The protocol's share of each harvest, in basis points.
     uint256 internal constant PROTOCOL_BPS = 100; // 1%
@@ -105,7 +105,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     /// and the share count under `Σ deposits · 1e9`. It is an overflow bound only.
     uint256 internal constant MIN_SHARE_PRICE_INVERSE = 1e9;
 
-    // ============ Storage ============
+    // ==== Storage ====
     bool private _initialized;
     IStataToken public stataToken; // this clone's Aave position (waEthWETH)
     IWETH public weth;
@@ -117,7 +117,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     /// @dev Set once by {migratePosition}: the vault is decommissioned and intake is closed.
     bool public migrated;
 
-    // ── Per-benefactor accounting ─────────────────────────────────────────────
+    // ==== Per-benefactor accounting ====
     /// @dev A benefactor's weight in the pooled corpus, minted at deposit against the pool's live price
     /// (`totalPrincipal / totalPrincipalShares`). Live principal is {principalOf}.
     ///
@@ -131,7 +131,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     /// @dev The funding round a benefactor's shares were minted in (see `fundingRound`).
     mapping(address => uint256) public fundingRoundOf;
 
-    // ── Aggregates / accumulator ──────────────────────────────────────────────
+    // ==== Aggregates / accumulator ====
     /// @dev The live principal basis: every wei of principal still in the Aave position. Grows on
     /// deposit; shrinks when principal is withdrawn ({execute}, {releaseCorpusToCommunity},
     /// {migratePosition}), on a round close, or on an impairment write-down.
@@ -167,14 +167,14 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
     /// benefactor's final settlement is computed against.
     mapping(uint256 => uint256) internal _accAtRoundEnd;
 
-    // ── Cumulative stat counters ──────────────────────────────────────────────
+    // ==== Cumulative stat counters ====
     uint256 internal _totalPrincipalCommittedAllTime; // monotonic Σ of all principal ever deposited
     uint256 internal _totalDeployedByTarget; // Σ principal that left the vault on the target's behalf
     uint256 internal _totalYieldToCreators; // Σ creator leg routed to the accumulator
     uint256 internal _totalYieldToTarget; // Σ target leg routed to the target sink
     uint256 internal _totalProtocolFees; // Σ protocol leg routed to protocolTreasury
 
-    // ============ Events ============
+    // ==== Events ====
     event PrincipalDeposited(address indexed benefactor, uint256 amount, uint256 indexed targetId, uint256 timestamp);
     event YieldDistributed(uint256 creatorLeg, uint256 targetLeg, uint256 protocolLeg, uint256 timestamp);
     event YieldClaimed(address indexed benefactor, address indexed recipient, uint256 amount);
@@ -234,7 +234,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         IWETH(_weth).approve(_stataToken, type(uint256).max);
     }
 
-    // ============ Intake (deposit) ============
+    // ==== Intake (deposit) ====
 
     /// @inheritdoc IAlignmentVault
     /// @dev Native ETH only: `currency` must be the zero Currency and `msg.value == amount`. Open to any
@@ -306,7 +306,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         emit PrincipalDeposited(benefactor, amount, targetId, block.timestamp);
     }
 
-    // ============ Yield (harvest) ============
+    // ==== Yield (harvest) ====
 
     /// @dev Realizes the Aave yield above the principal basis and splits it 80 creator / 19 target /
     /// 1 protocol. Permissionless: the split and its destinations are fixed.
@@ -399,7 +399,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         creatorYieldRemainder = pot - cost;
     }
 
-    // ============ Yield claim (creator) ============
+    // ==== Yield claim (creator) ====
 
     /// @dev Pays `benefactor`'s accrued creator yield in native ETH to `benefactor`'s current owner and
     /// returns the amount. Reverts {NotAuthorized} unless the caller is that owner or a platform agent.
@@ -420,7 +420,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return amount;
     }
 
-    // ============ Target fee flush ============
+    // ==== Target fee flush ====
 
     /// @dev Delivers `accumulatedTargetFees` to {_targetSink} and returns the amount. Permissionless; the
     /// destination is never caller-supplied. Reverts {CommunityPayoutNotSet} while the sink is unset.
@@ -457,7 +457,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return amount;
     }
 
-    // ============ Internal helpers ============
+    // ==== Internal helpers ====
 
     /// @dev Returns the target's community payout, read live from the alignment registry's
     /// `getCommunityPayout(targetId)`. Zero means no sink exists yet.
@@ -532,11 +532,11 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         if (basis == 0) return;
         if (basis * MIN_SHARE_PRICE_INVERSE >= shares) return;
 
-        // ── Interaction with the trusted position only: the residue leaves Aave. ──
+        // ==== Interaction with the trusted position only: the residue leaves Aave. ====
         uint256 got = _redeem(basis);
         if (got + REDEEM_DUST < basis) revert RedeemShortfall();
 
-        // ── Effects: it is now vault-held corpus, and the basis behind the shares is gone. ──
+        // ==== Effects: it is now vault-held corpus, and the basis behind the shares is gone. ====
         // Not booked in `_totalDeployedByTarget`: it has left the position but not the vault.
         roundResidue += got;
         totalPrincipal = 0;
@@ -559,7 +559,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         totalPrincipal = value;
     }
 
-    // ============ Admin ============
+    // ==== Admin ====
 
     // The vault has no owner-side community-payout setter: the target sink is the registry's answer
     // alone (see `_targetSink`).
@@ -591,7 +591,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         emit Migrated(to, got);
     }
 
-    // ============ Target-sovereign deployment ============
+    // ==== Target-sovereign deployment ====
 
     /// @dev Returns the ETH an ambassador may {execute}: `totalPrincipal`, clamped to the position's
     /// live value.
@@ -643,7 +643,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         uint256 got = _redeem(value);
         if (got + REDEEM_DUST < value) revert RedeemShortfall();
 
-        // ── Effects (before the arbitrary external call) ──
+        // ==== Effects (before the arbitrary external call) ====
         // Debit `got`, not `value`: the dust stays deployable principal instead of leaking into the next
         // harvest as yield. `got ≤ value ≤ deployableCorpus() ≤ totalPrincipal`, so no underflow.
         totalPrincipal -= got;
@@ -654,7 +654,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         if (data.length >= 4) selector = bytes4(data[:4]);
         emit CapitalDeployed(msg.sender, to, got, selector, block.timestamp);
 
-        // ── Interaction: the arbitrary external call ──
+        // ==== Interaction: the arbitrary external call ====
         // Forward `got`, not `value`, so a dusty redeem is not topped up from the creator purses.
         bool ok;
         (ok, result) = to.call{ value: got }(data);
@@ -689,7 +689,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         if (corpus != 0) {
             got = _redeem(corpus);
 
-            // ── Effects before the send (CEI) ──
+            // ==== Effects before the send (CEI) ====
             // Debit `got`, as {execute} does.
             totalPrincipal -= got;
             _totalDeployedByTarget += got;
@@ -714,7 +714,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return amount;
     }
 
-    // ============ Stat surface ============
+    // ==== Stat surface ====
 
     /// @dev Returns `totalPrincipal`, the live principal still in the Aave position.
     function totalPrincipalLocked() external view returns (uint256) {
@@ -775,7 +775,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return yieldPurse[benefactor] + live;
     }
 
-    // ============ IAlignmentVault views ============
+    // ==== IAlignmentVault views ====
     // Note: `alignmentToken()` (required by MasterRegistry.registerVault's staticcall) is the
     // auto-generated getter of the public `alignmentToken` storage var above — not in IAlignmentVault.
 
@@ -846,7 +846,7 @@ contract AlignmentEndowmentVault is ReentrancyGuard, Ownable, IAlignmentVault {
         return benefactor;
     }
 
-    // ============ Unsupported legacy API ============
+    // ==== Unsupported legacy API ====
     // An endowment has no tradable shares, per-caller fee claims or delegation: these revert {NotSupported}.
 
     /// @inheritdoc IAlignmentVault

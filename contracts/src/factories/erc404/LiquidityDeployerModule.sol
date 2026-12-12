@@ -91,7 +91,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
 
     string private _metadataURI;
 
-    // ── Alignment-hook type selection ─────────────────────────────────────────
+    // ==== Alignment-hook type selection ====
     /// @dev The alignment-hook type factory used for every graduation pool on this venue. `address(0)`
     /// means an untaxed pool with the static `poolFee` and no hook; otherwise each graduation mints its
     /// hook via `deployHook` and the pool uses a dynamic fee so the hook's LP-fee override is honored.
@@ -134,7 +134,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     /// `protocolTreasury` instead.
     event ProtocolOwnedLiquidityFundingSkipped(address indexed instance, uint256 ethAmount);
 
-    // ── Protocol-owned liquidity (owner-settable; OFF by default) ───────────────────────────────
+    // ==== Protocol-owned liquidity (owner-settable; OFF by default) ====
     /// @dev `ProtocolOwnedLiquidityV1` funded from part of the protocol fee leg at graduation.
     /// `address(0)` sends the whole leg to `protocolTreasury`.
     address public protocolOwnedLiquidity;
@@ -748,7 +748,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     /// @dev Accepts ETH.
     receive() external payable { }
 
-    // ── IComponentModule ───────────────────────────────────────────────────────
+    // ==== IComponentModule ====
 
     /// @dev Returns the module's metadata URI.
     function metadataURI() external view override returns (string memory) {
@@ -761,7 +761,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         emit MetadataURIUpdated(uri);
     }
 
-    // ── Alignment-hook type selection setters (owner-only) ───────────────────
+    // ==== Alignment-hook type selection setters (owner-only) ====
 
     /// @dev Sets {alignmentHookFactory} to `factory`, a factory registered under
     /// `FeatureUtils.ALIGNMENT_HOOK`, or `address(0)` for untaxed pools. Owner only. Applies to later
