@@ -7,9 +7,19 @@
 
 <!-- The redirect itself, in three layers, because this page's only job is to not strand anyone.
      1. `location.replace` so the dead build never enters the visitor's history and Back works.
-     2. `<meta refresh>` for a client that ran no script.
+        It carries the path along: a shared link to a drop is `ms2.fun/<chainId>/<slug>...`, and
+        the live site routes on the fragment (`/#/<chainId>/<slug>`), so the visitor lands on that
+        drop and not on the front page. The query string rides along too; a fragment on this
+        page cannot be read by the host and is dropped.
+     2. `<meta refresh>` for a client that ran no script. It knows no path, so it goes to the root.
      3. The visible link below, for a client that honoured neither. -->
-<script>window.location.replace("https://noesis.gwei.domains/")</script>
+<script>
+  (function () {
+    var path = window.location.pathname + window.location.search
+    var target = "https://noesis.gwei.domains/" + (path === "/" ? "" : "#" + path)
+    window.location.replace(target)
+  })()
+</script>
 <meta http-equiv="refresh" content="0; url=https://noesis.gwei.domains/">
 <link rel="canonical" href="https://noesis.gwei.domains/">
 
