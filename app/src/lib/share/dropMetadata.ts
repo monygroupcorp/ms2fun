@@ -83,9 +83,35 @@ export function resolveMetadataImageUrl(uri: string | undefined): string | null 
 }
 
 /**
+ * The text a `data:` URI carries, decoded in place — or `null` for a URI that is not one, or that
+ * does not decode. A collection's metadata may be the JSON itself, URL-encoded into the pointer
+ * (the mainnet showcase collection is stored that way), rather than a file somewhere to fetch.
+ * A browser's `fetch` answers a `data:` URL from its own bytes, but the Workers runtime that runs
+ * `functions/[[path]].ts` refuses to fetch anything that is not http(s), so decoding here is the
+ * only way that card ever carries its art. Payloads over `maxBytes` are refused like an oversized
+ * response, for the same reason `readCappedText` caps one.
+ */
+export function decodeDataUri(uri: string, maxBytes: number = MAX_RESPONSE_BYTES): string | null {
+  const match = /^data:([^,]*),([\s\S]*)$/.exec(uri.trim())
+  if (!match) return null
+  const [, header = '', payload = ''] = match
+  if (payload.length > maxBytes) return null
+  try {
+    if (/;base64$/i.test(header)) {
+      const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))
+      return new TextDecoder().decode(bytes)
+    }
+    return decodeURIComponent(payload)
+  } catch {
+    return null
+  }
+}
+
+/**
  * Fetch and parse a metadata JSON pointer, trying each candidate URL in order and stopping at the
  * first that answers with something other than a gateway's own HTML challenge/error page. `null`
- * when every candidate failed, or the pointer had none.
+ * when every candidate failed, or the pointer had none. A `data:` pointer is decoded in place and
+ * never fetched (see `decodeDataUri`).
  */
 export async function fetchDropMetadata(
   uri: string | undefined,
@@ -93,6 +119,15 @@ export async function fetchDropMetadata(
   timeoutMs: number = GATEWAY_FETCH_TIMEOUT_MS,
 ): Promise<CollectionMetadata | null> {
   if (!uri) return null
+  if (uri.trim().startsWith('data:')) {
+    const text = decodeDataUri(uri)
+    if (text === null) return null
+    try {
+      return parseCollection(JSON.parse(text))
+    } catch {
+      return null
+    }
+  }
   for (const url of metadataUrlCandidates(uri)) {
     try {
       const res = await fetchWithTimeout(fetchImpl, url, timeoutMs)
