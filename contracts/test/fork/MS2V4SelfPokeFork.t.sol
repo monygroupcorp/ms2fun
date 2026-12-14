@@ -36,6 +36,14 @@ import { PinLaunchReferences } from "../../script/PinLaunchReferences.s.sol";
  *      The contribution is 0.002 ETH because of the buy, not the reference: MS2's market is its CULT pool, the
  *      acquirer buys only from ETH pools, and MS2's ETH 1% / 200 pool is thin. On the fork of 2026-12-07 a
  *      0.025 ETH convert read the reference and then reverted `Slippage()` against the 5% floor.
+ *
+ *      Pinned to `FORK_BLOCK`, because the fourth sweep's buy is a live comparison between two pools that
+ *      drift independently: the floor comes from MS2's CULT route, and the buy fills from the ETH pool.
+ *      The ETH pool is nearly dormant (the same 0.001 ETH bought the same MS2 to the wei on every block
+ *      probed across December 2026), while the CULT route moves with CULT's market, so at `latest` the
+ *      0.002 ETH convert cleared the floor on 2026-12-02, 2026-12-07 and 2026-12-10 and reverted
+ *      `Slippage()` on 2026-12-04 and 2026-12-14. Which state the run happened to catch said nothing about
+ *      the warming mechanic this file proves; the pin takes the calendar out of it.
  */
 contract MS2V4SelfPokeForkTest is Test {
     address internal constant CULT = 0x0000000000c5dc95539589fbD24BE07c6C14eCa4;
@@ -44,6 +52,12 @@ contract MS2V4SelfPokeForkTest is Test {
     bytes32 internal constant MS2_POOL_ID = 0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33;
     uint32 internal constant WINDOW = 1800;
     uint256 internal constant RETRY = 300;
+
+    /// @dev The mainnet block this suite reads. Pinned so that the fourth sweep's buy meets the same floor on
+    ///      every run (see the header for the drift that made `latest` flip). The pin needs an ARCHIVE RPC;
+    ///      a pruned endpoint fails the fork creation rather than skipping, as `AaveEndowmentStrandMainnetFork`
+    ///      says, and that is the right failure.
+    uint256 internal constant FORK_BLOCK = 26_600_000;
 
     V4PriceCheckpoint internal checkpoint;
     AlignmentRegistryV1 internal registry;
@@ -55,7 +69,7 @@ contract MS2V4SelfPokeForkTest is Test {
     function setUp() public {
         string memory rpc = vm.envOr("MAINNET_RPC_URL", string(""));
         if (bytes(rpc).length == 0) vm.skip(true);
-        vm.createSelectFork(rpc);
+        vm.createSelectFork(rpc, FORK_BLOCK);
 
         IPoolManager manager = IPoolManager(MainnetAddresses.V4_POOL_MANAGER);
         checkpoint = new V4PriceCheckpoint(manager);
