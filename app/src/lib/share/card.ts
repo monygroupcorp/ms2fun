@@ -170,46 +170,124 @@ export function findUnservedOrigin(
 }
 
 /**
- * A6 — the deep-link fallback, read for the thing that actually decides whether a shared drop link
- * cards at all: the STATUS CODE the host answers a deep link with.
+ * A6 — the deep-link fallback, read for the thing that decides whether a shared drop link cards
+ * at all: the STATUS CODE the host answers a deep link with.
  *
  * Every URL a creator shares is a deep link (`/:chainId/:slug`, `…/edition/:id`, `…/token/:id`);
- * none of those paths exist as files in `dist/`. Two conventions in the emitted build address
- * that, and only one of them produces a card:
+ * none of those paths exist as files in `dist/`. The host is Cloudflare Pages — the one static
+ * host with a Functions runtime for `functions/[[path]].ts` — and its SPA fallback is a
+ * convention about what the build does NOT contain. Verified 2026-12-14 against wrangler
+ * 4.171.0's Pages emulator, which matches Cloudflare's own documentation of the edge:
  *
- *   * `_redirects` (`/* /index.html 200`) is a REWRITE. The host answers the deep link with the
- *     app shell under a 200, the scraper reads the card, and the card renders. It is a
- *     Netlify/Cloudflare Pages convention.
- *   * `404.html` is a FALLBACK BODY under a 404 status. A browser recovers from it, because it
- *     runs the JS. A scraper does not: a 4xx aborts card generation before any tag is read, and
- *     Twitterbot runs no JS, so the tags in that document are never used.
+ *   * With no top-level `404.html`, Pages answers any path that is not a file with `index.html`
+ *     under a 200. The scraper reads the card and it renders.
+ *   * A top-level `404.html` DISABLES that: Pages serves it for every unmatched path under a
+ *     404. A browser recovers, because it runs the JS; a scraper aborts on the 4xx before reading
+ *     a tag. (This is also all GitHub Pages ever offered, and why a drop link on the old host
+ *     carded nothing.)
+ *   * A `_redirects` rule `/* /index.html 200` is refused as an infinite loop ("Infinite loop
+ *     detected in this rule and has been ignored") and does nothing. It only looks like a
+ *     fallback, and its presence hides the absence of the real one.
  *
- * GitHub Pages — the host `CNAME` names and `.github/workflows/deploy.yml` publishes to — supports
- * only the second. Verified live 2026-09-21: `https://ms2.fun/1/somecollection` answers
- * `HTTP/2 404` with `server: GitHub.com`, serving a body that carries ten card tags that no
- * scraper will read. So the emitted `_redirects` is a statement of INTENT about the host, and this
- * function is what keeps that intent legible: the rule has to name a 200, because a rewrite to
- * anything else is the 404.html story again with extra steps.
- *
- * What this cannot see is which host the bytes land on. That is deployment config, not build
- * output, and it is the substance of the per-drop-card shape decision rather than a guard's call.
+ * So this guard asserts an ABSENCE: no top-level `404.html`, and no `_redirects` rewrite of the
+ * shell. What it cannot see is which host the bytes land on; that is deployment config, and
+ * `--live` (`findLiveCardFaults`) is the check for that.
  */
-export type FallbackFinding = { reason: 'missing' | 'empty' | 'no-200-rewrite'; detail: string }
+export type FallbackFinding = { reason: 'top-level-404' | 'shell-rewrite'; detail: string }
 
-/** Matches a catch-all rewrite to the app shell under a 200 — the only rule that cards. */
-const SHELL_REWRITE_200 = /^\s*\/\*\s+\/index\.html\s+200\s*$/
+/** The catch-all rewrite to the app shell that Pages refuses as a loop. */
+const SHELL_REWRITE = /^\s*\/\*\s+\/index\.html\s+\d{3}\s*$/
 
-export function findFallbackFaults(redirects: string | null): FallbackFinding[] {
-  if (redirects === null) return [{ reason: 'missing', detail: '_redirects was not emitted' }]
-  const lines = redirects.split('\n').filter((line) => line.trim() !== '')
-  if (lines.length === 0) return [{ reason: 'empty', detail: '_redirects is empty' }]
-  if (lines.some((line) => SHELL_REWRITE_200.test(line))) return []
-  return [
-    {
-      reason: 'no-200-rewrite',
+export function findFallbackFaults(emitted: {
+  has404Html: boolean
+  redirects: string | null
+}): FallbackFinding[] {
+  const faults: FallbackFinding[] = []
+  if (emitted.has404Html) {
+    faults.push({
+      reason: 'top-level-404',
       detail:
-        '_redirects declares no `/* /index.html 200` rule, so a host that reads it still answers ' +
-        'a shared drop link with a status no scraper cards',
-    },
-  ]
+        'a top-level 404.html was emitted — it switches off Pages’ SPA fallback, so every deep ' +
+        'link answers 404 and no scraper cards it',
+    })
+  }
+  const lines = (emitted.redirects ?? '').split('\n')
+  if (lines.some((line) => SHELL_REWRITE.test(line))) {
+    faults.push({
+      reason: 'shell-rewrite',
+      detail:
+        '_redirects rewrites `/*` to /index.html — Pages refuses that rule as an infinite loop ' +
+        'and ignores it, so it is not the fallback it looks like',
+    })
+  }
+  return faults
+}
+
+/**
+ * The live check (`check-share-card.ts --live <url>`): what a scraper actually got back for ONE
+ * shared drop link, against what it gets for the site root. Pure: the runner does the two
+ * fetches as a crawler and hands over the status and both tag maps.
+ *
+ * A per-route card has to differ from the site-wide one in the two things a preview shows — the
+ * title and the picture — and has to be the large-image shape, because the work's art is what a
+ * shared drop link exists to show. A card that carries the site mark and the site title under a
+ * 200 is the fallthrough, not the feature, and this names it.
+ */
+export type LiveCardFinding = {
+  reason: 'status' | 'tags' | 'url' | 'site-title' | 'site-image' | 'image-url' | 'card-shape'
+  detail: string
+}
+
+function withoutTrailingSlash(value: string): string {
+  return value.endsWith('/') ? value.slice(0, -1) : value
+}
+
+export function findLiveCardFaults(probe: {
+  url: string
+  status: number
+  siteTags: Map<string, string>
+  dropTags: Map<string, string>
+}): LiveCardFinding[] {
+  const faults: LiveCardFinding[] = []
+  if (probe.status !== 200) {
+    faults.push({
+      reason: 'status',
+      detail: `the host answered ${probe.status}, and a scraper reads no tag off a non-200`,
+    })
+  }
+  for (const fault of findCardTagFaults(probe.dropTags)) {
+    faults.push({ reason: 'tags', detail: `${fault.tag} is ${fault.reason}` })
+  }
+  const ogUrl = probe.dropTags.get('og:url') ?? ''
+  if (withoutTrailingSlash(ogUrl) !== withoutTrailingSlash(probe.url)) {
+    faults.push({ reason: 'url', detail: `og:url is ${ogUrl || '(empty)'}, not the link shared` })
+  }
+  const title = probe.dropTags.get('og:title') ?? ''
+  if (title !== '' && title === probe.siteTags.get('og:title')) {
+    faults.push({
+      reason: 'site-title',
+      detail: `og:title is the site-wide title (${title}) — the route was not carded`,
+    })
+  }
+  const image = probe.dropTags.get('og:image') ?? ''
+  if (image !== '' && image === probe.siteTags.get('og:image')) {
+    faults.push({
+      reason: 'site-image',
+      detail: 'og:image is the site mark — the card carries no art of its own',
+    })
+  }
+  if (image !== '' && !isAbsoluteUrl(image)) {
+    faults.push({
+      reason: 'image-url',
+      detail: `og:image is not an absolute http(s) url: ${image}`,
+    })
+  }
+  const shape = probe.dropTags.get('twitter:card') ?? ''
+  if (shape !== 'summary_large_image') {
+    faults.push({
+      reason: 'card-shape',
+      detail: `twitter:card is ${shape || '(empty)'}, not summary_large_image — the art is not shown large`,
+    })
+  }
+  return faults
 }

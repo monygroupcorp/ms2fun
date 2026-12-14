@@ -340,8 +340,9 @@ function AppShell() {
 
 /** Routing mode selection — the one place the two distribution targets diverge at runtime.
  *
- * ms2.fun is a server-backed static host with an SPA fallback (`public/_redirects`, and the
- * `404.html` mirror the build emits), so history routing gives clean shareable paths.
+ * ms2.fun is a server-backed static host (Cloudflare Pages) whose SPA fallback answers every path
+ * that is not a file with the app shell under a 200, so history routing gives clean shareable
+ * paths — and the same plain paths are what `functions/[[path]].ts` cards for a scraper.
  *
  * The IPFS distribution has no such fallback: a public gateway serves the files that exist under
  * the CID and answers anything else with its own 404, and the gwei.domains subdomain gateway

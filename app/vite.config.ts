@@ -1,6 +1,5 @@
 /// <reference types="vitest/config" />
 import { execFileSync } from 'node:child_process'
-import { copyFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
@@ -16,8 +15,14 @@ import {
 // --- Distribution target -----------------------------------------------------------------------
 // One source tree, two build targets, selected by `VITE_DIST_TARGET` (see `pnpm build:ipfs`):
 //
-//   default   → ms2.fun. Server-backed static host, root-anchored (`base: '/'`), history routing,
-//               service worker on. Unchanged by this file's IPFS branch.
+//   default   → ms2.fun on Cloudflare Pages: a static host with a Functions runtime, which is
+//               what the per-drop share card (`functions/[[path]].ts`) needs. Root-anchored
+//               (`base: '/'`), history routing, service worker on. Pages' SPA fallback is a
+//               convention about what the build does NOT contain: with no top-level `404.html`
+//               it answers every path that is not a file with `index.html` under a 200, and a
+//               top-level `404.html` switches that off (every deep link then answers 404, which
+//               a browser recovers from and a scraper does not). `check-share-card.ts` (A6)
+//               asserts the absence. Unchanged by this file's IPFS branch.
 //   'ipfs'    → the share-safe distribution: a content-addressed pin, served from under a gateway
 //               path prefix (`/ipfs/<cid>/...`) or at the root of an ENS name's gateway
 //               (`noesis.gwei.domains`, `noesis.wei.domains` — see `RELEASE_ORIGINS`). The bundle
@@ -79,28 +84,6 @@ function publicOrigin(): Plugin {
   }
 }
 
-// GitHub Pages / static-host SPA fallback: mirrors the built index.html to 404.html so a host that
-// answers unknown paths with its own 404 page serves the app shell (and its og:/twitter: tags)
-// instead. Build-only — a dev server has no 404.html convention to satisfy. Copies the *emitted*
-// file (hashed asset URLs already rewritten), not the source, and resolves the output directory
-// from the resolved config rather than hardcoding `dist`.
-function spaFallback404(): Plugin {
-  let outDir = 'dist'
-  let root = process.cwd()
-  return {
-    name: 'spa-fallback-404',
-    apply: 'build',
-    configResolved(config) {
-      root = config.root
-      outDir = config.build.outDir
-    },
-    closeBundle() {
-      const resolvedOutDir = resolve(root, outDir)
-      copyFileSync(resolve(resolvedOutDir, 'index.html'), resolve(resolvedOutDir, '404.html'))
-    },
-  }
-}
-
 // Same-origin proxy for the two local anvil dev channels (`scripts/dev-chain/README.md`,
 // `scripts/dev-chain/SEPOLIA-CHANNEL.md`). The page's CSP is `connect-src 'self' ...` with no
 // loopback entry (`index.html` is untouched by this file), and Chrome now gates a page fetching
@@ -150,7 +133,6 @@ export default defineConfig({
   plugins: [
     react(),
     publicOrigin(),
-    spaFallback404(),
     // Service worker for the app shell (ADR-0010). A static/IPFS client reloads a lot; Workbox
     // precaches the built JS/CSS/HTML so repeat loads paint instantly (and work offline) instead of
     // re-fetching the bundle from a gateway. Content-addressed hosting makes this safe: a new deploy
