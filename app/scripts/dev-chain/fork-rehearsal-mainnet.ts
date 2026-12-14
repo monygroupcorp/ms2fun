@@ -18,8 +18,9 @@
  *      and ZAMM vault and both factory defaults moved onto it through the same governed path, read
  *      back with `verify()`, and the CULT Uni vault converting 0.05 ETH twice through it;
  *   9. the reference pools `DeployMainnet` pinned, read back off the registry for every launch target
- *      against the pools it names, and every launch Uni vault converting 0.05 ETH once: a pinned
- *      target's vault converts, and an unpinned one's reverts `NoReferencePool`, as the runbook says;
+ *      against the pools it names or, for a target with a ZAMM venue, the checkpoint the deploy
+ *      created for it, and every launch Uni vault converting 0.05 ETH once: a pinned target's vault
+ *      converts, and an unpinned one's reverts `NoReferencePool`, as the runbook says;
  *  10. `ValidateMainnet`, the read-only check of the live deploy after launch: green on what the
  *      rehearsal leaves, and red on four forks each altered in one of the places it checks;
  *
@@ -618,6 +619,9 @@ async function rotateAcquirer(
 const registryAbi = parseAbi([
   'function getReferencePool(uint256 targetId, address token) view returns ((address pool, uint8 kind, uint32 twapWindow))',
 ])
+const zammCheckpointFactoryAbi = parseAbi([
+  'function isCheckpoint(address checkpoint) view returns (bool)',
+])
 const convertAbi = parseAbi([
   'function convertAndAddLiquidity(uint256 minOutTarget) returns (uint256)',
   'error NoReferencePool()',
@@ -625,13 +629,25 @@ const convertAbi = parseAbi([
 
 /**
  * The reference pools as `DeployMainnet` states them: every `<NAME>_TOKEN` constant, with the
- * `<NAME>_REFERENCE_POOL` beside it, or none for a token it leaves unpinned.
+ * `<NAME>_REFERENCE_POOL` beside it, or none for a token it leaves unpinned. A target whose config
+ * names a ZAMM known venue is pinned by the deploy to a checkpoint on that pool, as kind 1.
  */
-function launchReferencePools(): { name: string; token: Address; pool?: Address }[] {
+function launchReferencePools(): {
+  name: string
+  token: Address
+  pool?: Address
+  zammVenue: boolean
+}[] {
   const source = readFileSync(resolve(contractsDir, 'script/DeployMainnet.s.sol'), 'utf8')
   const constants = new Map<string, Address>()
   for (const m of source.matchAll(/address internal constant (\w+) = (0x[0-9a-fA-F]{40});/g))
     constants.set(m[1] as string, m[2] as Address)
+  const zammVenues = new Set<string>()
+  for (const m of source.matchAll(/AlignmentTargetConfig\(\{([\s\S]*?)\}\);/g)) {
+    const body = m[1] as string
+    const token = /token: (\w+)_TOKEN,/.exec(body)?.[1]
+    if (token && /VenueKind\.ZAMM(_V0)?\b/.test(body)) zammVenues.add(token)
+  }
   const targets = [...constants.keys()]
     .filter((k) => k.endsWith('_TOKEN'))
     .map((k) => {
@@ -640,6 +656,7 @@ function launchReferencePools(): { name: string; token: Address; pool?: Address 
         name,
         token: constants.get(k) as Address,
         pool: constants.get(`${name}_REFERENCE_POOL`),
+        zammVenue: zammVenues.has(name),
       }
     })
   if (targets.length !== 5)
@@ -672,11 +689,28 @@ async function referencePoolsAndConverts(record: DeployRecord) {
       functionName: 'getReferencePool',
       args: [BigInt(uni.targetId), t.token],
     })
-    const expected = (t.pool ?? zeroAddress).toLowerCase()
-    if (ref.pool.toLowerCase() !== expected)
-      throw new Error(`${t.name}: the registry pins ${ref.pool}, DeployMainnet names ${expected}`)
-    if (t.pool && (ref.kind !== 0 || ref.twapWindow === 0))
-      throw new Error(`${t.name}: pinned as kind ${ref.kind} over ${ref.twapWindow}s`)
+    if (t.zammVenue) {
+      // The deploy creates this checkpoint itself, so no constant names it: it must be kind 1 and one
+      // the deploy's own checkpoint factory made.
+      const made =
+        ref.pool !== zeroAddress &&
+        (await publicClient.readContract({
+          address: record.contracts.ZAMMReferenceCheckpointFactory as Address,
+          abi: zammCheckpointFactoryAbi,
+          functionName: 'isCheckpoint',
+          args: [ref.pool],
+        }))
+      if (ref.kind !== 1 || !made)
+        throw new Error(
+          `${t.name}: has a ZAMM venue, but the registry pins ${ref.pool} as kind ${ref.kind}, not a deploy checkpoint as kind 1`,
+        )
+    } else {
+      const expected = (t.pool ?? zeroAddress).toLowerCase()
+      if (ref.pool.toLowerCase() !== expected)
+        throw new Error(`${t.name}: the registry pins ${ref.pool}, DeployMainnet names ${expected}`)
+      if (t.pool && (ref.kind !== 0 || ref.twapWindow === 0))
+        throw new Error(`${t.name}: pinned as kind ${ref.kind} over ${ref.twapWindow}s`)
+    }
 
     await send(
       `reference pools: ${t.name} Uni vault, contribution`,
@@ -699,7 +733,7 @@ async function referencePoolsAndConverts(record: DeployRecord) {
       twapWindow: ref.twapWindow,
       uniVault: uni.address,
     }
-    if (!t.pool) {
+    if (!t.pool && !t.zammVenue) {
       let reverted: string | undefined
       try {
         await publicClient.call({ account: EXECUTOR, to: uni.address, data: convertData })

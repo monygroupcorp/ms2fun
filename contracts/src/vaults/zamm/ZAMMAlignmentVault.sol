@@ -70,7 +70,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
     using FixedPointMathLib for uint256;
 
-    // ── Solady ReentrancyGuard slot ─────────────────────────────────────
+    // ==== Solady ReentrancyGuard slot ====
     // Mirrors Solady's `_REENTRANCY_GUARD_SLOT` (private constant).
     // Derived as: uint72(bytes9(keccak256("_REENTRANCY_GUARD_SLOT")))
     uint256 private constant _RG_SLOT = 0x929eee149b4bd21268;
@@ -78,7 +78,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     uint256 private constant _RG_SLOT_ASSERT =
         1 / (_RG_SLOT == uint256(uint72(bytes9(keccak256("_REENTRANCY_GUARD_SLOT")))) ? 1 : 0);
 
-    // ── Errors ────────────────────────────────────────────────────────────
+    // ==== Errors ====
     error VaultAlreadyInitialized();
     error ETHOnly();
     /// @dev receiveContribution: the declared `amount` does not match the ETH actually sent.
@@ -102,11 +102,11 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     ///      (`getCommunityPayout == address(0)`). Accrual continues; only the push is gated.
     error TargetSinkNotSet();
 
-    // ── Anti-DoS constants ────────────────────────────────────────────────
+    // ==== Anti-DoS constants ====
     uint256 public constant MIN_CONTRIBUTION = 0.001 ether;
     uint256 public constant MAX_PENDING_BENEFACTORS = 500;
 
-    // ── Events ────────────────────────────────────────────────────────────
+    // ==== Events ====
     event LiquidityAdded(uint256 ethSwapped, uint256 tokenReceived, uint256 lpMinted);
     /// @notice ETH the vault sent to ZAMM's addLiquidity that the pool ratio did not consume, and
     ///         which has been re-credited to `pendingETH` for the next conversion.
@@ -121,7 +121,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     event TargetFeesWithdrawn(uint256 amount);
     event PoolKeyUpdated(uint256 indexed poolId);
 
-    // ── Core config (locked post-init) ───────────────────────────────────
+    // ==== Core config (locked post-init) ====
     address public zamm;
     address public zRouter;
     address public alignmentToken;
@@ -132,90 +132,80 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
     // The factory wires it after deploy; the fixed _poolKey.feeOrHook ZAMM pool is the fallback.
     IRouteAcquirer public acquirer;
 
-    // ── Protocol economics — the 80/19/1 alignment split ──
+    // ==== Protocol economics — the 80/19/1 alignment split ====
     address public protocolTreasury;
-    /// @notice Protocol treasury cut of LP yield: 1%. Compile-time constant — there is deliberately
-    ///         NO owner setter (the ratio is locked; only `setProtocolTreasury` moves the destination).
+    /// @dev The protocol's share of harvested fees, in basis points. No setter; {setProtocolTreasury}
+    /// moves only the destination.
     uint256 public constant PROTOCOL_CUT_BPS = 100;
-    /// @notice Per-target alignment sink cut of LP yield: 19%. Compile-time constant.
+    /// @dev The alignment target's share of harvested fees, in basis points.
+    ///
+    /// Note: Benefactors take the remainder (80%), so the three legs never exceed the harvested fees and
+    /// rounding dust favors benefactors.
     uint256 public constant TARGET_CUT_BPS = 1900;
-    // Benefactors take the remainder (8000 bps = 80%), computed as fees - protocol - target so the
-    // three legs can never exceed the harvested fees (rounding dust favors benefactors).
 
-    // ── Price-manipulation guard ─────────────────────────────────────
+    // ==== Price-manipulation guard ====
     /// @notice Independent price source (Uniswap TWAP) used to floor swap slippage on the
     ///         permissionless convert/harvest paths. address(0) = no floor (caller minOut only).
     IVaultPriceValidator public priceValidator;
     uint256 public maxPriceDeviationBps; // default 500 (5%)
 
-    // ── Alignment target binding (set once at init) ──────────
+    // ==== Alignment target binding (set once at init) ====
     /// @notice Registry holding the owner-pinned canonical {ReferencePool} the anti-sandwich floor reads.
     IAlignmentRegistry public alignmentRegistry;
     /// @notice ID of the alignment target this vault serves; keys the reference-pool lookup.
     uint256 public alignmentTargetId;
 
-    // ── Principal tracking ────────────────────────────────────────────────
+    // ==== Principal tracking ====
     uint256 public principalETH; // nominal cumulative ETH deposited (reporting)
     uint256 public principalToken; // nominal cumulative token deposited (reporting)
-    /// @notice Geometric-mean (constant-product) invariant baseline of the vault's LP principal:
-    ///         Σ sqrt(ethUsed_i * tokenUsed_i) over every deposit. Fee detection compares the pool's
-    ///         current per-share invariant against this fixed baseline so that price movement (which
-    ///         leaves sqrt(k)/share unchanged) is NOT mistaken for fee growth. Never reduced on harvest —
-    ///         a full-fee harvest pulls currentInvariant back down to exactly this value.
+    /// @dev Constant-product invariant baseline of the vault's LP principal: Σ sqrt(ethUsed_i * tokenUsed_i)
+    /// over every deposit. Fees are the vault's current invariant above it.
+    ///
+    /// Note: Never reduced on harvest: burning the fee LP brings the current invariant back to this value,
+    /// and price movement leaves sqrt(k)/share unchanged.
     uint256 public principalInvariant;
 
-    // ── Pending (between conversions) ─────────────────────────────────────
+    // ==== Pending (between conversions) ====
     uint256 public pendingETH;
     mapping(address => uint256) public pendingContribution;
     address[] internal _pendingBenefactors;
 
-    // ── MasterChef accumulator ────────────────────────────────────────────
+    // ==== MasterChef accumulator ====
     uint256 public totalContributions;
     uint256 public accRewardPerContribution; // 1e18 scaled
     mapping(address => uint256) public benefactorContribution;
     mapping(address => uint256) public rewardDebt;
 
-    // ── Delegation ────────────────────────────────────────────────────────
+    // ==== Delegation ====
     mapping(address => address) public _benefactorDelegate;
 
-    // ── Protocol fee bucket ───────────────────────────────────────────────
+    // ==== Protocol fee bucket ====
     uint256 public accumulatedProtocolFees;
 
-    // ── Target-alignment fee bucket (the accrued 19% awaiting push to the registry-pinned sink) ──
+    // ==== Target-alignment fee bucket (the accrued 19% awaiting push to the registry-pinned sink) ====
     uint256 public accumulatedTargetFees;
 
-    // ── Flash-loan / same-block harvest guard ────────────────────────────
+    // ==== Flash-loan / same-block harvest guard ====
     uint256 private _lastHarvestBlock;
 
-    // ── Clone guard ───────────────────────────────────────────────────────
+    // ==== Clone guard ====
     bool private _initialized;
 
-    // ── WETH fallback rail ────────────────────────────────────────────────
+    // ==== WETH fallback rail ====
     /// @notice Canonical WETH used as the ETH-transfer fallback when a benefactor/delegate is a smart
     ///         wallet that rejects plain ETH. Set once at init, zero-checked.
     address public weth;
 
-    // ── Unclaimed benefactor entitlement ─────────────────────────────────
-    /// @notice The benefactor share of harvested fees that has been crystallized into
-    ///         `accRewardPerContribution` but unclaimed. Rises by `benefactorFees` on every
-    ///         harvest that credits the accumulator, falls by each claim's payout, so it is the ETH
-    ///         this vault still owes benefactors — which is what `accumulatedFees()` reports.
-    /// @dev    A balance-derived figure cannot answer the question: the vault's raw balance also
-    ///         holds the protocol and target cuts awaiting their push, and ETH carried forward for
-    ///         the next conversion.
-    ///         It is an aggregate booking, not a per-benefactor one, so it does not agree with the
-    ///         sum of the per-benefactor claims to the wei, and cannot be made to: a claim is
-    ///         `floor(contribution * acc / 1e18)` net of `rewardDebt`, which itself telescopes a
-    ///         chain of independently floored per-settle credits, and only iterating benefactors —
-    ///         the very thing the accumulator pattern exists to avoid — could reproduce that sum at
-    ///         harvest time. The residue runs both ways: `accRewardPerContribution` truncates when
-    ///         it divides by `totalContributions`, leaving unclaimable dust on the counter, while a
-    ///         benefactor settled across several conversions is paid up to a wei per settle more
-    ///         than was booked against them. So the claim path saturates the counter at zero rather
-    ///         than subtracting, and the figure is accurate to within that dust, never to the wei.
+    // ==== Unclaimed benefactor entitlement ====
+    /// @dev The benefactor fees credited to `accRewardPerContribution` and not yet claimed: rises by
+    /// `benefactorFees` on each crediting harvest, falls by each claim's payout. Reported by
+    /// {accumulatedFees}.
+    ///
+    /// Note: An aggregate, so it matches the sum of per-benefactor claims only to within rounding dust
+    /// in both directions; the claim path saturates it at zero.
     uint256 public _totalAccumulatedFees;
 
-    // ── Init ──────────────────────────────────────────────────────────────
+    // ==== Init ====
 
     function initialize(
         address _zamm,
@@ -256,7 +246,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         _initializeOwner(msg.sender);
     }
 
-    // ── Receive ───────────────────────────────────────────────────────────
+    // ==== Receive ====
 
     /// @dev Silently accept ETH when inside a nonReentrant call (e.g. ZAMM removeLiquidity
     ///      returning ETH, zRouter returning swap proceeds). Only track contributions when
@@ -294,7 +284,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit ContributionReceived(benefactor, amount);
     }
 
-    // ── View: pool key ────────────────────────────────────────────────────
+    // ==== View: pool key ====
     function getPoolKey() external view returns (IZAMM.PoolKey memory) {
         return _poolKey;
     }
@@ -320,7 +310,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit PoolKeyUpdated(poolId);
     }
 
-    // ── convertAndAddLiquidity ────────────────────────────────────────────
+    // ==== convertAndAddLiquidity ====
 
     struct SwapLPResult {
         uint256 tokenBought;
@@ -343,10 +333,8 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         // Before anything reads the price, so a cold V4 reference returns here and keeps its new record.
         if (!_referenceReady()) return 0;
 
-        // Crystallize any accrued LP fees into the accumulator at the CURRENT totalContributions BEFORE
-        // this convert enlarges it below, so a benefactor arriving in this batch cannot claim a share of
-        // fees earned before they joined (mirrors AlignmentEndowmentVault's crystallize-first ordering).
-        // Does nothing until incumbents exist; `_harvestAccruedFees` self-returns when no fees have accrued.
+        // Crystallize accrued fees at the current `totalContributions` before this convert grows it, so a
+        // benefactor arriving in this batch takes no share of fees earned before they joined.
         if (totalContributions > 0) {
             _harvestAccruedFees(0, true); // the reference was found ready above
         }
@@ -372,13 +360,8 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         uint256 effMinTokenOut = _floorTokenOut(ethToSwap, minTokenOut);
         SwapLPResult memory r = _swapAndAddLiquidity(ethToSwap, ethForLP, effMinTokenOut, minEth, minToken);
 
-        // ZAMM adds liquidity at the POOL's ratio, so it consumes at most `ethForLP` and refunds the
-        // rest to this vault. That refund lands in `receive()` while the reentrancy guard is engaged,
-        // so it is deliberately untracked there: without the accrual below it would sit in the vault's
-        // raw balance with no accounting handle on it — no code path pays it out (only the explicit
-        // `accumulatedProtocolFees` / `accumulatedTargetFees` counters are withdrawable), and
-        // `accumulatedFees()` (balance - pendingETH) would misreport it as harvestable yield. Re-credit
-        // it to `pendingETH` so the next conversion deploys it.
+        // ZAMM adds liquidity at the pool's ratio and refunds the unused ETH, which `receive()` does not
+        // track under the reentrancy guard. Re-credit it to `pendingETH` so the next conversion deploys it.
         uint256 ethResidual = ethForLP - r.ethUsed;
         uint256 ethDeployed = deployETH - ethResidual;
 
@@ -443,11 +426,9 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         uint256 minEth,
         uint256 minToken
     ) private returns (SwapLPResult memory r) {
-        // The acquirer picks the route, falling back to the fixed _poolKey.feeOrHook swapVZ pool. It is
-        // not trusted: the vault measures its own token delta against the oracle floor and its own ETH
-        // balance against the exact spend, so a bad acquirer can fail a convert but never take or
-        // strand the vault's ETH. A refund would otherwise vanish from the books, since `receive()`
-        // does not track ETH that arrives under the reentrancy guard.
+        // The acquirer is not trusted: the vault checks its own token delta against the oracle floor and
+        // its own ETH balance against the exact spend, so a bad acquirer can fail a convert but never take
+        // or strand the vault's ETH.
         uint256 tokenBefore = IERC20(alignmentToken).balanceOf(address(this));
         uint256 ethBefore = address(this).balance;
         acquirer.acquireVZ{ value: ethToSwap }(alignmentToken, minTokenOut, _poolKey.feeOrHook);
@@ -461,7 +442,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         );
     }
 
-    // ── harvest ───────────────────────────────────────────────────────────
+    // ==== harvest ====
 
     /// @notice Harvest fee growth from ZAMM pool. Permissionless — the caller is paid nothing for
     ///         the call.
@@ -485,14 +466,12 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         );
     }
 
-    /// @dev Crystallize accrued LP fees into `accRewardPerContribution` at the CURRENT
-    ///      `totalContributions`. `convertAndAddLiquidity` calls it as its first effect, before it
-    ///      grows `totalContributions` (`AlignmentEndowmentVault` orders a deposit the same way), so an arriving benefactor
-    ///      cannot dilute incumbents' already-earned fees. The external `harvest` carries the
-    ///      same-block and zero-contribution guards; this body carries none, so the call from convert
-    ///      is never suppressed. The token→ETH leg is floored to the canonical reference inside
-    ///      `_removeFeeLP`, so a zero `minEthOut` from convert cannot widen slippage. `sellToken` false
-    ///      books the ETH side only and leaves the token side here until a harvest that can price it.
+    /// @dev Crystallizes accrued LP fees into `accRewardPerContribution` at the current
+    /// `totalContributions` and returns the ETH collected. With `sellToken` false, books the ETH side
+    /// only and leaves the token side for a harvest that can price it.
+    ///
+    /// Note: Carries none of {harvest}'s guards, so the call from {convertAndAddLiquidity} always runs.
+    /// The token sale is floored to the reference inside {_removeFeeLP}, so a zero `minEthOut` is safe.
     function _harvestAccruedFees(uint256 minEthOut, bool sellToken) internal returns (uint256 feesCollected) {
         uint256 lpHeld = IZAMM(zamm).balanceOf(address(this), poolId);
         if (lpHeld == 0) return 0;
@@ -501,12 +480,8 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         uint256 totalSupply = pool.supply;
         if (totalSupply == 0) return 0;
 
-        // Measure fee growth by the constant-product invariant, NOT the ETH-side reserve share.
-        // In a constant-product pool reserve0 (the ETH side) rises and falls with price, so a
-        // reserve-share comparison mislabels impermanent loss / price appreciation as "fees" and
-        // would burn principal LP to pay it out. Real LP fees are the only thing that grows
-        // sqrt(k)/share, so the vault's per-share invariant value minus its deposit baseline is
-        // exactly the accrued fee (price movement cancels out).
+        // Fees are measured by the constant-product invariant, not a reserve share: only fees grow
+        // sqrt(k)/share, while a reserve share moves with price and would pay principal out as fees.
         uint256 rootK = FixedPointMathLib.sqrt(uint256(pool.reserve0) * uint256(pool.reserve1));
         uint256 currentInvariant = rootK * lpHeld / totalSupply; // round down: conservative valuation
         uint256 invFees = currentInvariant > principalInvariant ? currentInvariant - principalInvariant : 0;
@@ -553,24 +528,16 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
             (ethRemoved,) =
                 IZAMM(zamm).removeLiquidity(_poolKey, feeLP, 0, 0, address(this), block.timestamp + 15 minutes);
         }
-        // Sell the vault's WHOLE alignment-token balance, not just what this removal returned.
-        // `_swapAndAddLiquidity` buys `tokenBought` and ZAMM's `addLiquidity` takes only `tokenUsed`
-        // at the pool's ratio; the difference stays here. The ETH side of that same rounding is
-        // re-credited through `ethResidual`. The vault holds no alignment token in flight at either
-        // call site — this runs before `_swapAndAddLiquidity` inside `convertAndAddLiquidity` and
-        // outside it on `harvest` — so the balance here is exactly fee token plus residue, and both
-        // belong to the same 80/19/1 split.
+        // Sell the vault's whole alignment-token balance: the fee token plus what `addLiquidity` left
+        // unused. No token is in flight at either call site, so all of it belongs to the 80/19/1 split.
         uint256 tokRemoved = sellToken ? IERC20(alignmentToken).balanceOf(address(this)) : 0;
         uint256 swappedEth;
         if (tokRemoved > 0) {
             // Floor the caller's slippage bound to an oracle-derived minimum.
             uint256 effMinEthOut = _floorEthOut(tokRemoved, minEthOut);
-            // Sold on ZAMM directly, into the pool this vault holds LP in, not through zRouter: zRouter's
-            // `swapVZ` has ZAMM pull the token from the ROUTER, which needs a standing router->ZAMM
-            // approval only zRouter's owner can grant (`ensureAllowance`). The canonical router holds
-            // none for CULT or MS2, so routing this leg through it reverted every harvest, and every
-            // convert after the pool's first trade. The vault already approves ZAMM for `addLiquidity`;
-            // the allowance here is exact and consumed in this call.
+            // Sold on ZAMM directly, not through zRouter: zRouter's `swapVZ` needs a router->ZAMM
+            // approval only zRouter's owner can grant (`ensureAllowance`). The allowance here is exact
+            // and consumed in this call.
             IERC20(alignmentToken).forceApprove(zamm, tokRemoved);
             swappedEth = IZAMM(zamm)
                 .swapExactIn(
@@ -585,7 +552,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         feesCollected = ethRemoved + swappedEth;
     }
 
-    // ── claimFees + delegation ────────────────────────────────────────────
+    // ==== claimFees + delegation ====
 
     function claimFees() external override nonReentrant returns (uint256 ethClaimed) {
         ethClaimed = _claim(msg.sender);
@@ -627,12 +594,8 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         uint256 pending = contrib * accRewardPerContribution / 1e18 - rewardDebt[benefactor]; // round down: favors vault
         if (pending == 0) return 0;
         rewardDebt[benefactor] = contrib * accRewardPerContribution / 1e18; // round down: benefactor cannot over-claim
-        // What is owed falls by what is paid — saturating, never a bare subtraction. `pending` is one
-        // floor over the aggregate contribution net of a `rewardDebt` that accrued as a chain of
-        // separately floored per-settle credits, so a benefactor settled across several conversions
-        // — routine, since every ratio-capped residual re-credit requeues them — can be paid a wei
-        // per settle more than the harvest booked. A claim must not revert on that dust: the counter
-        // is a report, and reporting a wei short beats bricking every claim the vault owes.
+        // Saturating: a benefactor settled across several conversions can be paid a wei per settle more
+        // than was booked, and a claim must not revert on that dust.
         uint256 booked = _totalAccumulatedFees;
         _totalAccumulatedFees = pending < booked ? booked - pending : 0;
         // WETH-fallback transfer: a smart-wallet recipient rejecting plain ETH still receives its yield
@@ -642,7 +605,7 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit FeesClaimed(benefactor, pending);
     }
 
-    // ── Governance (owner only) ───────────────────────────────────────────
+    // ==== Governance (owner only) ====
 
     function setProtocolTreasury(address treasury_) external onlyOwner {
         if (treasury_ == address(0)) revert TreasuryNotSet();
@@ -677,14 +640,11 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit MaxPriceDeviationUpdated(bps);
     }
 
-    /// @dev The owner-pinned {ReferencePool} for this (target, token); an unset one reverts {NoReferencePool}.
-    ///      A kind-1 reference is a ZAMM checkpoint, which only remembers the price when someone calls it, and
-    ///      a read averages from the newest observation at least the window old. Left to a keeper, an idle
-    ///      checkpoint's newest such observation can be days old, and the floor then averages over days.
-    ///      Poking it here records an observation on every floor read, so while the vault is in use a later
-    ///      read averages over its window plus at most the gap between two vault actions or one `PERIOD`,
-    ///      whichever is longer. The observation this records is under a window old, so it never feeds this
-    ///      read; recording mid-block is safe (see the checkpoint), and a poke within `PERIOD` is a no-op.
+    /// @dev Returns the owner-pinned {ReferencePool} for this (target, token), poking it first when it is a
+    /// kind-1 ZAMM checkpoint. Reverts {NoReferencePool} when unset.
+    ///
+    /// Note: A checkpoint records only when called, so the poke keeps the floor's averaging window
+    /// within one vault-action gap or one `PERIOD`. The observation it records never feeds this read.
     // slither-disable-next-line unused-return
     function _referencePool() internal returns (IAlignmentRegistry.ReferencePool memory ref) {
         ref = alignmentRegistry.getReferencePool(alignmentTargetId, alignmentToken);
@@ -692,12 +652,10 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         if (ref.kind == 1) IReferenceCheckpoint(ref.pool).checkpoint();
     }
 
-    /// @dev Floor a caller-supplied token-out minimum (ETH->token swap) to a canonical-reference-derived
-    ///      value. Reads the owner-pinned {ReferencePool} for this (target, token) and prices it via the
-    ///      validator's pinned-pool TWAP path. NO fail-open: an unset reference reverts {NoReferencePool}
-    ///      and an unusable one reverts inside the oracle {ReferenceQuote.ethFor} reads, so a permissionless caller cannot
-    ///      disable the floor. 1e18 is the reference token amount; the pinned quote is linear so the
-    ///      per-unit price cancels the decimals.
+    /// @dev Returns the larger of `callerMin` and the reference-derived token-out floor for `ethIn`.
+    ///
+    /// Note: No fail-open: an unset reference reverts {NoReferencePool} and an unusable one reverts inside
+    /// {ReferenceQuote.ethFor}, so a permissionless caller cannot disable the floor.
     function _floorTokenOut(uint256 ethIn, uint256 callerMin) internal returns (uint256) {
         IAlignmentRegistry.ReferencePool memory ref = _referencePool();
         uint256 ethPerTokenUnit =
@@ -727,11 +685,8 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit ProtocolFeesWithdrawn(amount);
     }
 
-    /// @notice Push the accrued 19% target-alignment cut to the registry-pinned per-target sink.
-    /// @dev Permissionless. Pull-to-fixed-registry-sink: the destination is ALWAYS
-    ///      `alignmentRegistry.getCommunityPayout(alignmentTargetId)`, never caller-supplied (no
-    ///      redirect surface). Reverts `TargetSinkNotSet` when the sink is unset — the 19% keeps
-    ///      accruing so an un-wired sink never blocks the benefactors' 80% claim path.
+    /// @dev Sends `accumulatedTargetFees` to `alignmentRegistry.getCommunityPayout(alignmentTargetId)`.
+    /// Permissionless; the destination is never caller-supplied. Reverts {TargetSinkNotSet} when unset.
     function withdrawTargetFees() external {
         address sink = alignmentRegistry.getCommunityPayout(alignmentTargetId);
         if (sink == address(0)) revert TargetSinkNotSet();
@@ -741,13 +696,13 @@ contract ZAMMAlignmentVault is IAlignmentVault, Ownable, ReentrancyGuard {
         emit TargetFeesWithdrawn(amount);
     }
 
-    // ── View helpers ──────────────────────────────────────────────────────
+    // ==== View helpers ====
 
     function lpBalance() external view returns (uint256) {
         return IZAMM(zamm).balanceOf(address(this), poolId);
     }
 
-    // ── IAlignmentVault stubs ─────────────────────────────────────────────
+    // ==== IAlignmentVault stubs ====
 
     function getBenefactorContribution(address b) external view override returns (uint256) {
         return benefactorContribution[b];

@@ -14,22 +14,17 @@ import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
  * @title AlignmentHookSwapRouter
  * @notice Trades a graduated Uniswap-V4 pool whose key carries an alignment hook.
  *
- * @dev A graduated collection's pool carries a hook once `alignmentHookFactory` is set, with a dynamic
- *      fee the hook's `beforeSwap` prices per swap; the app's own aggregator cannot name a hook in its V4
- *      entry point (and on mainnet is a third party's deployment), so this router ships from this repo's
- *      source on every network instead, trading exactly the pool shape the hook binds to (native-ETH
- *      `currency0`, the graduated token `currency1`) and nothing else. It holds one pool's delta per
- *      call, no standing approvals, and no balance between calls, settling whatever
- *      `IPoolManager.swap` reports rather than the amount requested — the hook moves part of that delta
- *      itself, so the two rarely match.
- *
- *      Every swap names the extreme `sqrtPriceLimitX96` sentinel for its direction rather than a
- *      caller-chosen one: on the two shapes where the hook's tithe is priced on the ETH the caller
- *      named (before the pool fills it), a binding limit could leave the pool filling only part of
- *      that leg while the tithe is already charged on the whole of it, with no way to refund the
- *      difference — so the swap reverts `NamedEthLegNotFilled` instead of partial-filling. `amountLimit`
- *      is the real price-impact cap here, checked against the tithed result in a currency the caller
- *      chose.
+ * @dev Note:
+ *      - A hooked graduation pool's key names the hook and `LPFeeLibrary.DYNAMIC_FEE_FLAG`. The app's
+ *        aggregator builds V4 keys with `hooks: address(0)`, so it cannot reach these pools; hookless
+ *        pools belong to it.
+ *      - One pool per call, no balance kept between calls, and only the shape the hook binds to:
+ *        `currency0` native ETH, `currency1` the graduated token.
+ *      - Settlement follows the returned delta, which folds in the hook's tithe, not the requested
+ *        amount; settling the request would leave the unlock unbalanced.
+ *      - Every swap uses the extreme price-limit sentinel for its direction. On the shapes the hook
+ *        tithes in `beforeSwap`, a short fill reverts `NamedEthLegNotFilled`, so a caller bounds price
+ *        impact with `amountLimit`, never `sqrtPriceLimitX96`.
  */
 contract AlignmentHookSwapRouter is IUnlockCallback {
     using CurrencySettler for Currency;
@@ -37,11 +32,10 @@ contract AlignmentHookSwapRouter is IUnlockCallback {
     /// @notice The V4 singleton this router settles against. Fixed at construction.
     IPoolManager public immutable poolManager;
 
-    /// @dev Transient latch proving the callback below belongs to an unlock this contract opened.
-    ///      `msg.sender == poolManager` already implies it, because V4 calls back only the address that
-    ///      called `unlock`; the latch is a second check costing two gas. The slot is `uint256(keccak256("AlignmentHookSwapRouter.swapping")) - 1`, written as a
-    ///      literal because inline assembly cannot read a computed constant, and namespaced so it
-    ///      cannot collide with a transient slot another contract in the same frame reserves.
+    /// @dev Transient slot of the swap latch, set while this router's own unlock is open. An arbitrary
+    ///      constant, chosen to collide with no slot another contract in the same transaction reserves.
+    ///
+    ///      Note: A second check: V4 already calls back only the address that called `unlock`.
     uint256 private constant SWAPPING_SLOT = 0x9b3a1f0e2c5d47a8b6e0d31f8c7a25b4e91d6038fa4c72e5d80b1a3c6f9e4d20;
 
     /// @dev `unlockCallback` reached by anything but the pool manager this router was built against.
@@ -61,9 +55,7 @@ contract AlignmentHookSwapRouter is IUnlockCallback {
     /// @dev The key names no hook. Those pools belong to the aggregator, not here.
     error PoolHasNoHook();
 
-    /// @dev What `swap` hands the callback. `payer` funds the input leg and receives any ETH
-    ///      refund; `to` receives the output. They are separate because the app sells on behalf of
-    ///      the connected wallet and may direct proceeds elsewhere.
+    /// @dev What `swap` hands the callback. `payer` funds the input leg; `to` receives the output.
     struct SwapCallbackData {
         PoolKey key;
         bool zeroForOne;
@@ -77,20 +69,11 @@ contract AlignmentHookSwapRouter is IUnlockCallback {
     }
 
     /**
-     * @notice Swap against a hooked ETH/token V4 pool.
-     * @param key         The pool's FULL key, hook and dynamic fee included. The caller reads it
-     *                    from the deployer module rather than assembling it from a fee tier.
-     * @param zeroForOne  True to spend ETH for the token, false to sell the token for ETH.
-     * @param exactOut    False to spend exactly `amount`, true to receive exactly `amount`.
-     * @param amount      The exact side's amount, in the input currency when `exactOut` is false
-     *                    and in the output currency when it is true.
-     * @param amountLimit Exact-in: the minimum output that makes the trade acceptable. Exact-out:
-     *                    the maximum input. Zero disables the check, which is how a quote is taken
-     *                    by simulation; a live trade should always carry one.
-     * @param to          Recipient of the output leg.
-     * @param deadline    Latest block timestamp at which this may execute.
-     * @return amountIn   Input actually paid, the hook's tithe included.
-     * @return amountOut  Output actually delivered to `to`.
+     * @dev Swaps on hooked pool `key` (its full key, hook and dynamic fee included): ETH for the token
+     *      when `zeroForOne`, else the reverse. `amount` is the exact input, or the exact output when
+     *      `exactOut`. Delivers the output to `to`, refunds unused ETH to the caller, and returns
+     *      `amountIn` (tithe included) and `amountOut`. Reverts after `deadline`, and {Slippage} past a
+     *      non-zero `amountLimit` (minimum out, or maximum in when `exactOut`); zero disables the check.
      */
     function swap(
         PoolKey calldata key,
@@ -104,25 +87,16 @@ contract AlignmentHookSwapRouter is IUnlockCallback {
         if (block.timestamp > deadline) revert Expired();
         if (amount == 0) revert ZeroAmount();
 
-        // ETH already here before this call, so the refund below is bounded to this trade's own change.
-        // Nothing this router does leaves ETH here: the manager pays a sell's ETH leg straight to `to`,
-        // and with no `receive()` an ordinary send reverts. ETH can still arrive unbidden (`selfdestruct`,
-        // a block reward), so a bare `address(this).balance` refund would hand the next trader whatever
-        // collected that way. Same as the aggregator's `_restingEth`: a refund is change, not a sweep.
+        // ETH already here before this call (forced in by `selfdestruct` or a block reward), excluded so
+        // the refund below is this trade's change, not a sweep.
         uint256 resting = address(this).balance - msg.value;
-        // The hook refuses a key whose currency0 is not native ETH; checking here keeps the failure
-        // legible rather than a hook error deeper in.
         if (!key.currency0.isAddressZero()) revert PoolNotNativeEth();
-        // Only the zero hook is refused, with no whitelist of alignment hooks: `payer` is
-        // `msg.sender`, this router holds no balance and no standing approval of anyone else's, and a
-        // non-zero `amountLimit` bounds both directions. A hostile hook can spend only the caller's own
-        // funds within the caller's bound, the same exposure as naming a hostile pool on any router.
+        // No hook whitelist: the payer is `msg.sender` and the router holds nothing, so a hostile hook
+        // can spend only the caller's own funds within `amountLimit`.
         if (address(key.hooks) == address(0)) revert PoolHasNoHook();
 
-        // `amountSpecified` is V4's sign convention: negative is an exact input, positive an exact
-        // output. `amount` is unsigned here and `exactOut` says which. An unchecked cast of an `amount`
-        // at or above 2**255 wraps negative and silently turns an exact-output request into an
-        // exact-input one, so the range is checked here.
+        // V4 sign convention: negative is exact input, positive exact output. An `amount` at or above
+        // 2**255 would wrap the cast and flip the type.
         if (amount > uint256(type(int256).max)) revert AmountTooLarge();
         int256 amountSpecified = exactOut ? int256(amount) : -int256(amount);
 
@@ -149,15 +123,9 @@ contract AlignmentHookSwapRouter is IUnlockCallback {
             if (exactOut ? amountIn > amountLimit : amountOut < amountLimit) revert Slippage();
         }
 
-        // ETH the caller sent beyond what the swap owed: the whole of `msg.value` on a token sell, and on
-        // an exact-output buy the overpayment the caller could not size because the hook's cut is priced
-        // inside the swap.
-        //
-        // The subtraction reverts on underflow, which is stricter than the aggregator's
-        // `zRouter._changeOver` (clamps at zero, so a trade drawing on resting ETH succeeds and pays its
-        // caller nothing back). A swap that settled more ETH than `msg.value` can only have taken the
-        // difference from resting ETH that is somebody else's, so the whole transaction unwinds.
-        // `test_drawingOnStrandedEthRevertsTheWholeTrade` pins it.
+        // ETH sent beyond what the swap owed. Underflow reverts: a swap that settled more than
+        // `msg.value` drew on resting ETH that is not the caller's
+        // (`test_drawingOnStrandedEthRevertsTheWholeTrade`).
         uint256 change = address(this).balance - resting;
         if (change != 0) SafeTransferLib.safeTransferETH(msg.sender, change);
     }
@@ -193,11 +161,8 @@ contract AlignmentHookSwapRouter is IUnlockCallback {
         return abi.encode(paid0 + paid1, got0 + got1);
     }
 
-    /**
-     * @dev Pay or collect one currency according to the sign of its delta.
-     * @return paid Amount owed to the manager and settled, zero if this leg was a credit.
-     * @return got  Amount taken from the manager to `to`, zero if this leg was a debt.
-     */
+    /// @dev Settles a negative `amount` of `currency` from `payer` (ETH from this router's balance) and
+    ///      returns it as `paid`, or takes a positive one to `to` and returns it as `got`.
     function _settleLeg(Currency currency, int128 amount, address payer, address to)
         private
         returns (uint256 paid, uint256 got)

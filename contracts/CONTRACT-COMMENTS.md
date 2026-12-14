@@ -84,20 +84,18 @@ If the literal does not equal the expression, the comment is wrong.
 **Cross-references in braces.** Name another member as `{name}` or `{Contract.member}`, and an
 event as "Emits a {Transfer} event." A name in a comment is a promise that the name exists.
 
-**Section banners: one form, a fixed vocabulary.** In a contract with more than one section, use
-Solady's three-line banner, centred, in capitals (DN404 uses the same layout with its own
-ornament):
+**Section banners: one plain line, a fixed vocabulary.** In a contract with more than one section,
+mark it with a single commented line, the name in Title Case between four equals signs:
 
 ```solidity
-/*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/
-/*                       CUSTOM ERRORS                        */
-/*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
+// ==== Custom Errors ====
 ```
 
-Use the names Solady uses where they fit (CUSTOM ERRORS, EVENTS, CONSTANTS, STORAGE, CONSTRUCTOR,
-INITIALIZER, PUBLIC UPDATE FUNCTIONS, PUBLIC READ FUNCTIONS, INTERNAL FUNCTIONS, PRIVATE HELPERS,
-MODIFIERS), and a plain domain name otherwise (HARVEST, GRADUATION). Box-drawing banners,
-`// ── x ──` rules and `// ===== x =====` lines are replaced with this form.
+This is the one banner form in `contracts/src`. Use the names Solady uses where they fit (Custom
+Errors, Events, Constants, Storage, Constructor, Initializer, Public Update Functions, Public Read
+Functions, Internal Functions, Private Helpers, Modifiers), and a plain domain name otherwise
+(Harvest, Graduation). A box-drawing banner (`┌─…─┐` / `│ x │` / `└─…─┘`) or a dash rule
+(`// ── x ──...`) is replaced by this form, not by a second plain style of its own.
 
 **Inside assembly, narrate.** Assembly does not read like Solidity, so a short comment per step is
 expected there (`// Clean the upper 96 bits.`, `// Store the new value.`). Outside assembly, an

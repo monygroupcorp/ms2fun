@@ -130,10 +130,8 @@ describe('the shipped configs, read through the map the CLI uses', () => {
     expect(assertPublishable(shipped(11155111), { allowChainIds: [11155111] })).toEqual([])
   })
 
-  it('refuses the mainnet placeholder until the broadcast writes the real record', () => {
-    const reasons = assertPublishable(shipped(1), { allowChainIds: [1] })
-    expect(reasons.some((r) => r.includes('zero address'))).toBe(true)
-    expect(reasons.some((r) => r.includes('epoch sentinel'))).toBe(true)
+  it('clears the committed mainnet record for publishing', () => {
+    expect(assertPublishable(shipped(1), { allowChainIds: [1] })).toEqual([])
   })
 
   it('still refuses the anvil placeholder, which is never committed with real values', () => {
