@@ -1,6 +1,6 @@
 /**
- * The app shell's Content-Security-Policy. `index.html` is the shell vite emits (and mirrors to
- * 404.html), so asserting on its text asserts on what every route serves.
+ * The app shell's Content-Security-Policy. `index.html` is the one shell vite emits, served for
+ * every route, so asserting on its text asserts on what every route serves.
  */
 import { describe, expect, it } from 'vitest'
 import indexHtml from '../../../index.html?raw'

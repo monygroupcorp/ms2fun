@@ -19,6 +19,14 @@
  * time) with a SAMPLE title/description/creator/image — arbitrary placeholder content, asserted
  * only for shape (every required tag still present, an image tag still absolute), never for
  * wording. A decision about what a real drop's card says still never has to edit this file.
+ *
+ * `--live <url>` is the other mode, and it reads no `dist/` at all: it fetches ONE shared drop
+ * link from a deployment as a crawler, and the site root beside it, and asserts that the answer
+ * is a per-route card (`findLiveCardFaults`) — a 200, the drop's own title and art, the
+ * large-image shape — rather than the site-wide card falling through under a 200. It is the
+ * check for the thing the build cannot see, which host the bytes landed on, and it is run by
+ * hand against `pnpm pages:dev` or the live host, never by `pnpm build`, because it needs a
+ * server, a chain and a gateway to answer.
  */
 import { readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -28,6 +36,7 @@ import {
   extractMetaTags,
   findCardTagFaults,
   findFallbackFaults,
+  findLiveCardFaults,
   findOriginSplit,
   findUnservedOrigin,
   isAbsoluteUrl,
@@ -35,8 +44,51 @@ import {
   readPngDimensions,
   substituteCardTags,
 } from '../src/lib/share/card'
-import { buildDropCardOverrides } from '../src/lib/share/dropCard'
+import { buildDropCardOverrides, parseDropRoute } from '../src/lib/share/dropCard'
 import { RELEASE_ORIGINS } from './ipfs-dist/verify-release'
+
+/** What a scraper identifies itself as — `isCrawlerUserAgent` admits it, a browser string is
+ * passed straight through to the shell, which is exactly what this probe must not measure. */
+const CRAWLER_PROBE_USER_AGENT = 'Twitterbot/1.0'
+
+const liveFlag = process.argv.indexOf('--live')
+if (liveFlag !== -1) {
+  const rawUrl = process.argv[liveFlag + 1]
+  if (rawUrl === undefined || !/^https?:\/\//.test(rawUrl)) {
+    console.error(
+      'share-card guard: --live needs a shared drop link, e.g. --live https://ms2.fun/1/cheeseworld',
+    )
+    process.exit(2)
+  }
+  const url = new URL(rawUrl)
+  if (parseDropRoute(url.pathname) === null) {
+    console.error(
+      `share-card guard: ${url.pathname} is not a drop route (/:chainId/:slug[/edition|token/:id])`,
+    )
+    process.exit(2)
+  }
+  const headers = { 'user-agent': CRAWLER_PROBE_USER_AGENT }
+  const [siteRes, dropRes] = await Promise.all([
+    fetch(new URL('/', url), { headers }),
+    fetch(url, { headers }),
+  ])
+  const liveFaults = findLiveCardFaults({
+    url: url.toString(),
+    status: dropRes.status,
+    siteTags: extractMetaTags(await siteRes.text()),
+    dropTags: extractMetaTags(await dropRes.text()),
+  })
+  if (liveFaults.length > 0) {
+    for (const fault of liveFaults) console.error(`share-card guard: live: ${fault.detail}`)
+    console.error(`share-card guard: FAILED — ${url} does not card as its own drop for a scraper.`)
+    process.exit(1)
+  }
+  console.log(
+    `share-card guard: OK — ${url} cards as its own drop for a scraper ` +
+      `(status ${dropRes.status}, title and art differ from the site root, summary_large_image)`,
+  )
+  process.exit(0)
+}
 
 const pinned = process.argv.includes('--pinned')
 const distDir = resolve(import.meta.dirname, '..', ...(pinned ? ['dist', 'ipfs'] : ['dist']))
@@ -47,6 +99,15 @@ function read(path: string): string | null {
     return readFileSync(join(distDir, path), 'utf8')
   } catch {
     return null
+  }
+}
+
+function exists(path: string): boolean {
+  try {
+    statSync(join(distDir, path))
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -130,19 +191,13 @@ if (resolvedImage !== null) {
   }
 }
 
-// A6 — the deep-link fallback shipped in both of its forms: the 404.html body (which a browser
-// recovers from and a scraper does not — a 4xx aborts card generation) and the `_redirects`
-// rewrite that asks a host to answer the same deep link with a 200 instead. See
-// `findFallbackFaults` for why only the second one produces a card.
-const fallback = read('404.html')
-if (fallback === null) {
-  failures.push('404.html was not emitted — deep links card the host’s own 404 page')
-} else if (fallback !== indexHtml) {
-  failures.push(
-    '404.html is not byte-identical to index.html, so a deep link cards a different document',
-  )
-}
-for (const fault of findFallbackFaults(read('_redirects'))) {
+// A6 — the deep-link fallback is an ABSENCE on Cloudflare Pages: a top-level 404.html switches
+// the shell fallback off (every deep link then answers 404, which no scraper cards), and the
+// `/* /index.html 200` rewrite is refused as a loop. See `findFallbackFaults` for the record.
+for (const fault of findFallbackFaults({
+  has404Html: exists('404.html'),
+  redirects: read('_redirects'),
+})) {
   failures.push(fault.detail)
 }
 
@@ -209,6 +264,6 @@ const shape =
     : `${dimensions.width}x${dimensions.height}`
 console.log(
   `share-card guard: OK — ${REQUIRED_CARD_TAGS.length} card tags, image ${resolvedImage} (${shape}), ` +
-    `one origin${pinned ? ' that serves the pin' : ''}, 404.html identical to index.html, ` +
-    '_redirects rewrites deep links to 200, a sample per-drop substitution still cards',
+    `one origin${pinned ? ' that serves the pin' : ''}, no top-level 404.html and no shell ` +
+    'rewrite to switch off the Pages fallback, a sample per-drop substitution still cards',
 )

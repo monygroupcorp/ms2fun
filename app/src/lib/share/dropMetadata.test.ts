@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchDropMetadata, metadataUrlCandidates, resolveMetadataImageUrl } from './dropMetadata'
+import {
+  decodeDataUri,
+  fetchDropMetadata,
+  metadataUrlCandidates,
+  resolveMetadataImageUrl,
+} from './dropMetadata'
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -52,7 +57,42 @@ describe('resolveMetadataImageUrl', () => {
   })
 })
 
+describe('decodeDataUri', () => {
+  it('decodes a URL-encoded JSON payload', () => {
+    expect(decodeDataUri('data:application/json,%7B%22name%22%3A%22Cheeseworld%22%7D')).toBe(
+      '{"name":"Cheeseworld"}',
+    )
+  })
+
+  it('decodes a base64 payload as UTF-8', () => {
+    const payload = btoa(String.fromCharCode(...new TextEncoder().encode('{"name":"Käse"}')))
+    expect(decodeDataUri(`data:application/json;base64,${payload}`)).toBe('{"name":"Käse"}')
+  })
+
+  it('returns null for a non-data pointer, bad encoding, or an oversized payload', () => {
+    expect(decodeDataUri('https://example.test/x.json')).toBeNull()
+    expect(decodeDataUri('data:application/json,%E0%A4%A')).toBeNull()
+    expect(decodeDataUri('data:application/json,{}', 1)).toBeNull()
+  })
+})
+
 describe('fetchDropMetadata', () => {
+  it('decodes a data: pointer in place and never fetches it — the Workers runtime cannot', async () => {
+    const fetchImpl = vi.fn()
+    const uri =
+      'data:application/json,%7B%22schemaVersion%22%3A1%2C%22name%22%3A%22Cheeseworld%22%2C%22image%22%3A%22ipfs%3A%2F%2Fbafy%2Fimages%2Fpfp.jpg%22%7D'
+    const meta = await fetchDropMetadata(uri, fetchImpl)
+    expect(meta?.name).toBe('Cheeseworld')
+    expect(meta?.image).toBe('ipfs://bafy/images/pfp.jpg')
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('returns null for a data: pointer that is not JSON', async () => {
+    const fetchImpl = vi.fn()
+    expect(await fetchDropMetadata('data:text/plain,hello', fetchImpl)).toBeNull()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
   it('parses the first candidate that answers JSON', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       jsonResponse({

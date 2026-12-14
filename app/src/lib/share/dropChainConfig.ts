@@ -17,6 +17,7 @@
  * of `pnpm dev`" (its own doc comment) and never applies to a deployed Function.
  */
 import localDeployment from '../../config/local-deployment.json'
+import mainnetDeployment from '../../config/mainnet-deployment.json'
 import sepoliaDeployment from '../../config/sepolia-deployment.json'
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
@@ -31,7 +32,11 @@ interface DeploymentFile {
   contracts: Record<string, string>
 }
 
-const DEPLOYMENTS: readonly DeploymentFile[] = [localDeployment, sepoliaDeployment]
+const DEPLOYMENTS: readonly DeploymentFile[] = [
+  localDeployment,
+  sepoliaDeployment,
+  mainnetDeployment,
+]
 
 /**
  * Registries for a chain id, or `null` for a chain this build carries no deployment file for, or

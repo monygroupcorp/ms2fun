@@ -5,6 +5,7 @@ import {
   extractMetaTags,
   findCardTagFaults,
   findFallbackFaults,
+  findLiveCardFaults,
   findOriginSplit,
   findUnservedOrigin,
   isAbsoluteUrl,
@@ -225,31 +226,88 @@ describe('substituteCardTags', () => {
 })
 
 describe('findFallbackFaults', () => {
-  it('passes the catch-all rewrite the app actually ships', () => {
-    expect(findFallbackFaults('/* /index.html 200\n')).toEqual([])
+  it('passes a build that emits neither a top-level 404.html nor a shell rewrite', () => {
+    expect(findFallbackFaults({ has404Html: false, redirects: null })).toEqual([])
+    expect(findFallbackFaults({ has404Html: false, redirects: '/old /new 301\n' })).toEqual([])
   })
 
-  it('names a missing file rather than passing it', () => {
-    expect(findFallbackFaults(null)).toEqual([
-      { reason: 'missing', detail: '_redirects was not emitted' },
-    ])
+  it('names a top-level 404.html — it switches off the Pages SPA fallback', () => {
+    expect(findFallbackFaults({ has404Html: true, redirects: null })[0]?.reason).toBe(
+      'top-level-404',
+    )
   })
 
-  it('names a file that is only whitespace', () => {
-    expect(findFallbackFaults('  \n\n')[0]?.reason).toBe('empty')
+  it('names the catch-all shell rewrite Pages refuses as a loop, whatever status it names', () => {
+    expect(
+      findFallbackFaults({ has404Html: false, redirects: '/* /index.html 200\n' })[0]?.reason,
+    ).toBe('shell-rewrite')
+    expect(
+      findFallbackFaults({ has404Html: false, redirects: '# spa\n/* /index.html 302' })[0]?.reason,
+    ).toBe('shell-rewrite')
   })
 
-  it('refuses a rewrite that does not name a 200', () => {
-    // 302 is the shape that looks right and cards nothing: the scraper follows it to /index.html,
-    // whose og:url then disagrees with the link that was shared.
-    expect(findFallbackFaults('/* /index.html 302')[0]?.reason).toBe('no-200-rewrite')
+  it('reports both faults when both are present', () => {
+    const faults = findFallbackFaults({ has404Html: true, redirects: '/* /index.html 200' })
+    expect(faults.map((f) => f.reason)).toEqual(['top-level-404', 'shell-rewrite'])
+  })
+})
+
+describe('findLiveCardFaults', () => {
+  const site = new Map<string, string>([
+    ['og:type', 'website'],
+    ['og:site_name', 'noesis'],
+    ['og:title', 'noesis — onchain alignment launchpad'],
+    ['og:description', 'the site'],
+    ['og:url', 'https://ms2.fun'],
+    ['og:image', 'https://ms2.fun/icon-512.png'],
+    ['og:image:width', '512'],
+    ['og:image:height', '512'],
+    ['og:image:alt', 'the mark'],
+    ['twitter:card', 'summary'],
+    ['twitter:title', 'noesis — onchain alignment launchpad'],
+    ['twitter:description', 'the site'],
+    ['twitter:image', 'https://ms2.fun/icon-512.png'],
+  ])
+  const drop = new Map(site)
+  drop.set('og:title', 'Cheeseworld')
+  drop.set('twitter:title', 'Cheeseworld')
+  drop.set('og:url', 'https://ms2.fun/1/cheeseworld')
+  drop.set('og:image', 'https://gateway.test/ipfs/bafy/pfp.jpg')
+  drop.set('twitter:image', 'https://gateway.test/ipfs/bafy/pfp.jpg')
+  drop.set('twitter:card', 'summary_large_image')
+  const url = 'https://ms2.fun/1/cheeseworld'
+
+  it('passes a per-route card that differs from the site in title and art', () => {
+    expect(findLiveCardFaults({ url, status: 200, siteTags: site, dropTags: drop })).toEqual([])
   })
 
-  it('refuses a rule that is not the catch-all', () => {
-    expect(findFallbackFaults('/collections/* /index.html 200')[0]?.reason).toBe('no-200-rewrite')
+  it('tolerates a trailing slash on the shared link', () => {
+    expect(
+      findLiveCardFaults({ url: `${url}/`, status: 200, siteTags: site, dropTags: drop }),
+    ).toEqual([])
   })
 
-  it('accepts the rule beside comments and other rules', () => {
-    expect(findFallbackFaults('# spa fallback\n/old /new 301\n/* /index.html 200\n')).toEqual([])
+  it('names a non-200 answer first', () => {
+    expect(
+      findLiveCardFaults({ url, status: 404, siteTags: site, dropTags: drop })[0]?.reason,
+    ).toBe('status')
+  })
+
+  it('names the site-wide card served under a 200 as the fallthrough it is', () => {
+    const reasons = findLiveCardFaults({ url, status: 200, siteTags: site, dropTags: site }).map(
+      (f) => f.reason,
+    )
+    expect(reasons).toEqual(['url', 'site-title', 'site-image', 'card-shape'])
+  })
+
+  it('names a missing tag, a relative image and the small card shape', () => {
+    const broken = new Map(drop)
+    broken.delete('og:description')
+    broken.set('og:image', '/art.png')
+    broken.set('twitter:card', 'summary')
+    const reasons = findLiveCardFaults({ url, status: 200, siteTags: site, dropTags: broken }).map(
+      (f) => f.reason,
+    )
+    expect(reasons).toEqual(['tags', 'image-url', 'card-shape'])
   })
 })
