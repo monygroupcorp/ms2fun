@@ -6,33 +6,30 @@ import { IComponentRegistry } from "./interfaces/IComponentRegistry.sol";
 
 /**
  * @title ComponentRegistry
- * @notice Protocol-level registry for DAO-approved, user-selectable singleton contracts.
- * @dev Factories consult isApprovedForTag() at instance creation, tag-scoped per component slot
- *      (gating, liquidity deployer, dynamic pricing, staking, alignment hook, resolver, overlay,
- *      tier — see FeatureUtils), so a right-approved component cannot fill the wrong slot.
- *      isApprovedComponent() is an untagged, coarser read; no factory in this tree calls it.
- *      UUPS upgradeable. Owner is the DAO via Timelock.
- *      Revocation blocks new instance creation only — existing instances are unaffected.
+ * @notice Protocol-level registry for owner-approved, user-selectable singleton contracts.
+ * @dev Note:
+ *      - Factories check a user's selection with {isApprovedForTag} at instance creation, tag-scoped
+ *        per component slot (gating, liquidity deployer, dynamic pricing, staking, alignment hook,
+ *        resolver, overlay, tier; see FeatureUtils), so a right-approved component cannot fill the
+ *        wrong slot. {isApprovedComponent} is the untagged, coarser read; no factory calls it.
+ *      - UUPS upgradeable; the owner is the protocol Safe through a Timelock.
+ *      - Revocation blocks new instance creation only; existing instances are unaffected.
  */
 contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
-    // ┌─────────────────────────┐
-    // │      Custom Errors      │
-    // └─────────────────────────┘
+    // ==== Custom Errors ====
 
     error InvalidAddress();
     error AlreadyApproved();
     error NotApproved();
 
-    // ┌─────────────────────────┐
-    // │      State Variables    │
-    // └─────────────────────────┘
+    // ==== State Variables ====
 
     bool private _initialized;
 
     /// @notice Whether a component is currently approved.
     mapping(address => bool) public isApproved;
 
-    /// @notice Off-chain category tag per component (e.g. keccak256("gating")).
+    /// @notice Category tag per component (e.g. keccak256("gating")), checked by {isApprovedForTag}.
     mapping(address => bytes32) public componentTag;
 
     /// @notice Human-readable label per component for frontend display.
@@ -41,9 +38,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
     /// @notice All component addresses ever approved (includes revoked). Used for enumeration.
     address[] public allComponents;
 
-    // ┌─────────────────────────┐
-    // │      Constructor        │
-    // └─────────────────────────┘
+    // ==== Constructor ====
 
     constructor() {
         _initializeOwner(msg.sender);
@@ -56,9 +51,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
         _setOwner(_owner);
     }
 
-    // ┌─────────────────────────┐
-    // │   DAO Mutations         │
-    // └─────────────────────────┘
+    // ==== Owner Mutations ====
 
     /// @inheritdoc IComponentRegistry
     function approveComponent(address component, bytes32 tag, string calldata name) external onlyOwner {
@@ -69,7 +62,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
         componentName[component] = name;
         // A re-approval after a revoke must not append a second entry: the enumeration views filter on
         // `isApproved` alone and would return the address twice. The O(n) membership scan is over a
-        // small DAO-curated set and adds no storage slot, keeping the UUPS layout fixed.
+        // small owner-curated set and adds no storage slot, keeping the UUPS layout fixed.
         if (!_isEnumerated(component)) {
             allComponents.push(component);
         }
@@ -83,9 +76,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
         emit ComponentRevoked(component);
     }
 
-    // ┌─────────────────────────┐
-    // │   Internal Helpers      │
-    // └─────────────────────────┘
+    // ==== Internal Helpers ====
 
     /// @dev True iff `component` already has an entry in the `allComponents` enumeration array.
     function _isEnumerated(address component) internal view returns (bool) {
@@ -96,9 +87,7 @@ contract ComponentRegistry is SafeOwnableUUPS, IComponentRegistry {
         return false;
     }
 
-    // ┌─────────────────────────┐
-    // │   View Functions        │
-    // └─────────────────────────┘
+    // ==== View Functions ====
 
     /// @inheritdoc IComponentRegistry
     function isApprovedComponent(address component) external view returns (bool) {

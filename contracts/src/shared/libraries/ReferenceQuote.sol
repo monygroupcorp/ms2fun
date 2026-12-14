@@ -6,7 +6,7 @@ import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol"
 import { IV4PriceCheckpoint } from "../../interfaces/IV4PriceCheckpoint.sol";
 
 /// @title ReferenceQuote
-/// @notice The ETH value of a target token at its DAO-pinned reference, whatever the reference's kind.
+/// @notice The ETH value of a target token at its owner-pinned reference, whatever the reference's kind.
 /// @dev Shared by the vaults' anti-sandwich floors. Fails closed throughout: an unset reference reverts
 ///      `NoReferencePool`, and an unusable one reverts inside the oracle it names, never a silent 0.
 library ReferenceQuote {
@@ -15,6 +15,46 @@ library ReferenceQuote {
 
     /// @dev `AlignmentRegistryV1.V4_REFERENCE`.
     uint8 internal constant V4_REFERENCE = 2;
+
+    /// @dev A convert found its V4 reference short of recent history, recorded the pool, and stopped
+    /// without converting. Retrying the convert warms the checkpoint until it covers `window`.
+    event ReferenceWarming(address indexed checkpoint, bytes32 indexed poolId, uint32 window);
+
+    /// @dev Records the pool on `ref`'s V4 checkpoint and returns whether it can price a convert now.
+    /// Returns true for a non-V4 or unset reference. Returns false and emits {ReferenceWarming} when the
+    /// checkpoint lacks fresh coverage of the window; any other read failure is re-thrown.
+    ///
+    /// Note: A record weighs nothing in its own block, so a short checkpoint stays short until a later
+    /// block. The caller MUST return without reverting on false, or the record is lost.
+    // slither-disable-next-line unused-return
+    function v4Ready(
+        IAlignmentRegistry registry,
+        uint256 targetId,
+        address token,
+        IAlignmentRegistry.ReferencePool memory ref
+    ) internal returns (bool) {
+        if (ref.pool == address(0) || ref.kind != V4_REFERENCE) return true;
+        bytes32 poolId = registry.getV4ReferenceLeg(targetId, token).poolId;
+        IV4PriceCheckpoint checkpoint = IV4PriceCheckpoint(ref.pool);
+        checkpoint.record(poolId);
+        try checkpoint.consult(poolId, ref.twapWindow) {
+            return true;
+        } catch (bytes memory reason) {
+            bytes4 selector = bytes4(reason);
+            if (
+                reason.length < 4
+                    || (selector != IV4PriceCheckpoint.CheckpointHistoryTooShort.selector
+                        && selector != IV4PriceCheckpoint.CheckpointHistoryStale.selector
+                        && selector != IV4PriceCheckpoint.CheckpointCoverageTooThin.selector)
+            ) {
+                assembly {
+                    revert(add(reason, 32), mload(reason))
+                }
+            }
+            emit ReferenceWarming(ref.pool, poolId, ref.twapWindow);
+            return false;
+        }
+    }
 
     /// @notice ETH value of `amount` of `token` under `targetId`'s pinned reference.
     function ethFor(

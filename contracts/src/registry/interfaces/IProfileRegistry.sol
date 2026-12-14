@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/**
- * @title IProfileRegistry
- * @notice Account-level profile pointer registry. Each address owns exactly one
- *         profile URI pointing at off-chain (IPFS / Arweave / data:) JSON. See ADR-0004.
- */
+/// @title IProfileRegistry
+/// @notice Account-level profile pointers: each address owns one URI pointing at off-chain
+/// (IPFS / Arweave / data:) profile JSON.
 interface IProfileRegistry {
-    /// @notice Emitted when an account sets or clears its profile pointer (empty uri on clear).
+    /// @dev Emitted when `account` sets its profile pointer to `uri`, or clears it (`uri` empty).
     event ProfileUpdated(address indexed account, string uri);
 
-    /// @notice Set/replace the caller's own profile pointer. URI must be a valid metadata URI.
+    /// @dev Sets the caller's profile pointer to `uri`, which MUST be a valid metadata URI.
+    /// Emits a {ProfileUpdated} event.
     function setProfile(string calldata uri) external;
 
-    /// @notice Clear the caller's profile pointer.
+    /// @dev Clears the caller's profile pointer. Emits a {ProfileUpdated} event.
     function clearProfile() external;
 
-    /// @notice The profile pointer for `account` (empty string if unset).
+    /// @dev Returns `account`'s profile pointer, or the empty string if unset.
     function profileURI(address account) external view returns (string memory);
 }

@@ -846,6 +846,18 @@
           "do": "add the second address as a collaborator, edit the set from that address, then revoke it from the first",
           "expect": "the collaborator can edit while allowed and cannot once revoked; the curator cannot add or revoke itself — the app refuses with 'you are the curator' rather than sending the call",
           "blocking": false
+        },
+        {
+          "id": "B-27",
+          "title": "sweep a Uniswap V4 vault's pending ETH into liquidity",
+          "route": "/vault/:address",
+          "calls": [
+            "vaultSweepAbi.convertAndAddLiquidity"
+          ],
+          "given": "a Uniswap V4 vault reached from /vaults with ETH waiting to convert from the trading in B-1",
+          "do": "open the vault and press the sweep button. If the panel shows the price reference warming up, send the warming sweeps it lists, five minutes apart, until the fourth one converts — or just keep re-pressing the button it already names as next",
+          "expect": "with the reference warm, the press converts the pending ETH into liquidity immediately and the waiting figure falls to zero. With it cold, each warming press records a price and converts nothing, the panel's step list and countdown move to the next one, and the button is disabled with the time of the next step until it opens. The call is permissionless, so it works from a wallet that owns nothing",
+          "blocking": true
         }
       ]
     },

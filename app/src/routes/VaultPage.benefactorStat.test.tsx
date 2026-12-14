@@ -30,6 +30,7 @@ vi.mock('../components/useCollectionMetadata', () => ({ useCollectionMetadata: (
 vi.mock('../components/vault/CommunityPayoutPanel', () => ({ CommunityPayoutPanel: () => null }))
 vi.mock('../components/vault/VaultDeliveries', () => ({ VaultDeliveries: () => null }))
 vi.mock('../components/vault/BenefactorPosition', () => ({ BenefactorPosition: () => null }))
+vi.mock('../components/vault/VaultSweepPanel', () => ({ VaultSweepPanel: () => null }))
 vi.mock('../components/MessageFeed', () => ({ MessageFeed: () => null }))
 vi.mock('../components/MessageComposer', () => ({ MessageComposer: () => null }))
 

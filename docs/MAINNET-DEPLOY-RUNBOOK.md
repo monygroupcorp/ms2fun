@@ -102,7 +102,7 @@ As Sepolia §4, against an anvil fork of mainnet, from the vanity deployer addre
   converting 0.05 ETH twice through it;
 - every launch target's reference pin read back off the registry against the pools `DeployMainnet`
   names (§7), and every launch Uni vault taking 0.05 ETH and converting once: CULT's, SPX6900's and
-  MOG's must buy and add liquidity, MS2's and ZAMM's must revert `NoReferencePool()`;
+  MOG's and ZAMM's must buy and add liquidity, MS2's must revert `NoReferencePool()`;
 - `ValidateMainnet` (§4.6.1) read green over what the run leaves, then red on four forks each altered
   in one place it checks (a registry proxy, a preset rung, an owner, one vault's acquirer), each
   reverted before the next;
@@ -133,18 +133,19 @@ Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11
 `fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17),
 `fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), `fork-rehearsal-2026-12-06-validator/`
 (60cef6c1), `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6) and
-`fork-rehearsal-2026-12-07/` (15d54c31), all passing. The 12-06 pair ran side by side, one adding the
+`fork-rehearsal-2026-12-07/` (15d54c31) and `fork-rehearsal-2026-12-12/` (a24a3fee), all passing. The 12-06 pair ran side by side, one adding the
 deploy's reference pins (§7) and a convert on every launch Uni vault, the other `ValidateMainnet`
-(§4.6.1); adc33bd6 was the first run with both. The last is the launch gate: the same steps on `main`
-after the graduated-pool LP fee routing, the zRouter funding fixes and the on-demand V4 reference
-mark landed, none of which adc33bd6 carried. None is the freeze run: the rehearsal is re-run on the
+(§4.6.1); adc33bd6 was the first run with both. 15d54c31 added the graduated-pool LP fee routing,
+the zRouter funding fixes and the on-demand V4 reference mark. The last, a24a3fee, is the launch gate:
+it is the first run with the deploy's ZAMM kind-1 pin and the cold-reference handling in the vaults. None is the freeze run: the rehearsal is re-run on the
 exact commit that will be broadcast.
 
 **Reference pools.** The acquirer-rotation run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
 CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's as it registers each target, and
-the 2026-12-06 and 2026-12-07 runs read every pin back and converts each launch Uni vault (step 9). MS2 and ZAMM have no V3 pool that can serve one and
-launch unpinned; §7 says what their vaults can and cannot do.
+the 2026-12-06 and 2026-12-07 runs read every pin back and converts each launch Uni vault (step 9). ZAMM has no V3 pool; the deploy pins its ZAMM V0 pool through a
+checkpoint as a kind-1 reference, read back from `fork-rehearsal-2026-12-12/` on. MS2 launches
+unpinned; §7 says what its vaults can and cannot do.
 
 ## 4. Launch day
 
@@ -404,7 +405,7 @@ Depth is the pinning owner's judgement.
 | SPX6900 | 0.3%, `0x7C706586679Af2BA6D1A9fC2DA9C6aF59883fdD3` | ~29 | 0.15% under the V2 pair (~2,451 WETH) |
 | MOG | 1%, `0x7832310Cd0de39c4cE0A635F34d9a4B5b47fd434` | ~1.2 | 0.8% under the V2 pair (~1,164 WETH) |
 | MS2 | none usable | | |
-| ZAMM | none | | |
+| ZAMM | none; pinned to its ZAMM V0 1% pool as kind 1 (below) | | |
 
 MOG's pool is thin. It is the deepest V3 tier MOG has (its 0.05% pool holds under 0.001 WETH and sits
 3.8% off), and arbitrage against the V2 pair holds it to the market. Lowering the floor means holding
@@ -412,13 +413,13 @@ the pool off the market for most of 30 minutes and paying arbitrage the whole ti
 on the MOG converts that land in that window. Pin a deeper MOG pool (§7, pinning one later) if one
 appears.
 
-**MS2 and ZAMM are not pinned by the deploy**, because neither token's market is a V3 pool:
+Neither MS2's nor ZAMM's market is a V3 pool:
 
 - **ZAMM** trades on the original ZAMM deployment's 1% pool, keyed through the Coins ledger (~3.2 ETH
   at block 26,572,060). A ZAMM pool keeps V2-style price accumulators (`price0CumulativeLast`,
   `price1CumulativeLast`), which give a TWAP as manipulation-resistant as V3's once a checkpoint at
-  least a window old is recorded. That takes a ZAMM reference kind in the registry and the validator,
-  plus a checkpoint contract. Until then ZAMM is unpinned.
+  least a window old is recorded. The deploy creates that checkpoint from ZAMM's known venue and pins
+  it as a kind-1 reference; every floor read records an observation on it.
 - **MS2**'s canonical market is the V4 CULT/MS2 1% / 200 pool, which has no hook (pool id
   `0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33`); its ETH price is that pool's
   price times CULT's. V4 core keeps no price history, so the registry prices it as a V4 reference
@@ -427,31 +428,42 @@ appears.
   through the Timelock. MS2's only V3 pool against WETH (1%, `0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402`)
   holds no liquidity and sits at the minimum tick. **Never pin that one**: it prices MS2 at nothing.
 
-**Sweeping a V4-priced target: mark, wait, sweep.** Nothing keeps a V4 reference's checkpoint recorded;
-there is no keeper and no standing cost. A read reverts (`CheckpointHistoryTooShort`,
-`CheckpointCoverageTooThin`) unless the pool was recorded every few minutes across the window just
-before it, so whoever wants to convert a vault priced this way, MS2's or any later V4-priced target's,
-pays for that history first, from their own wallet:
+**Sweeping a V4-priced target: the sweep marks it.** Nothing keeps a V4 reference's checkpoint recorded on
+a timer; there is no keeper and no standing cost. A read reverts unless the pool was recorded within the
+window just before it (`CheckpointHistoryTooShort`, `CheckpointHistoryStale`, `CheckpointCoverageTooThin`).
+Records older than the window do not count, so a checkpoint marked last week is as cold as one never marked.
 
-1. Run `contracts/scripts/mark-v4-reference.sh` with `RPC_URL`, `REGISTRY` and `TOKEN`, plus `cast send`
-   signing flags. It records the pool every four minutes until the checkpoint covers the window. From
-   cold that is about half an hour and eight marks, at about 60,000 to 75,000 gas each. If someone marked
-   recently it needs fewer, or none.
-2. When it says ready, call `convertAndAddLiquidity`. The read keeps working for about 15 minutes after
-   the last mark without another.
+Every `convertAndAddLiquidity` against a V4 reference records the pool first. If the read would fail, the
+convert keeps that record, emits `ReferenceWarming`, returns 0 and converts nothing; the pending ETH waits.
+A record weighs nothing in its own block, so the sweeper retries in later blocks. From cold:
 
-Marking inside the convert would not help: a record weighs nothing in its own block. The pin works the
-same way. Setting a V4 reference refuses until the checkpoint covers the window, so run the script by
-pool (`CHECKPOINT`, `POOL_ID`, `WINDOW`) in the half hour before the Timelock executes the batch.
+1. Call `convertAndAddLiquidity` three times, five minutes apart. Each returns 0 and records the pool,
+   at about 60,000 to 75,000 gas over a plain revert.
+2. Call it again half an hour after the first. It converts.
+
+A vault swept every few minutes stays warm and converts without waiting. `contracts/scripts/v4-reference-status.sh`
+(`RPC_URL`, `REGISTRY`, `TOKEN`) reports whether a read works now and, if not, why. It sends nothing.
+
+Fee collection marks the pool too. A Uni vault's `claimFees` and `claimFeesAsDelegate`, and a ZAMM vault's
+`harvest`, record the pool before they sell the vault's token-side fees. If the read would fail, they still
+collect and pay the ETH side, and leave the token in the vault. The next collect that can read the price
+sells it with whatever has arrived since. A claim never reverts because the reference is cold.
+
+The pin works the same way. Setting a V4 reference refuses until the checkpoint can read the window, so run
+`PinLaunchReferences.s.sol --sig 'recordMs2Pool()'` three times, five minutes apart, and have the Timelock
+execute the batch half an hour after the first. Check it first with `v4-reference-status.sh` by pool
+(`CHECKPOINT`, `POOL_ID`, `WINDOW`).
 
 The 30-minute window is a trade. Every sweep from cold waits the window out, so a shorter window halves
-the wait and the marks. It also halves what it costs to move the floor. On the mainnet fork of
+the wait. It also halves what it costs to move the floor. On the mainnet fork of
 2026-12-07, moving MS2's floor 5% cost about 0.002 ETH in pool fees at 30 minutes and 0.004 ETH at an
 hour. The sweeper marks every record itself, so it can make that move on its own convert. The move pays
 when the convert swaps more than about twenty times its cost: roughly 0.04 ETH at 30 minutes, 0.08 ETH
-at an hour. `PinLaunchReferences.s.sol` records the reasoning beside the constant.
+at an hour. Those figures assume six records in the window. A sweep from cold reads at the coverage floor,
+three records, where one sandwiched record is a third of the price instead of a sixth, so the one-record
+move costs less there. `PinLaunchReferences.s.sol` records the reasoning beside the constant.
 
-Until each is pinned, their Uni and ZAMM vaults:
+Until MS2 is pinned, its Uni and ZAMM vaults:
 
 - **can** be chosen by a creator and receive their alignment share: every contribution, a
   graduation's share included, is held as pending ETH, and nothing is lost;

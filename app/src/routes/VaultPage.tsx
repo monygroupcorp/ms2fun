@@ -20,6 +20,7 @@ import { communityCutSentence } from '../lib/vaults/alignmentWording'
 import { CommunityPayoutPanel } from '../components/vault/CommunityPayoutPanel'
 import { VaultDeliveries } from '../components/vault/VaultDeliveries'
 import { BenefactorPosition } from '../components/vault/BenefactorPosition'
+import { VaultSweepPanel } from '../components/vault/VaultSweepPanel'
 import { useCollectionMetadata } from '../components/useCollectionMetadata'
 import { IpfsImage } from '../components/ui/IpfsImage'
 import { MessageFeed } from '../components/MessageFeed'
@@ -137,6 +138,14 @@ export function VaultPage() {
           {/* The connected wallet's own stake, and the claim/delegate calls that act on it. Every
               figure above this point is the vault's; these are the reader's. */}
           <BenefactorPosition vault={vault} isEndowment={overview.isEndowment} />
+
+          {/* The vault's pending ETH and the permissionless sweep that converts it (Uni V4 only),
+              including the guided warm-up a V4-priced reference needs. */}
+          <VaultSweepPanel
+            vault={vault}
+            isUniV4={overview.vaultType === 'UniswapV4LP'}
+            vaultName={title}
+          />
 
           {/* The protocol's 1%, accrued here and not yet pushed to its treasury (liquidity only). */}
           <VaultDeliveries vault={vault} isEndowment={overview.isEndowment} />

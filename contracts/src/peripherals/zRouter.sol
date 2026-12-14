@@ -243,8 +243,8 @@ contract zRouter {
                 else require(uint256(-(zeroForOne ? a1 : a0)) >= amountLimit, Slippage());
             }
 
-            // ── return values ────────────────────────────────
-            // ── translate pool deltas to user-facing amounts ─
+            // ==== return values ====
+            // ==== translate pool deltas to user-facing amounts ====
             (int256 dIn, int256 dOut) = zeroForOne ? (a0, a1) : (a1, a0);
             amountIn = dIn >= 0 ? uint256(dIn) : uint256(-dIn);
             amountOut = dOut <= 0 ? uint256(-dOut) : uint256(dOut);
@@ -492,7 +492,7 @@ contract zRouter {
             swapResult = abi.decode(ret, (uint256));
         }
 
-        // ── return values ────────────────────────────────
+        // ==== return values ====
         (amountIn, amountOut) = exactOut ? (swapResult, swapAmount) : (swapAmount, swapResult);
 
         if (exactOut && to != address(this)) {
