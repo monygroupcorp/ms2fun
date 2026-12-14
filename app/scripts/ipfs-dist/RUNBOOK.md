@@ -41,22 +41,33 @@ Out of scope, not unsolved: a drop shared from THIS build never hands out a link
 `VITE_PUBLIC_ORIGIN` (ms2.fun) joined to the route's own path — never `window.location.href`, which
 on a page loaded from here would be a `noesis.gwei.domains/#/...` url no scraper can read either.
 The card itself is `app/functions/[[path]].ts`, a Cloudflare Pages Function that answers that path
-on ms2.fun once ms2.fun is deployed there (not yet done — ms2.fun currently publishes a static
-redirect stub via `.github/workflows/deploy.yml`, which has no Functions runtime; moving it to
-Cloudflare Pages, git-connected with no secrets in this repository, the same posture
-`services/art/wrangler.toml` already documents for that service, is the remaining step and is the
-operator's call, not a build's).
+on ms2.fun once ms2.fun is deployed there. Not yet done: ms2.fun still publishes the has-moved
+page in `publish/ms2fun/` via `.github/workflows/deploy.yml` to GitHub Pages, which has no
+Functions runtime. Until the move, that page forwards a drop link's path into this build's hash
+route (`ms2.fun/1/cheeseworld` lands on `noesis.gwei.domains/#/1/cheeseworld`), so a shared link
+reaches the drop even though its preview is still the site-wide card.
 
-Verified locally (`pnpm build && pnpm pages:dev`, `wrangler` 4.171.0) against a real seeded
-Sepolia instance: `/11155111/shrimpsters` cards that collection's own title, 19%-vault description
-and IPFS art at `summary_large_image`; an unresolvable slug and every ordinary route still fall
-through unchanged. One thing that verification also found and did NOT fix, because it needs
-confirming against the real Cloudflare edge rather than guessed at here: `wrangler pages dev`
-refuses `public/_redirects`' `/* /index.html 200` rule as a detected "infinite loop" and answers
-every unmatched path 404 instead of falling back to the shell — which, if that is also real
-Cloudflare Pages behaviour and not a local-emulator quirk, breaks plain SPA routing (`/collections`
-etc.) the moment ms2.fun moves there, independently of this Function. Whoever does the cutover
-should check that first, against the actual edge, before relying on `_redirects` for it there.
+Verified locally (`pnpm build && pnpm pages:dev`, `wrangler` 4.171.0, 2026-12-14) against the
+live chains: `/1/cheeseworld` and `/1/cheeseworld/edition/1` (mainnet) and `/11155111/shrimpsters`
+(Sepolia) each card their own title and art at `summary_large_image`, and
+`pnpm exec tsx scripts/check-share-card.ts --live <url>` says so for any one shared link against
+any running host; an unresolvable slug and every ordinary route still fall through to the shell.
+
+The fallback question that verification first raised is answered, and the build changed for it:
+Cloudflare Pages refuses a `/* /index.html 200` rule in `_redirects` as an infinite loop and
+ignores it, and a top-level `404.html` switches off the automatic shell fallback so every deep
+link answers 404. The web build therefore emits neither any more (the IPFS build never needed
+either: hash routing is its fallback), and `check-share-card.ts` A6 asserts the absence. With
+that shape every route — `/collections`, a drop, an edition — answers the shell under a 200 to a
+browser, and the Function answers a crawler.
+
+The cutover itself is operator work, not a build's, and it has three parts: (1) a Cloudflare
+Pages project connected to this repository, root `app`, build `pnpm build`, output `dist`, with
+no secret or account value committed here — the same posture `services/art/wrangler.toml`
+documents; (2) `ms2.fun` added to that project as a custom domain, which is a DNS record at the
+registrar that holds the zone, not anything in this repository; (3) `.github/workflows/deploy.yml`
+retired, since GitHub Pages stops being what the name serves. After it, the `--live` probe above
+against `https://ms2.fun/1/cheeseworld` is the proof.
 
 ## One command per chain
 
@@ -253,6 +264,6 @@ console. When triaging a report from noesis.gwei.domains, read the stamp before 
 - **Announcement copy.** The announcement points people at noesis.gwei.domains as the bug-hunting
   surface; that copy is not this tooling's concern.
 - **Moving ms2.fun to a host with a Functions runtime.** See "Share cards never render on this
-  pin, by design" above — `app/functions/[[path]].ts` is built and tested, and ms2.fun still
-  publishes the static redirect stub it has since 2026-09-29. The move is a deploy-target decision
-  for the operator, not something a build does on its own.
+  pin, by design" above — `app/functions/[[path]].ts` is built and verified against the live
+  chains, the web build has the Pages fallback shape, and ms2.fun still publishes the has-moved
+  page it has since 2026-09-29. The three cutover steps listed there are the operator's.

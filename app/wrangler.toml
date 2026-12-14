@@ -1,7 +1,8 @@
 # ms2.fun — Cloudflare Pages deployment template, for the per-drop share card.
-# Not wired to a live deploy: ms2.fun still publishes a static
-# redirect through .github/workflows/deploy.yml (a GitHub Pages target, which has no Functions
-# runtime). See scripts/ipfs-dist/RUNBOOK.md, "Share cards never render on this pin, by design".
+# Not wired to a live deploy: ms2.fun still publishes a has-moved page through
+# .github/workflows/deploy.yml (a GitHub Pages target, which has no Functions runtime). The
+# cutover steps, and why the build emits no 404.html or _redirects for this host, are in
+# scripts/ipfs-dist/RUNBOOK.md, "Share cards never render on this pin, by design".
 #
 # THIS FILE CARRIES NO ACCOUNT IDENTIFIER, CREDENTIAL OR HOSTNAME — same posture as
 # services/art/wrangler.toml, and for the same reason: an operator connects this repository to a
