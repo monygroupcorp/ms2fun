@@ -13,7 +13,7 @@ import { LibClone } from "solady/utils/LibClone.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
 
-/// @notice The first collection as ruled for launch, replayed end to end before it meets real money:
+/// @notice The first collection chosen for launch, replayed end to end before it meets real money:
 ///         a timed open edition on the ERC-1155 rail at 0.01 ETH a piece, open supply, minting for
 ///         72 hours, created and later withdrawn by the creator's own wallet.
 /// @dev Created the way the app's wizard creates it: `ERC1155Factory.createInstance` from the creator,
