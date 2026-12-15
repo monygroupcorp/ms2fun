@@ -102,6 +102,15 @@ the whole answer.
   seeded mainnet fork are **not** run by CI; they're a local gate (`ARCHITECTURE.md` §5). A defect
   only these suites would catch does not block a merge by itself.
 
+- **Source vs. chain** — `contracts/src/` describes the next deployment; `contracts/deployments/mainnet.json`
+  describes the one that is live (deployed 2026-12-13). A fix to a factory or registry in `src/`
+  changes nothing on chain until a redeploy (factory) or UUPS upgrade (registry) that only the
+  Timelock can execute, and no gate compares the two. The first instance is already on record: the
+  self-registering vault factories and the one-vault-per-target guard are in `src/`, while mainnet
+  runs the earlier factories and relies on the deploy script having registered each vault by hand
+  (`contracts/docs/spec/CONTRACT_GRAPH.md` §2, 2026-12-14 note). Before describing what "the
+  factory does", say which of the two you mean.
+
 None of these are wrong to have — a lexical gate that's explicit about its blind spot is better than
 no gate — but each is a place where "CI is green" needs a second sentence about what CI actually
 checked.
@@ -127,3 +136,13 @@ operator's own follow-up request (an app-side UI that walks a benefactor through
 sweep, including the timing) is not yet one of this goal's exit clauses. If that goal is marked done
 on the contract clauses alone, the UI half of what was asked for can ship nowhere and the gap
 surfaces the same way the others in this document did: after the fact, by someone trying to use it.
+
+**2026-12-14 note.** Both halves landed before launch: the contract side merged as PR #615
+(`bdc393a4`, a convert against a cold or stale V4 reference marks it and warms instead of
+reverting; the marking script reduced to a read-only status diagnostic), and the UI half shipped
+as the vault page's sweep panel (`543ef5a4`) plus the claim-side warm-up notice
+(`ms2-v4-claim-ui-guidance`, retired 2026-12-11). The goal's exit clauses were retired against the
+contract proof, as written; the UI half was carried by a separate board ruling rather than a
+clause. The pattern this section warned about did not bite this time, but the mechanism that would
+have let it (a goal whose clauses name half of what was asked) was real and is the thing to look
+for next time.

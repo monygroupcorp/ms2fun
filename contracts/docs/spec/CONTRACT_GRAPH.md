@@ -15,7 +15,7 @@ reference `masterRegistry`/`IMasterRegistry`). It exposes three distinct registr
 |---|---|---|
 | `registerFactory` (`:149`) | an `IFactory`-typed factory, once, at deploy | a factory producing tradable instances |
 | `registerInstance` (`:235`) | a registered factory, per instance it creates | one ERC404/1155/721 instance or Aave vault |
-| `registerVault` (`:353`) | `AlignmentEndowmentVaultFactory.deployVault` inline; for Uni/ZAMM, `script/DeployCore.sol` / `SeedSepolia.s.sol` as a **separate step after** `deployVault` | a vault against an alignment target |
+| `registerVault` (`:353`) | each vault factory's `deployVault`, inline (in `src/` since 2026-12-08 for all three; on mainnet the live Uni/ZAMM factories predate that and were registered by `DeployCore`'s separate step, see §2) | a vault against an alignment target |
 
 `master/AlignmentRegistryV1.sol` (`IAlignmentRegistry`) is the second hub: it curates alignment
 targets, seats ambassadors (`isAmbassador`, read by `AlignmentEndowmentVault.execute`), and holds
@@ -45,6 +45,30 @@ change that added this document. Each factory must still be registered once as a
 via `MasterRegistryV1.registerFactory` (an owner-only call, done in `script/DeployCore.sol` before
 any vaults are deployed through it) before its self-registration can succeed — this is the same
 precondition the Aave factory has always had.
+
+**2026-12-14 note: the chain runs the pre-correction factories.** Mainnet launched on 2026-12-13
+(`deployments/mainnet.json`, deploy block 26616827) from `main` as it stood before this branch
+merged, so the live `factories.UNI` (`0x738d…4ACf`) and `factories.ZAMM` (`0xE34E…A017`) are the
+old form: not `IFactory`, not registered as factories, and their ten launch vaults were put on the
+roster by `DeployCore`'s separate `registerVault` step. Three consequences, each a place this file
+and the chain now disagree on purpose:
+
+- A vault deployed on mainnet through either live factory is **not** self-registered. It needs
+  `registerVault` from the registry owner, which since the ownership handover is the Timelock, so
+  the call is a Safe-proposed, Timelock-executed batch. Nothing on chain flags the gap.
+- The self-registering form in `src/` describes the *next* deployment of these factories, not the
+  current one. Putting it on mainnet means deploying a new factory, registering it as an active
+  `IFactory` through the Timelock, and re-pointing the deploy record's `factories.UNI`/`ZAMM`;
+  the vaults already deployed stay owned by the old factory and keep working.
+- The scoped audit of this change (`../../audits/2026-12-08-vault-factory-self-registration.md`,
+  whose §5 records the post-launch state) added two guards that also live only in `src/` until such
+  a redeploy: one vault per `(target,
+  token)` per factory (`canonicalVault`), and a vault-name cap of 320 bytes in `MasterRegistryV1`
+  so a 256-byte target title can still have a vault. The second is a UUPS upgrade of the registry,
+  the first a factory redeploy.
+
+`contracts/deployments/mainnet.json` is the record of what the chain runs; `src/` is the record of
+what the next deploy would run. When they differ, say which one a sentence is about.
 
 All three implement the same `IAlignmentVault` fee-split law (see `KNOWLEDGE_GRAPH.md` §2) and the
 same `IVaultPriceValidator`-gated anti-sandwich floor on their fee-token sale (§4). `UniAlignmentVault`

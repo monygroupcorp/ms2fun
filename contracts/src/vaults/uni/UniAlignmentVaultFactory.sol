@@ -43,10 +43,16 @@ contract UniAlignmentVaultFactory is SafeOwnable, IFactory {
     ///         rotates it with `setDefaultAcquirer`, and existing vaults with `setVaultAcquirer`.
     address public defaultAcquirer;
 
+    /// @dev The canonical vault per `keccak256(abi.encode(alignmentTargetId, alignmentToken))`. The
+    ///      registry dedups on vault address only, so this is what stops roster spam.
+    mapping(bytes32 => address) public canonicalVault;
+
     event VaultDeployed(address indexed vault, address indexed alignmentToken);
     event DefaultAcquirerUpdated(address indexed acquirer);
 
     error InvalidAddress();
+    /// @dev A vault for this `(targetId, token)` already exists.
+    error VaultAlreadyExists();
 
     constructor(
         // slither-disable-next-line missing-zero-check
@@ -145,6 +151,10 @@ contract UniAlignmentVaultFactory is SafeOwnable, IFactory {
         uint256 alignmentTargetId,
         IVaultPriceValidator priceValidator
     ) external onlyOwner returns (address vault) {
+        // One canonical vault per (target, token); the registry dedups on vault address only.
+        bytes32 dedupKey = keccak256(abi.encode(alignmentTargetId, alignmentToken));
+        if (canonicalVault[dedupKey] != address(0)) revert VaultAlreadyExists();
+
         bytes memory proxyCreationCode = abi.encodePacked(
             hex"3d602d80600a3d3981f3363d3d373d3d3d363d73", vaultImplementation, hex"5af43d82803e903d91602b57fd5bf3"
         );
@@ -171,6 +181,8 @@ contract UniAlignmentVaultFactory is SafeOwnable, IFactory {
 
         // The factory is the vault owner, so it wires the acquirer after initialize.
         UniAlignmentVault(payable(vault)).setAcquirer(defaultAcquirer);
+
+        canonicalVault[dedupKey] = vault;
 
         // Self-register in the MasterRegistry with an on-chain-derived name (never caller-supplied) and
         // the factory-hardcoded metadataURI, the same pattern as AlignmentEndowmentVaultFactory. Requires

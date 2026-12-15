@@ -83,14 +83,16 @@ After initial setup, deploy the Timelock (`script/DeployTimelock.s.sol`) and mig
 
 ### Alignment Targets
 
-DAO-approved community profiles stored in MasterRegistry. Each target has a title, description, metadata URI, asset list (tokens), and ambassador list (project-provided wallets). Vault instances must point at an approved target to be registered.
+DAO-approved community profiles stored in AlignmentRegistryV1 (the MasterRegistry checks a vault against it at registration). Each target has a title, description, metadata URI, asset list (tokens), and ambassador list (project-provided wallets). Vault instances must point at an approved target to be registered.
 
 ```solidity
-// DAO registers a target
-registry.registerAlignmentTarget("Remilia", "Cyber yakuza accelerationist cult", metadataURI, assets);
+// The registry owner registers a target
+alignmentRegistry.registerAlignmentTarget("Remilia", "Cyber yakuza accelerationist cult", metadataURI, assets);
 
-// Anyone deploys a vault for that target
-registry.registerVault(address(vault), "Remilia Vault", "ipfs://...", targetId);
+// The protocol deploys a vault for it through a vault factory (owner-only). The factory registers
+// the vault in the MasterRegistry itself; registerVault is callable only by an active factory or
+// the registry owner.
+uniVaultFactory.deployVault(salt, token, targetId, IVaultPriceValidator(address(0)));
 ```
 
 ### Vault System
