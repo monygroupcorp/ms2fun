@@ -55,6 +55,10 @@
  *                               [--overwrite] [--keep-fork]
  *
  * `--name` appends `-<suffix>` to the record directory, for a second run on the same day.
+ *
+ * Since the launch, the head of mainnet is no longer launch day: the deployer's nonce is spent and the
+ * six registry addresses hold code, so the preflight fails there. A run on the launched chain forks the
+ * block before the deployer's first mainnet transaction, 26,616,826, with `--fork-block 26616826`.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1098,7 +1102,10 @@ async function main(): Promise<void> {
 
     // ── Preflight, as launch day's (Sepolia §3): nonce 0, the salt set unspent ──
     const nonce = await publicClient.getTransactionCount({ address: deployer })
-    if (nonce !== 0) throw new Error(`the deployer's mainnet nonce is ${nonce}, not 0`)
+    if (nonce !== 0)
+      throw new Error(
+        `the deployer's mainnet nonce is ${nonce}, not 0; since the launch, fork the block before its first transaction (--fork-block 26616826)`,
+      )
     const saltSource = readFileSync(resolve(contractsDir, 'script/SepoliaSalts.sol'), 'utf8')
     const registryAddrs = [...saltSource.matchAll(/=> (0x[0-9a-fA-F]{40})/g)].map(
       (m) => m[1] as Address,
