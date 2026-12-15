@@ -84,7 +84,10 @@ contract GraduationRecoversReSkewedEmptyPoolTest is Test {
 
     function _hooklessKey() internal view returns (PoolKey memory) {
         return PoolKey({
-            currency0: ethCurrency, currency1: tokenCurrency, fee: POOL_FEE, tickSpacing: TICK_SPACING,
+            currency0: ethCurrency,
+            currency1: tokenCurrency,
+            fee: POOL_FEE,
+            tickSpacing: TICK_SPACING,
             hooks: IHooks(address(0))
         });
     }
@@ -94,7 +97,11 @@ contract GraduationRecoversReSkewedEmptyPoolTest is Test {
     ///      mine and deploy it ahead of time, as `PreInitRecoverableRealV4Test` already demonstrates).
     function _hookedKey() internal returns (PoolKey memory) {
         address hookAddr = factory.deployHook(
-            IAlignmentVault(payable(address(vault))), address(this), HOOK_FEE_BIPS, LP_FEE_RATE, address(token),
+            IAlignmentVault(payable(address(vault))),
+            address(this),
+            HOOK_FEE_BIPS,
+            LP_FEE_RATE,
+            address(token),
             TICK_SPACING
         );
         return PoolKey({

@@ -600,15 +600,14 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     /// specified is never actually taken. Settles whatever the pool manager's delta reports, as the
     /// liquidity-add step below does.
     function _resetEmptyPoolPrice(CallbackContext memory ctx) private {
-        BalanceDelta delta = ctx.poolManager.swap(
-            ctx.poolKey,
-            IPoolManager.SwapParams({
-                zeroForOne: ctx.resetZeroForOne,
-                amountSpecified: -1,
-                sqrtPriceLimitX96: ctx.resetSqrtPriceLimitX96
-            }),
-            ""
-        );
+        BalanceDelta delta = ctx.poolManager
+            .swap(
+                ctx.poolKey,
+                IPoolManager.SwapParams({
+                    zeroForOne: ctx.resetZeroForOne, amountSpecified: -1, sqrtPriceLimitX96: ctx.resetSqrtPriceLimitX96
+                }),
+                ""
+            );
         int256 delta0 = delta.amount0();
         int256 delta1 = delta.amount1();
         if (delta0 < 0) ctx.poolKey.currency0.settle(ctx.poolManager, address(this), uint256(-delta0), false);
