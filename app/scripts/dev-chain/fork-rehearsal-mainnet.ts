@@ -43,10 +43,11 @@
  * dev channels raise it to 30000; a rehearsal that did would pass a contract mainnet refuses.
  *
  * Nothing in the working tree outside the record directory is left changed. `DeployMainnet` writes
- * `contracts/deployments/mainnet.json`, the live record's path, so the run refuses to start if that
- * file exists and moves what it writes into the record directory, stamped as a rehearsal. Forge's
- * broadcast logs go to an ignored cache directory, not `contracts/broadcast/`, where the live run's
- * logs will land.
+ * `contracts/deployments/mainnet.json`, the live record's path, so the run moves what it writes into
+ * the record directory, stamped as a rehearsal. The live record, once the launch has committed one
+ * there, is held in memory for the deploy step and put back as soon as the rehearsal's record is moved
+ * out, so a run on the launched tree leaves it as it found it. Forge's broadcast logs go to an ignored
+ * cache directory, not `contracts/broadcast/`, where the live run's logs land.
  *
  * Run (from `app/`; reads MAINNET_RPC_URL from the environment or the repo-root .env, never prints it):
  *
@@ -1022,11 +1023,14 @@ async function validateDeploy(record: DeployRecord, timelock: Address) {
 }
 
 async function main(): Promise<void> {
-  if (existsSync(LIVE_RECORD)) {
-    throw new Error(
-      `${relative(repoRoot, LIVE_RECORD)} exists. It is the live record's path, and DeployMainnet would overwrite it; refusing.`,
-    )
+  // The live record, if the launch has committed one: `DeployMainnet` writes to its path, so it is
+  // lifted out for the deploy step and put back the moment the rehearsal's record is moved out, on
+  // every exit path.
+  const liveRecord = existsSync(LIVE_RECORD) ? readFileSync(LIVE_RECORD) : undefined
+  const restoreLiveRecord = () => {
+    if (liveRecord && !existsSync(LIVE_RECORD)) writeFileSync(LIVE_RECORD, liveRecord)
   }
+  process.on('exit', restoreLiveRecord)
   if (existsSync(recordDir) && !flag('overwrite')) {
     throw new Error(`${relative(repoRoot, recordDir)} exists; pass --overwrite to replace it`)
   }
@@ -1114,6 +1118,7 @@ async function main(): Promise<void> {
     )
 
     // ── 1. DeployMainnet ──
+    if (liveRecord) rmSync(LIVE_RECORD)
     try {
       broadcast('script/DeployMainnet.s.sol', deployer)
     } finally {
@@ -1129,6 +1134,8 @@ async function main(): Promise<void> {
           `✓ moved the deploy record to ${relative(repoRoot, recordDir)}/mainnet.json, stamped`,
         )
       }
+      restoreLiveRecord()
+      if (liveRecord) console.log('✓ put the live record back where the deploy wrote')
     }
     ledger('DeployMainnet', broadcastLog('DeployMainnet.s.sol'))
     deployRecord = JSON.parse(
