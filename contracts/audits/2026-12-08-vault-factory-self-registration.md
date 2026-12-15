@@ -14,9 +14,12 @@ diff and settled by a Foundry test against the real `MasterRegistryV1` and `Alig
 (the factories' own unit tests use `MockMasterRegistry`, so none of them reach the registry's checks).
 A finding counts only if its proof holds on `0876a256`. Trust levels are those of the 2026-09-17
 audit (section 1.2): the factory owner (the Timelock) and the registry owner are trusted.
-**Fixes:** L-1 is fixed in `src/master/MasterRegistryV1.sol`. I-1 and I-2 are fixed by ruling
-(2026-12-08: fix I-1 and I-2). Both depend on `0876a256`, so this branch merges it in and carries the
-fixes on top. I-3 is a pre-launch step, not a code change, and stays open.
+**Fixes:** L-1 is fixed in `src/master/MasterRegistryV1.sol`. I-1 and I-2 are fixed as well. Both
+depend on `0876a256`, so this branch merges it in and carries the fixes on top. I-3 was a pre-launch
+step, not a code change; the launch has since happened on the old script (section 5).
+**Status at the mainnet launch:** this change is not live. Mainnet was deployed on 2026-12-12 from
+`d9e55447`, before `0876a256`, so the Uniswap and ZAMM factories on chain are the manual-registration
+ones. Section 5 records what was read off the chain and what that means for the change.
 
 ## Result
 
@@ -25,7 +28,7 @@ fixes on top. I-3 is a pre-launch step, not a code change, and stays open.
 | L-1 | Low | A target title the alignment registry accepts can make the derived vault name too long, so that target can never have a vault | Fixed | Appendix A `test_L1_*`; `test/audit/VaultFactorySelfRegistration.t.sol::test_longestAdmittedTitleStillDeploys`; `test/vaults/aave/AlignmentEndowmentVaultFactory.t.sol::test_derivedName_longestAdmittedTitleStillDeploys` |
 | I-1 | Info | The Uniswap and ZAMM factories have no per-(target, token) dedup, unlike the Aave factory they mirror | Fixed | Appendix A `test_I1_duplicateVaultsSameNameBothRegister`; `test/audit/VaultFactorySelfRegistration.t.sol::test_secondVaultForSameTargetAndTokenReverts` |
 | I-2 | Info | `SeedSepolia` no longer works against the recorded Sepolia deployment | Fixed | `test/audit/VaultFactorySelfRegistration.t.sol::test_seedRefusesFactoryThatIsNotARegistrar` |
-| I-3 | Info | The mainnet fork rehearsal recorded as the launch gate ran the `DeployCore` from before this change | Open (re-run before launch) | reasoning below |
+| I-3 | Info | The mainnet fork rehearsal recorded as the launch gate ran the `DeployCore` from before this change | Overtaken: mainnet launched on that script. Applies to any later deployment | reasoning below; section 5 |
 
 Nothing an outsider can do changed. Section 3 lists what was tried.
 
@@ -110,12 +113,26 @@ The showcase `metadataURI` the seed used to pass is gone too. No app code reads 
 new ordering. The rehearsal itself was run on the old script, so it should be run again before
 launch.
 
+*Update, 2026-12-15.* The rehearsal was re-run on 2026-12-12 at `d9e55447` (`3898f1cf`), and mainnet
+was deployed from that same commit the same day (`4d752337`). Both predate `0876a256`, so the launch
+exercised the old `DeployCore` and this finding no longer gates anything on mainnet. It stands for
+any later deployment that runs the new script for the first time (a Sepolia redeploy, another
+chain): rehearse it on a fork first. `DeployTest` covers the ordering in unit form.
+
 ### Merge note: `0876a256` does not compile on current `main`
 
 `test/fork/MS2V4SelfPokeFork.t.sol` reached `main` (#615) after `0876a256` was cut, and it builds a
 `UniAlignmentVaultFactory` with the old nine-argument constructor. Merged as it stands, the contracts
 build fails. This branch passes a `MockMasterRegistry` there, as `0876a256` does for the other fork
 tests.
+
+### Merge note: `main`'s comment pass
+
+`main` trimmed every contract's NatSpec to one comment form after this branch was cut (`2e21cb78`,
+`62ea59bd` and the banner commits behind it). The file headers of `MasterRegistryV1`,
+`ComponentRegistry`, `UniAlignmentVaultFactory` and `ZAMMAlignmentVaultFactory` conflicted. Each
+took `main`'s form; the two factory headers gained the self-registration and dedup bullets the Aave
+factory's header already carries. No code moved in the resolution.
 
 ## 3. Hypotheses that did not hold
 
@@ -182,6 +199,49 @@ With the I-1 and I-2 fixes, on this branch (which merges `0876a256` into `main` 
 
 The three failures are fork tests that read live mainnet state at the chain head and reproduce
 without this change. They are not findings of this review.
+
+After merging `main` at `4d752337` (the mainnet launch), on this branch:
+
+| command | result |
+|---|---|
+| `forge fmt --check`, `forge build`, `eip170-diet-gate.sh` | clean, PASS |
+| `FOUNDRY_PROFILE=ci forge test` over the factory, vault-flavor, registry, deploy-script and audit suites (24 suites) | 318 passed, 0 failed |
+| `node tools/contract-surface.mjs` | 0 unclaimed |
+| `node tools/validate-records.mjs` | 0 invalid |
+
+The full suite and the fork tests were not run after this merge.
+
+## 5. After the mainnet launch
+
+Read off mainnet at block 26,636,291 through a public RPC, against the addresses in
+`deployments/mainnet.json`:
+
+| read | result |
+|---|---|
+| `UniAlignmentVaultFactory` (`0x738d…4ACf`) `protocol()` | reverts: no such function |
+| `ZAMMAlignmentVaultFactory` (`0xE34E…A017`) `protocol()` | reverts: no such function |
+| `AlignmentEndowmentVaultFactory` (`0x9bcA…9162`) `protocol()` | the deployer |
+| `MasterRegistry.isFactoryRegistered` for the Uniswap, ZAMM, Aave factories | false, false, true |
+| `MasterRegistry.isVaultRegistered` for `SeedUniVault`, `SeedZammVault` | true, true |
+
+So the factories on chain are the ones from before this change. Their vaults were registered by the
+manual `registerVault` calls the old `DeployCore` made, which is what this change removes. What
+follows:
+
+- **Nothing in this diff reaches mainnet by merging it.** Self-registration is factory code, and the
+  factories are immutable deployments. The L-1 fix is different: it lands in `MasterRegistryV1`,
+  which is UUPS, and so would ship with the registry's next upgrade. Until then the 256-byte name cap
+  stands on mainnet, which matters only for the Aave factory, the one self-registering factory live.
+- **A new Uniswap or ZAMM vault on mainnet still needs the old flow.** `deployVault` on the live
+  factories does not register; the registry owner calls `registerVault` afterwards, as `DeployCore`
+  did at launch. After the ownership handover that is a Timelock action. Nothing in `script/` or
+  `app/scripts/` does this today, so there is no post-launch script for I-2's guard to protect; the
+  guard stays in `SeedSepolia`, which is the one script that deploys vaults against a recorded
+  deployment.
+- **Rotating to self-registering factories on mainnet** means deploying new factories and
+  registering each with `registerFactory`, the owner-only call `DeployCore` makes on a fresh deploy.
+  Existing vaults stay owned by the old factories; their owner-only setters remain reachable only
+  through those. That is a deployment decision, not a finding, and this review does not pick it.
 
 ## Appendix A: PoC suite
 
