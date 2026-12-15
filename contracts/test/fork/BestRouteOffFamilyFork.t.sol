@@ -9,6 +9,7 @@ import { IVaultPriceValidator } from "src/interfaces/IVaultPriceValidator.sol";
 import { zRouter } from "src/peripherals/zRouter.sol";
 import { CANONICAL_ZROUTER } from "./VaultUniGraduationFork.t.sol";
 import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
+import { MockMasterRegistry } from "../mocks/MockMasterRegistry.sol";
 import { IAlignmentRegistry } from "src/master/interfaces/IAlignmentRegistry.sol";
 import { CREATEX } from "src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
@@ -111,6 +112,7 @@ contract BestRouteOffFamilyForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(priceValidator)),
             IAlignmentRegistry(address(registry)),
+            address(new MockMasterRegistry()),
             address(new RouteAcquirer(address(router), quoter, new RouteAcquirer.KnownVenue[](0)))
         );
         vault = UniAlignmentVault(

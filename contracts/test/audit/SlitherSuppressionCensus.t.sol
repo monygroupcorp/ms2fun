@@ -41,11 +41,11 @@ contract SlitherSuppressionCensusTest is Test {
     uint256 internal constant EXPECTED_SOL_FILES = 94;
 
     /// @dev Total `missing-zero-check` directives across `src`.
-    uint256 internal constant EXPECTED_TOTAL = 13;
+    uint256 internal constant EXPECTED_TOTAL = 15;
 
     function _expected() internal pure returns (string[] memory paths, uint256[] memory counts) {
-        paths = new string[](6);
-        counts = new uint256[](6);
+        paths = new string[](7);
+        counts = new uint256[](7);
 
         paths[0] = "src/factories/erc404/LiquidityDeployerModule.sol";
         counts[0] = 1;
@@ -58,7 +58,9 @@ contract SlitherSuppressionCensusTest is Test {
         paths[4] = "src/vaults/aave/AlignmentEndowmentVaultFactory.sol";
         counts[4] = 4;
         paths[5] = "src/vaults/uni/UniAlignmentVaultFactory.sol";
-        counts[5] = 3;
+        counts[5] = 4;
+        paths[6] = "src/vaults/zamm/ZAMMAlignmentVaultFactory.sol";
+        counts[6] = 1;
     }
 
     // ── The census ────────────────────────────────────────────────────────

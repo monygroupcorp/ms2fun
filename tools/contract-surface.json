@@ -1400,7 +1400,7 @@
       "why": "Retunes a deployed vault's residue threshold, as the factory that owns it -- needed when a vault's alignment token does not use 18 decimals. Protocol-owner configuration, sent from contracts/script."
     },
     {
-      "match": "AlignmentEndowmentVaultFactory.canonicalVault",
+      "match": "*VaultFactory.canonicalVault",
       "why": "The factory's one-vault-per-(target, token) index, which exists to REFUSE a duplicate at creation. The app lists vaults from the registry -- the roster this dedup protects -- rather than asking the factory which one is canonical."
     },
     {

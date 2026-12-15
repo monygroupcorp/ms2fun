@@ -4,6 +4,8 @@ pragma solidity ^0.8.24;
 import { IZAMM, ZAMMAlignmentVault } from "./ZAMMAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../master/interfaces/IAlignmentRegistry.sol";
+import { IFactory } from "../../interfaces/IFactory.sol";
+import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";
 import { CreateXSalt, ICreateX, CREATEX } from "../../shared/CreateXConstants.sol";
 import { SafeOwnable } from "../../shared/SafeOwnable.sol";
 
@@ -13,7 +15,14 @@ import { SafeOwnable } from "../../shared/SafeOwnable.sol";
 /// @dev Note:
 /// - The factory owns every vault it deploys, so each vault's owner-only setters are reachable only
 ///   through this factory's `setVault*` passthroughs, which are themselves onlyOwner.
-contract ZAMMAlignmentVaultFactory is SafeOwnable {
+/// - Vault creation is owner-only, one vault per `(targetId, token)`.
+/// - Each vault self-registers in the MasterRegistry under a name derived on chain and a hardcoded
+///   metadata URI; neither is caller-supplied, so the roster cannot be used for phishing.
+/// - The factory MUST be an active `IFactory` in the MasterRegistry to register vaults.
+contract ZAMMAlignmentVaultFactory is SafeOwnable, IFactory {
+    /// @dev Metadata URI of every self-registered vault.
+    string constant METADATA_URI = "https://ms2.fun";
+
     address public immutable vaultImplementation;
     address public immutable zamm;
     address public immutable zRouter;
@@ -26,14 +35,23 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
     /// @notice Registry wired into every deployed vault; source of the owner-pinned canonical
     ///         ReferencePool the vault's anti-sandwich floor reads.
     IAlignmentRegistry public immutable alignmentRegistry;
+    /// @notice The registry each deployed vault self-registers in.
+    address public immutable masterRegistry;
     /// @notice Acquirer wired into each newly deployed vault. The owner rotates it with
     ///         `setDefaultAcquirer`, and existing vaults with `setVaultAcquirer`.
     address public defaultAcquirer;
+
+    /// @notice The single canonical vault per `(alignmentTargetId, alignmentToken)` pair. The registry
+    ///         dedups on vault ADDRESS only, which does not stop N distinct vaults for the same
+    ///         (target, token); this mapping closes that roster-spam vector (mirrors AlignmentEndowmentVaultFactory).
+    mapping(bytes32 => address) public canonicalVault;
 
     event VaultDeployed(address indexed vault, address indexed alignmentToken);
     event DefaultAcquirerUpdated(address indexed acquirer);
 
     error InvalidAddress();
+    /// @notice A vault for this `(targetId, token)` already exists (see `canonicalVault`).
+    error VaultAlreadyExists();
 
     constructor(
         address _zamm,
@@ -42,6 +60,8 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
         address _protocolTreasury,
         IVaultPriceValidator _defaultPriceValidator,
         IAlignmentRegistry _alignmentRegistry,
+        // slither-disable-next-line missing-zero-check
+        address _masterRegistry,
         address _defaultAcquirer
     ) {
         if (_defaultAcquirer == address(0)) revert InvalidAddress();
@@ -51,9 +71,30 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
         protocolTreasury = _protocolTreasury;
         defaultPriceValidator = _defaultPriceValidator;
         alignmentRegistry = _alignmentRegistry;
+        masterRegistry = _masterRegistry;
         defaultAcquirer = _defaultAcquirer;
         vaultImplementation = address(new ZAMMAlignmentVault());
         _initializeOwner(msg.sender);
+    }
+
+    // ── IFactory ───────────────────────────────────────────────────────────────
+    // The MasterRegistry gates factory registration on `protocol() != address(0)`. A vault factory
+    // contributes no wizard component-steps, so its feature sets are empty (mirrors
+    // AlignmentEndowmentVaultFactory / ERC721AuctionFactory).
+
+    /// @inheritdoc IFactory
+    function protocol() external view returns (address) {
+        return owner();
+    }
+
+    /// @inheritdoc IFactory
+    function features() external pure returns (bytes32[] memory) {
+        return new bytes32[](0);
+    }
+
+    /// @inheritdoc IFactory
+    function requiredFeatures() external pure returns (bytes32[] memory) {
+        return new bytes32[](0);
     }
 
     /// @notice Deploy a new ZAMM-backed vault clone via CREATE3
@@ -70,6 +111,11 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
         uint256 alignmentTargetId,
         IZAMM.PoolKey calldata poolKey
     ) external onlyOwner returns (address vault) {
+        // Dedup: one canonical vault per (target, token). The registry only dedups on vault address,
+        // so this guard is what stops N vaults per (target, token) from spamming the roster.
+        bytes32 dedupKey = keccak256(abi.encode(alignmentTargetId, alignmentToken));
+        if (canonicalVault[dedupKey] != address(0)) revert VaultAlreadyExists();
+
         bytes memory proxyCreationCode = abi.encodePacked(
             hex"3d602d80600a3d3981f3363d3d373d3d3d363d73", vaultImplementation, hex"5af43d82803e903d91602b57fd5bf3"
         );
@@ -93,6 +139,15 @@ contract ZAMMAlignmentVaultFactory is SafeOwnable {
 
         // The factory is the vault owner, so it wires the acquirer after initialize.
         ZAMMAlignmentVault(payable(vault)).setAcquirer(defaultAcquirer);
+
+        canonicalVault[dedupKey] = vault;
+
+        // Self-register in the MasterRegistry with an on-chain-derived name (never caller-supplied) and
+        // the factory-hardcoded metadataURI, the same pattern as AlignmentEndowmentVaultFactory. Requires
+        // this factory to be an active IFactory in the MasterRegistry (see MasterRegistryV1.registerVault).
+        string memory derivedName =
+            string.concat(alignmentRegistry.getAlignmentTarget(alignmentTargetId).title, " ZAMM LP Vault");
+        IMasterRegistry(masterRegistry).registerVault(vault, msg.sender, derivedName, METADATA_URI, alignmentTargetId);
 
         emit VaultDeployed(vault, alignmentToken);
     }

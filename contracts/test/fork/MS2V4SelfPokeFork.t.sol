@@ -20,6 +20,7 @@ import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 import { ReferenceQuote } from "../../src/shared/libraries/ReferenceQuote.sol";
 import { MainnetAddresses } from "../../script/MainnetAddresses.sol";
 import { PinLaunchReferences } from "../../script/PinLaunchReferences.s.sol";
+import { MockMasterRegistry } from "../mocks/MockMasterRegistry.sol";
 
 /**
  * @title MS2V4SelfPokeForkTest
@@ -99,6 +100,7 @@ contract MS2V4SelfPokeForkTest is Test {
             address(0xFEE),
             IVaultPriceValidator(address(validator)),
             IAlignmentRegistry(address(registry)),
+            address(new MockMasterRegistry()),
             address(
                 new RouteAcquirer(MainnetAddresses.ZROUTER, MainnetAddresses.ZQUOTER, new RouteAcquirer.KnownVenue[](0))
             )
