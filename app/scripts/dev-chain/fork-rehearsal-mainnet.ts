@@ -57,8 +57,9 @@
  * `--name` appends `-<suffix>` to the record directory, for a second run on the same day.
  *
  * Since the launch, the head of mainnet is no longer launch day: the deployer's nonce is spent and the
- * six registry addresses hold code, so the preflight fails there. A run on the launched chain forks the
- * block before the deployer's first mainnet transaction, 26,616,826, with `--fork-block 26616826`.
+ * six registry addresses hold code, so the preflight fails there. When the launch record
+ * (`contracts/deployments/mainnet-launch.json`) names a `deployBlock` and no `--fork-block` is given,
+ * the run forks the block before it, the last block that was still launch day.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -133,7 +134,14 @@ const port = Number(option('port') ?? 8547)
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error(`--port ${port} is not a port`)
 const rpcUrl = `http://127.0.0.1:${port}`
-const forkBlock = option('fork-block')
+const LAUNCH_RECORD = resolve(contractsDir, 'deployments/mainnet-launch.json')
+/** The block before the launch's deploy block, if the launch record names one: the last launch-day block. */
+function blockBeforeTheLaunch(): string | undefined {
+  if (!existsSync(LAUNCH_RECORD)) return undefined
+  const launch = JSON.parse(readFileSync(LAUNCH_RECORD, 'utf8')) as { deployBlock?: string }
+  return launch.deployBlock ? String(BigInt(launch.deployBlock) - 1n) : undefined
+}
+const forkBlock = option('fork-block') ?? blockBeforeTheLaunch()
 const titheOn = !flag('no-tithe')
 const keepFork = flag('keep-fork')
 const date = new Date().toISOString().slice(0, 10)
@@ -1104,7 +1112,7 @@ async function main(): Promise<void> {
     const nonce = await publicClient.getTransactionCount({ address: deployer })
     if (nonce !== 0)
       throw new Error(
-        `the deployer's mainnet nonce is ${nonce}, not 0; since the launch, fork the block before its first transaction (--fork-block 26616826)`,
+        `the deployer's mainnet nonce is ${nonce}, not 0; since the launch, fork a block before its first transaction (--fork-block)`,
       )
     const saltSource = readFileSync(resolve(contractsDir, 'script/SepoliaSalts.sol'), 'utf8')
     const registryAddrs = [...saltSource.matchAll(/=> (0x[0-9a-fA-F]{40})/g)].map(

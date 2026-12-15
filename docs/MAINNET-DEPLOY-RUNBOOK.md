@@ -135,15 +135,22 @@ Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11
 `fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), `fork-rehearsal-2026-12-06-validator/`
 (60cef6c1), `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6),
 `fork-rehearsal-2026-12-07/` (15d54c31), `fork-rehearsal-2026-12-07-zamm-reference/` (6e5928a3),
-`fork-rehearsal-2026-12-09/` (6e8f3bda) and `fork-rehearsal-2026-12-12/` (a24a3fee), all passing. The
-12-06 pair ran side by side, one adding the deploy's reference pins (§7) and a convert on every launch
-Uni vault, the other `ValidateMainnet` (§4.6.1); adc33bd6 was the first run with both. 15d54c31 added
-the graduated-pool LP fee routing, the zRouter funding fixes and the on-demand V4 reference mark, but
-still left ZAMM unpinned and reverting; 6e5928a3 was the first with ZAMM pinned by the deploy, on a
-tree cut before those landed. The 12-09 run had both together, and is the first record where ZAMM's
-ZAMM vault converts off the deploy's checkpoint. The last, a24a3fee, is the launch gate: the deploy's
-ZAMM kind-1 pin and the cold-reference handling in the vaults, on `main`. None is the freeze run: the
-rehearsal is re-run on the exact commit that will be broadcast.
+`fork-rehearsal-2026-12-09/` (6e8f3bda), `fork-rehearsal-2026-12-12/` (a24a3fee) and
+`fork-rehearsal-2026-12-15/` (815e1d90), all passing. The 12-06 pair ran side by side, one adding the
+deploy's reference pins (§7) and a convert on every launch Uni vault, the other `ValidateMainnet`
+(§4.6.1); adc33bd6 was the first run with both. 15d54c31 added the graduated-pool LP fee routing, the
+zRouter funding fixes and the on-demand V4 reference mark, but still left ZAMM unpinned and reverting;
+6e5928a3 was the first with ZAMM pinned by the deploy, on a tree cut before those landed. The 12-09 run
+had both together, and is the first record where ZAMM's ZAMM vault converts off the deploy's checkpoint.
+a24a3fee was the launch gate: the deploy's ZAMM kind-1 pin and the cold-reference handling in the
+vaults, on `main`; the launch was broadcast from `main` after it. The 12-15 run is the first since the
+launch: it reads ZAMM's pin back as the checkpoint of the exact pool `DeployMainnet` names and
+converts ZAMM's ZAMM vault off it, on the launched tree.
+
+Since the launch, the head of mainnet is no longer launch day (the deployer's nonce is spent and the
+registry addresses hold code), so the rehearsal forks the block before the launch's deploy block,
+which it reads from `contracts/deployments/mainnet-launch.json`; `--fork-block` names another. The
+live record at `contracts/deployments/mainnet.json` is held aside for the deploy step and put back.
 
 **Reference pools.** The acquirer-rotation run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
@@ -151,8 +158,9 @@ CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's V3 pools an
 each target, and the 2026-12-06 and 2026-12-07 runs read every pin back and convert each launch Uni
 vault (step 9). ZAMM has no V3 pool; the deploy pins its ZAMM V0 pool through a checkpoint as a kind-1
 reference. The `zamm-reference` run of 2026-12-07 is the first with ZAMM pinned, and converts its ZAMM
-vault too, as does the 2026-12-09 run; `fork-rehearsal-2026-12-12/` reads the pin back as well. MS2 has
-no pool the deploy can pin and launches unpinned; §7 says what its vaults can and cannot do.
+vault too, as do the 2026-12-09 and 2026-12-15 runs; `fork-rehearsal-2026-12-12/` reads the pin back
+as well. MS2 has no pool the deploy can pin and launches unpinned; §7 says what its vaults can and
+cannot do.
 
 ## 4. Launch day
 
