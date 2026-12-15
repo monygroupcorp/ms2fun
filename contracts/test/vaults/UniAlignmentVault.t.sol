@@ -18,6 +18,9 @@ import { LibClone } from "solady/utils/LibClone.sol";
 import { Ownable } from "solady/auth/Ownable.sol";
 import { RouteAcquirer } from "../../src/shared/RouteAcquirer.sol";
 import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
+import { IPoolManager } from "v4-core/interfaces/IPoolManager.sol";
+import { V4PriceCheckpoint } from "../../src/peripherals/V4PriceCheckpoint.sol";
+import { MockSlot0Manager } from "../mocks/MockSlot0Manager.sol";
 
 /**
  * @title UniAlignmentVaultTest
@@ -601,6 +604,61 @@ contract UniAlignmentVaultTest is Test {
 
         assertEq(claimed, 10 ether, "Claimed amount should be 10 ether");
         assertEq(aliceBalanceAfter - aliceBalanceBefore, 10 ether, "Alice should receive 10 ether");
+    }
+
+    // ── A V4 reference too short of recent history ───────────────────────────
+
+    event ReferenceWarming(address indexed checkpoint, bytes32 indexed poolId, uint32 window);
+
+    bytes32 internal constant V4_POOL_ID = keccak256("v4 reference pool");
+
+    /// @dev Re-pins the token to a kind-2 reference over a checkpoint nobody has recorded.
+    function _pinColdV4Reference() internal returns (V4PriceCheckpoint checkpoint) {
+        checkpoint = new V4PriceCheckpoint(IPoolManager(address(new MockSlot0Manager())));
+        mockAlignmentRegistry.setReferencePool(
+            TARGET_ID,
+            address(alignmentToken),
+            IAlignmentRegistry.ReferencePool({ pool: address(checkpoint), kind: 2, twapWindow: 1800 })
+        );
+        mockAlignmentRegistry.setV4ReferenceLeg(
+            TARGET_ID,
+            address(alignmentToken),
+            IAlignmentRegistry.V4ReferenceLeg({ poolId: V4_POOL_ID, pairToken: address(0), pairTargetId: 0 })
+        );
+    }
+
+    /// @dev Nobody keeps a V4 reference recorded, so a claim's fee collect marks it the way a sweep does. One too
+    ///      short of history cannot price the sale of the vault's token balance: the claim still pays what has
+    ///      accrued, keeps its mark and leaves the token here, and a later collect that can price it sells it.
+    function test_ClaimFees_AgainstAColdV4Reference_PaysAndLeavesTheTokenSide() public {
+        vm.prank(alice);
+        (bool sent,) = address(vault).call{ value: 10 ether }("");
+        assertTrue(sent);
+        vm.prank(dave);
+        vault.convertAndAddLiquidity(1);
+        vm.startPrank(owner);
+        vault.simulateFeeAccrual{ value: 1 ether }(1 ether);
+        alignmentToken.transfer(address(vault), 5e18); // the token side of collected fees
+        vm.stopPrank();
+        V4PriceCheckpoint checkpoint = _pinColdV4Reference();
+
+        vm.expectEmit(true, true, false, true, address(vault));
+        emit ReferenceWarming(address(checkpoint), V4_POOL_ID, 1800);
+        vm.prank(alice);
+        assertEq(vault.claimFees(), 1 ether, "the claim pays what has accrued");
+        assertEq(alignmentToken.balanceOf(address(vault)), 5e18, "the token side waits in the vault");
+        (, uint16 count) = checkpoint.latest(V4_POOL_ID);
+        assertEq(count, 1, "and the claim's mark is kept");
+
+        mockAlignmentRegistry.setReferencePool(
+            TARGET_ID,
+            address(alignmentToken),
+            IAlignmentRegistry.ReferencePool({ pool: address(0xBEEF), kind: 0, twapWindow: 1800 })
+        );
+        vm.warp(block.timestamp + vault.vaultFeeCollectionInterval());
+        vm.prank(alice);
+        assertGt(vault.claimFees(), 0, "a collect that can price it sells it and pays the benefactor");
+        assertEq(alignmentToken.balanceOf(address(vault)), 0);
     }
 
     // ── WETH fallback (adoption-gap F1) ─────────────────────────────────────

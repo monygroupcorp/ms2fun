@@ -22,7 +22,7 @@ contract LaunchManager is Ownable {
         uint256 targetETH;
         uint256 unitPerNFT;
         uint256 liquidityReserveBps;
-        address curveComputer; // DAO-approved ICurveComputer for this preset
+        address curveComputer; // owner-approved ICurveComputer for this preset
         bool active;
     }
 
@@ -35,12 +35,10 @@ contract LaunchManager is Ownable {
         _initializeOwner(_protocol);
     }
 
-    /// @notice Set or update a graduation preset. Only callable by owner (DAO).
-    /// @dev The reserve is validated against the preset's own curve computer, not a bound held here.
-    ///      The reserve fixes the pool parity target, and only a band narrower than (0, 10000) bps is
-    ///      solvable by a curve; a reserve outside it would store and read back but revert every
-    ///      `create` on the creator's transaction. The computer owns the band, so there is one
-    ///      definition, and it is per-preset because each preset names its own `curveComputer`.
+    /// @notice Set or update a graduation preset. Only callable by owner.
+    /// @dev Reverts if `liquidityReserveBps` is not admissible to the preset's own `curveComputer`,
+    ///      which owns the solvable band; an inadmissible reserve would revert every `create` instead.
+    ///      Emits {PresetUpdated}.
     function setPreset(uint256 presetId, Preset calldata preset) external onlyOwner {
         if (preset.targetETH == 0) revert InvalidTargetETH();
         if (preset.unitPerNFT == 0) revert InvalidUnitPerNFT();

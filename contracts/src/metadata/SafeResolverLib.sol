@@ -4,25 +4,17 @@ pragma solidity ^0.8.24;
 import { IMetadataResolver } from "./IMetadataResolver.sol";
 
 /// @title SafeResolverLib
-/// @notice Shared defensive seam for calling a wired metadata resolver (ADR-0006/0007). Guarantees
-///         tokenURI cannot be bricked by any resolver-return class, including the one a plain
-///         `try IMetadataResolver(m).resolve(...) returns (string) {} catch {}` does not cover: a call that
-///         succeeds but returns ABI-undecodable bytes. Solidity routes only a reverting call to `catch`; a
-///         return-data decode failure escapes it and reverts the read. This lib uses a low-level
-///         `staticcall` and a guarded, pre-validated `abi.decode`, so a malformed success degrades to the
-///         caller's base exactly like a revert or a gas-bomb (both surface as `ok == false`).
-/// @dev Used by both `ERC404BondingInstance._tokenURI` and `MetadataResolverRouter.resolve`. `tryResolve`
-///      is `public` (a deployed library): inlining the guard and decode into the instance overflows
-///      EIP-170 by ~1.46KB, so callers `delegatecall` the linked library. It is `view` and touches no
-///      storage, so the delegatecall is safe under a `tokenURI` staticcall. There is no explicit gas cap:
-///      a gas-bomb resolver runs the child out of gas, the `staticcall` returns `false`, and the caller
-///      survives on the 1/64 gas EIP-150 retains. A `staticcall` to a code-less address succeeds with
-///      empty returndata, which `_isDecodableString` rejects, so a self-destructed or revoked resolver
-///      degrades to base without an explicit `code.length` guard.
+/// @notice Calls a wired metadata resolver so that no answer it gives can brick `tokenURI`.
+///
+/// @dev Note:
+/// - A revert, a gas bomb, an empty reply (a code-less resolver) and ABI-undecodable bytes all
+///   return `ok == false`. A plain `try` misses the last, since a reply decode failure escapes `catch`.
+/// - No gas cap: a gas-bomb resolver exhausts the child, and the caller survives on EIP-150's 1/64.
+/// - `tryResolve` is `public`, so callers `delegatecall` the linked library; inlined, it pushes
+///   `ERC404BondingInstance` past EIP-170. It is `view`, so the delegatecall is safe under a staticcall.
 library SafeResolverLib {
-    /// @notice Call `resolver.resolve(inst, id, holder)` defensively.
-    /// @return ok  True iff the call succeeded AND its return data is a well-framed ABI `string`.
-    /// @return aug The decoded augmentation on success, else `""` — the caller falls back to base.
+    /// @dev Calls `resolver.resolve(inst, id, holder)`. Returns `ok` true and the decoded `aug` only when
+    /// the call succeeds and returns a well-framed ABI `string`; otherwise false and `""`.
     function tryResolve(address resolver, address inst, uint256 id, address holder)
         public
         view
@@ -38,9 +30,8 @@ library SafeResolverLib {
         // else: ok == false, aug == "" (revert / gas-bomb / malformed / code-less all land here).
     }
 
-    /// @dev Validate that `ret` is the ABI encoding of a single `string` return: a 32-byte offset word
-    ///      equal to 0x20, a 32-byte length word `len`, and `len` payload bytes that fit within `ret`.
-    ///      A 2**256-1 length (the classic malformed probe) fails the `len <= ret.length - 64` bound.
+    /// @dev Returns whether `ret` is the ABI encoding of one `string`: an offset word of 0x20, a length
+    /// word `len`, and `len` payload bytes within `ret`.
     function _isDecodableString(bytes memory ret) private pure returns (bool) {
         if (ret.length < 64) return false; // need at least the offset + length head
         uint256 offset;

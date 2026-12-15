@@ -4,23 +4,19 @@ pragma solidity ^0.8.20;
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
 import { IAlignmentVault } from "../../../interfaces/IAlignmentVault.sol";
 
-/**
- * @title IAlignmentHook
- * @notice Marker interface every alignment-hook TYPE must implement so it can be plugged into a
- *         graduated pool as a swappable addon. It is a Uniswap v4 hook (`is IHooks`) that additionally
- *         surfaces the three immutables a graduation needs to inspect: the fee it takes, the benefactor
- *         it credits, and the vault it forwards to.
- * @dev `UniAlignmentV4Hook` (deployed by `UniTitheHookFactory`) implements it. The interface is
- *      structural: the hook exposes these as public immutables, and `is IAlignmentHook` binds the
- *      type to the marker.
- */
+/// @title IAlignmentHook
+/// @notice A Uniswap v4 hook that can be plugged into a graduated pool as an alignment addon, exposing
+/// the fee it takes, the benefactor it credits and the vault it forwards to.
+///
+/// @dev Note:
+/// - `UniAlignmentV4Hook` implements it, with all three as public immutables.
 interface IAlignmentHook is IHooks {
-    /// @notice Hook fee in basis points taken on the ETH side of swaps (immutable, set at deploy).
+    /// @dev Returns the hook fee, in basis points of the ETH side of each swap.
     function hookFeeBips() external view returns (uint256);
 
-    /// @notice The fixed identity credited for this pool's swap-fee contributions (immutable).
+    /// @dev Returns the identity credited for this pool's swap-fee contributions.
     function benefactor() external view returns (address);
 
-    /// @notice The alignment vault swap fees are forwarded to (immutable).
+    /// @dev Returns the alignment vault swap fees are forwarded to.
     function vault() external view returns (IAlignmentVault);
 }

@@ -19,14 +19,11 @@ interface IGatingModule is IComponentModule {
     ///         When permanent == true, the caller MUST set gatingActive = false —
     ///         this module guarantees it will never block again.
     /// @param user      The buyer address.
-    /// @param editionId Authoritative edition/curve id supplied by the calling instance. ERC1155
-    ///                  instances pass the real edition; ERC404 (single curve) passes 0. Per-edition
-    ///                  modules key their roots and claim accounting on this; the instance is the
-    ///                  source of truth, so a proof for edition A cannot be replayed on edition B.
+    /// @param editionId Authoritative edition/curve id from the calling instance (0 for ERC404), so a
+    ///                  proof for edition A cannot be replayed on edition B.
     /// @param amount    Token amount (not NFT count).
     /// @param openTime  Authoritative open timestamp for this entry point (edition.openTime for
-    ///                  ERC1155, bondingOpenTime for ERC404). Passed apart from `data` so `data`
-    ///                  carries only the module payload.
+    ///                  ERC1155, bondingOpenTime for ERC404).
     /// @param data      Module-specific payload, e.g. merkle (tierId, maxQty, proof). Empty (`0x`)
     ///                  when the module needs no payload.
     function canMint(address user, uint256 editionId, uint256 amount, uint256 openTime, bytes calldata data)

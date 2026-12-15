@@ -6,24 +6,25 @@ import { ReentrancyGuard } from "solady/utils/ReentrancyGuard.sol";
 import { SafeTransferLib } from "solady/utils/SafeTransferLib.sol";
 import { IAlignmentRegistry } from "./interfaces/IAlignmentRegistry.sol";
 
-/// @dev Minimal read surface for the dup guard. `hasActiveTarget` is AlignmentRegistryV1's exact reverse
-///      lookup: it scans every target the token is registered under (not just index 0), so the guard is
-///      precise even when a token has multiple targets and an earlier one is inactive.
+/// @dev Minimal read surface for the dup guard: AlignmentRegistryV1's `hasActiveTarget`, which scans every
+///      target the token is registered under, not just the first.
 interface IAlignmentRegistryDup {
     function hasActiveTarget(address token) external view returns (bool);
 }
 
 /// @title AlignmentTargetRequestRegistry
-/// @notice Permissionless intake for proposing a new alignment target (a community + its token), with
-///         admin-only approval. A standalone escrow/queue that sits IN FRONT of AlignmentRegistryV1 —
-///         it never registers a target itself. On approval the owner reads the request and calls
-///         `AlignmentRegistryV1.registerAlignmentTarget` with the proposed data (two transactions; see
-///         docs/design/alignment-target-requests.md). Anti-spam is a refundable ETH deposit
-///         (refunded on approve/expiry, forfeitable to the treasury on spam-reject), mirroring the
-///         FeaturedQueueManager pay-to-enter idiom.
-/// @dev Non-upgradeable + Ownable (owner = Safe/Timelock). Deposits are escrowed here while Pending.
+/// @notice Permissionless intake for proposing a new alignment target (a community and its token), with
+///         owner-only approval.
+/// @dev Note:
+///      - Sits in front of AlignmentRegistryV1 and never registers a target: the owner registers it with
+///        `registerAlignmentTarget`, then approves the request against the resulting id.
+///      - Anti-spam is a refundable ETH deposit, escrowed here while Pending: refunded on approve, expiry or
+///        good-faith reject, forfeited to the treasury on a spam reject.
+///      - Refunds are pull-payments ({withdrawRefund}), so a requester that cannot receive ETH never reverts
+///        an owner action.
+///      - Non-upgradeable; the owner is a Safe or Timelock.
 contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
-    // ── Errors ──────────────────────────────────────────────────────────────
+    // ==== Errors ====
     error InvalidAddress();
     error InvalidTitle();
     error NoAssets();
@@ -37,7 +38,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
     error NotExpired();
     error NoRefund();
 
-    // ── Types ───────────────────────────────────────────────────────────────
+    // ==== Types ====
     enum Status {
         None,
         Pending,
@@ -58,7 +59,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         uint256 targetId; // set on approval — the target this request was approved against (0 until then)
     }
 
-    // ── Storage ─────────────────────────────────────────────────────────────
+    // ==== Storage ====
     IAlignmentRegistry public immutable alignmentRegistry;
     address public protocolTreasury;
 
@@ -73,16 +74,15 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
     mapping(uint256 => Request) internal _requests;
     mapping(uint256 => IAlignmentRegistry.AlignmentAsset[]) internal _requestAssets;
 
-    /// @notice Pull-payment refund ledger — ETH owed to a requester from an approved / good-faith-
-    ///         rejected / expired request. Credited by those paths, claimed via `withdrawRefund`, so a
-    ///         requester that can't receive ETH can never revert an admin action (only its own claim).
+    /// @notice ETH owed to each requester from an approved, good-faith-rejected or expired request,
+    ///         claimed through {withdrawRefund}.
     mapping(address => uint256) public refunds;
 
     // Bounded list of Pending ids (swap-and-pop; index is 1-based, 0 = not present).
     uint256[] internal _pending;
     mapping(uint256 => uint256) internal _pendingIndex;
 
-    // ── Events ──────────────────────────────────────────────────────────────
+    // ==== Events ====
     event RequestSubmitted(
         uint256 indexed id, address indexed requester, address indexed token, string title, uint256 deposit
     );
@@ -114,17 +114,15 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         requestTTL = _requestTTL;
     }
 
-    // ── Intake (permissionless) ───────────────────────────────────────────────
+    // ==== Intake (permissionless) ====
 
     /// @notice Propose a new alignment target. Escrows exactly `requestDeposit` ETH.
-    /// @dev Mirrors AlignmentRegistryV1's own validation (non-empty title, ≥1 asset, nonzero asset
-    ///      tokens) so registerAlignmentTarget cannot revert on the proposed data at approval.
-    /// @param token Primary alignment token (used by the admin pool scout + the dup guard)
-    /// @param title Human title of the community/target
-    /// @param description Longer description
-    /// @param metadataURI Off-chain metadata URI
-    /// @param assets Proposed asset set (≥1; each token nonzero)
-    /// @return id The new request id
+    /// @dev Queues a Pending request for primary `token` and `assets` and returns its id. Reverts unless
+    ///      `token` is one of `assets` and in no active target, and the queue has room. Emits
+    ///      {RequestSubmitted}.
+    ///
+    ///      Note: Mirrors AlignmentRegistryV1's own validation (non-empty title, at least one asset, nonzero
+    ///      asset tokens), so `registerAlignmentTarget` cannot revert on the proposed data at approval.
     function submitRequest(
         address token,
         string calldata title,
@@ -140,9 +138,8 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
             if (assets[i].token == address(0)) revert InvalidAddress();
             if (assets[i].token == token) tokenInAssets = true;
         }
-        // The primary token must be one of the proposed assets, so registering the assets puts THIS
-        // token in the new target (satisfying approveRequest's token-in-target check) and the
-        // scout/dup-guard token is a real aligned asset, not arbitrary.
+        // The primary token must be a proposed asset, so registering the assets puts it in the new target
+        // ({approveRequest} checks this) and the dup-guarded token is a real aligned asset.
         if (!tokenInAssets) revert TokenNotInAssets();
         if (msg.value != requestDeposit) revert IncorrectDeposit();
         if (_pending.length >= maxPending) revert QueueFull();
@@ -169,24 +166,18 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         emit RequestSubmitted(id, msg.sender, token, title, msg.value);
     }
 
-    // ── Admin review (owner) ──────────────────────────────────────────────────
+    // ==== Admin review (owner) ====
 
-    /// @notice Approve a request against the target that was registered for it, and refund its deposit.
-    ///         Does NOT register the target — the owner first calls
-    ///         AlignmentRegistryV1.registerAlignmentTarget with this request's data (prefilled by the
-    ///         admin UI from getRequest/getRequestAssets), then passes the id it produced here.
-    /// @param id The request being approved
-    /// @param targetId The alignment target registered for it — recorded on the request and emitted
-    /// @dev Approval names the target it was granted for. A token-level check cannot do that: several
-    ///      requests may name the same not-yet-active token (`submitRequest` only rejects a token that is
-    ///      ALREADY active), so registering one target would make every one of them approvable and the
-    ///      receipt would claim a target that the requester's own submission may not have produced.
+    /// @notice Approve request `id` against the active `targetId` registered for it, and refund its deposit.
+    /// @dev Reverts `TargetNotRegistered` unless `targetId` is active and `TokenNotInTarget` unless it holds
+    ///      the requested token. Emits {RequestApproved}.
+    ///
+    ///      Note: Approval names its target because several requests may name the same not-yet-active
+    ///      token; a token-level check would make all of them approvable by one registration.
     function approveRequest(uint256 id, uint256 targetId) external onlyOwner nonReentrant {
         Request storage r = _requests[id];
         if (r.status != Status.Pending) revert NotPending();
-        // Register-then-approve order: approve means "this became a target, deposit back", so the target
-        // must exist first; otherwise an admin could refund and delist a request without registering it.
-        // Reject has no such requirement.
+        // The target must exist first, or the owner could refund and delist a request without registering it.
         if (!alignmentRegistry.isAlignmentTargetActive(targetId)) revert TargetNotRegistered();
         // The target must be one this request could have produced: its asset set carries the requested token.
         if (!alignmentRegistry.isTokenInTarget(targetId, r.token)) revert TokenNotInTarget();
@@ -209,16 +200,15 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         uint256 amount = r.deposit;
         r.deposit = 0;
         if (amount > 0) {
-            // Forfeit → straight to the (trusted) treasury; good-faith → pull-payment for the requester.
-            // forceSafeTransferETH matches the bond escrow and the overlay module: a treasury that can't
-            // take a plain send can never wedge an admin action.
+            // A forfeit goes to the trusted treasury by force-send, so a treasury that cannot take a plain
+            // send never wedges the owner; a good-faith reject is a pull-payment.
             if (forfeit) SafeTransferLib.forceSafeTransferETH(protocolTreasury, amount);
             else refunds[r.requester] += amount;
         }
         emit RequestRejected(id, r.requester, forfeit, amount);
     }
 
-    // ── Expiry (permissionless anti-DoS) ──────────────────────────────────────
+    // ==== Expiry (permissionless anti-DoS) ====
 
     /// @notice Prune a Pending request past its TTL: auto-reject and refund the requester (expiry is not
     ///         spam). Callable by anyone so the queue can't be wedged full by un-acted requests.
@@ -235,8 +225,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
     }
 
     /// @notice Claim ETH owed to the caller from an approved / good-faith-rejected / expired request.
-    /// @dev Pull-payment: state cleared before the send (CEI) + nonReentrant. A caller that can't
-    ///      receive ETH only reverts its OWN claim — it can never brick an admin action.
+    /// @dev Reverts `NoRefund` when nothing is owed. Emits {RefundWithdrawn}.
     function withdrawRefund() external nonReentrant returns (uint256 amount) {
         amount = refunds[msg.sender];
         if (amount == 0) revert NoRefund();
@@ -245,7 +234,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         emit RefundWithdrawn(msg.sender, amount);
     }
 
-    // ── Views ─────────────────────────────────────────────────────────────────
+    // ==== Views ====
 
     function getRequest(uint256 id) external view returns (Request memory) {
         return _requests[id];
@@ -264,7 +253,7 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         return _pending.length;
     }
 
-    // ── Config (owner) ─────────────────────────────────────────────────────────
+    // ==== Config (owner) ====
 
     function setRequestDeposit(uint256 v) external onlyOwner {
         requestDeposit = v;
@@ -288,11 +277,9 @@ contract AlignmentTargetRequestRegistry is Ownable, ReentrancyGuard {
         emit ProtocolTreasuryUpdated(old, v);
     }
 
-    // ── Internal ────────────────────────────────────────────────────────────────
+    // ==== Internal ====
 
-    /// @dev Exact dup guard: reject if the token belongs to ANY currently-active alignment target. Delegates
-    ///      to the registry's `hasActiveTarget`, which scans every target the token is registered under (not
-    ///      just index 0), so a token whose first target is inactive but a later one is active is caught.
+    /// @dev Returns whether `token` belongs to any active alignment target.
     function _tokenHasActiveTarget(address token) internal view returns (bool) {
         return IAlignmentRegistryDup(address(alignmentRegistry)).hasActiveTarget(token);
     }
