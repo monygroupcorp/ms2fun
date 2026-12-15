@@ -8,8 +8,9 @@ import { IAlignmentRegistry } from "../src/master/interfaces/IAlignmentRegistry.
 import { IV4PriceCheckpoint } from "../src/interfaces/IV4PriceCheckpoint.sol";
 
 /// @title PinLaunchReferences
-/// @notice Pins the price references the CULT and MS2 vaults' floors read. `DeployMainnet` pins none, and a
-///         vault's convert reverts `NoReferencePool` until its token has one.
+/// @notice Pins MS2's price reference, the one target `DeployMainnet` leaves unpinned, and re-pins CULT's to
+///         the same pool so the batch stands on its own. A vault's convert reverts `NoReferencePool` until its
+///         token has one.
 ///
 /// @dev The references are the registry owner's, so the pin is a batch the Safe proposes and the Timelock
 ///      executes:
