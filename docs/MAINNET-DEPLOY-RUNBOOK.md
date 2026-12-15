@@ -41,6 +41,26 @@ Read again on 2026-12-05 at mainnet block 26,565,241:
 - CreateX has code. The §4.1 salt loop prints `0x` for all twelve addresses: the six proxies and the
   six registries are unspent.
 
+Read again on 2026-12-15 at mainnet block 26,636,156, after the launch:
+
+- The deploy landed at block 26,616,827 (2026-12-12); `deployments/mainnet.json` is its record and
+  every address in it holds code.
+- §4.4 is done. The Timelock is `0x61ecb468E4E1ed1163bA0612C1A53131cB1966aa`, created by the
+  deployer at block 26,617,202 and initialized in the next block with the 24h delay, the Safe as its
+  only admin, proposer and canceller, and the executor role open. Its creation code is this tree's
+  compiled `solady/accounts/Timelock.sol` byte for byte (metadata hash aside), its source is
+  verified on Etherscan, and `deployments/mainnet-launch.json` carries the address.
+- §4.5 has not started. The Safe's nonce is 0, the Timelock holds no operation, and `owner()` on
+  all six registry proxies, the LaunchManager, both modules and all six factories is still the
+  deployer. Phase 1 proposes `requestOwnershipHandover()` on the seven SafeOwnableUUPS proxies in
+  one ERC-7821 batch; its Timelock operation id is
+  `0xfacaae685fa11f9735b05d99f881bcaa8d68d13f529c1fb410fbdee3c6fb325e`.
+- Both phases were rehearsed that day on an Anvil fork of block 26,636,187: the Safe proposed, the
+  delay was warped, anyone executed, `MigrateOwnership.run()` as the deployer moved all 7 + 19
+  contracts, and `verify()`, `ValidateMainnet` (`MAINNET DEPLOY VALIDATED`) and a `cast call
+  owner()` sweep all read the Timelock back from the fork chain. Phase 2 simulated at about 1.26M
+  gas; the deployer holds 0.24 ETH.
+
 ## 1. Launch schedule and open decisions
 
 **Status, read 2026-11-17: the 11-17 window was not taken, and no replacement date is set.** The
@@ -230,6 +250,10 @@ forge script script/DeployTimelock.s.sol --rpc-url "$MAINNET_RPC_URL" \
   --account noesis-deployer --sender "$DEPLOYER" --broadcast
 export TIMELOCK_ADDRESS=<the address it printed>
 ```
+
+The launch console (`app/scripts/launch/launch-console.ts`) records the address in
+`deployments/mainnet-launch.json`; on mainnet it is `0x61ecb468E4E1ed1163bA0612C1A53131cB1966aa`
+(§0, 2026-12-15 read).
 
 ### 4.5 Hand ownership to the Timelock
 
