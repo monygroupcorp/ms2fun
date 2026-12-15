@@ -113,8 +113,9 @@ The showcase `metadataURI` the seed used to pass is gone too. No app code reads 
 new ordering. The rehearsal itself was run on the old script, so it should be run again before
 launch.
 
-*Update, 2026-12-15.* The rehearsal was re-run on 2026-12-12 at `d9e55447` (`3898f1cf`), and mainnet
-was deployed from that same commit the same day (`4d752337`). Both predate `0876a256`, so the launch
+*Update, 2026-12-15.* The rehearsal was re-run on 2026-12-12 against `2e21cb78` (`3898f1cf`), and
+mainnet was deployed the same day from `d9e55447`, which descends from it (`4d752337`). Both predate
+`0876a256`, so the launch
 exercised the old `DeployCore` and this finding no longer gates anything on mainnet. It stands for
 any later deployment that runs the new script for the first time (a Sepolia redeploy, another
 chain): rehearse it on a fork first. `DeployTest` covers the ordering in unit form.

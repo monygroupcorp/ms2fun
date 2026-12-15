@@ -72,7 +72,7 @@ the rest before.
 | interface | implementations | shared law that must match across them |
 |---|---|---|
 | `IAlignmentVault` | `AlignmentEndowmentVault` (Aave yield), `UniAlignmentVault` (Uniswap V4 LP), `ZAMMAlignmentVault` (ZAMM LP) | the benefactor/target/protocol fee split. Currently 1% protocol / 19% target / 80% benefactor on all three (`PROTOCOL_CUT_BPS` / `TARGET_CUT_BPS`, `UniAlignmentVault.sol:155-157`, `ZAMMAlignmentVault.sol:139-141`; the Aave endowment runs the equivalent split on its escrowed/vested tranches per `decisions/0008-two-vault-families.md` D3). A change to the split law in one file is a change to the other two, and to `RevenueSplitLib` if the law moves there. |
-| `ILiquidityDeployerModule` | `LiquidityDeployerModule` (Uni V4 graduation), `ZAMMLiquidityDeployerModule` (ZAMM graduation) | the tithe/residue math on the graduation-time liquidity deploy. A rule change here (e.g. how parity-clamp leftover ETH is handled) must be read against both files; see `goals.yml`'s `erc404-fee-residue-parity` history for a prior case where only one side was fixed first and caught later by test. |
+| `ILiquidityDeployerModule` | `LiquidityDeployerModule` (Uni V4 graduation), `ZAMMLiquidityDeployerModule` (ZAMM graduation) | the tithe/residue math on the graduation-time liquidity deploy. A rule change here (e.g. how parity-clamp leftover ETH is handled) must be read against both files. The ERC-404 fee-residue parity fix is a prior case: one side was fixed first, and a test caught the other later. |
 | `IInstanceLifecycle` | `ERC404BondingInstance`, `ERC1155Instance`, `ERC721AuctionInstance` | graduation/fee-split entry points and owner-gating. A setter-reachability gap (an `Ownable` factory missing a setter its vault exposes) has previously existed identically across more than one of these; check all three whenever one gets a new owner-settable knob. |
 
 When touching any row's law in one implementation, the check is: open the other implementation(s)
@@ -121,9 +121,8 @@ The live follow-on is `ms2-v4-reference-self-poke`: the MS2/CULT V4 reference po
 checkpoint currently needs an external `mark-v4-reference.sh` call kept fresh by a human or a
 keeper service before a sweep can use it (`v4-reference-sweep-no-keeper`, merged 2026-12-07). The
 accepted design has the sweep call pay that marking transaction itself, with a ~30-minute
-freshness window, so nobody has to remember to run the script — but as filed, `goals.yml`'s
-`ms2-v4-reference-self-poke` exit clauses cover only the contract mechanism and its fork proof. The
-operator's own follow-up request (an app-side UI that walks a benefactor through performing the
-sweep, including the timing) is not yet one of this goal's exit clauses. If that goal is marked done
-on the contract clauses alone, the UI half of what was asked for can ship nowhere and the gap
-surfaces the same way the others in this document did: after the fact, by someone trying to use it.
+freshness window, so nobody has to remember to run the script. That design covers the contract
+mechanism and its fork proof only. The app-side half, a UI that walks a benefactor through
+performing the sweep, including the timing, has no owner in the code yet. If the contract half
+ships alone, the UI half can ship nowhere and the gap surfaces the same way the others in this
+document did: after the fact, by someone trying to use it.
