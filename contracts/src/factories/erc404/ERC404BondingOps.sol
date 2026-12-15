@@ -501,24 +501,10 @@ contract ERC404BondingOps is ERC404BondingStorage {
 
     // ==== Graduation (delegatecall) ====
 
-    /**
-     * @dev Graduates the collection: opens the venue pool at the curve's marginal price, settles the raise
-     *      through the deployer module and burns the coin the pool does not take. Owner or agent, once,
-     *      after the bonding open time and with a non-zero raise. Emits {GraduationEthDiverted} and
-     *      {LiquidityDeployed}.
-     *
-     *      Note:
-     *      - The coin side is sized at the price the curve reached, `p(S) = kCoeff / ((poleWad - s) *
-     *        normalizationFactor)`, not from the create-time `liquidityReserve`, so a partial raise never
-     *        opens the pool below the last curve price. A full sale reproduces `liquidityReserve`.
-     *      - When parity costs more coin than the instance holds, the ETH is clamped, never the price; the
-     *        unplaced LP-share ETH rides the module's 80/19/1 split beside the carve.
-     *      - Coin the pool does not take is burned: after `graduated` no path can move it, and returning
-     *        it to the creator would pay them for cutting the sale early.
-     *      - `carveRequestBps` is the share of the carve allowance the creator takes. From an agent it is
-     *        floored at `declaredMaxAllowanceBps` (a floor, since a one-bps request forfeits as much as
-     *        zero), so only the owner can waive the creator's carve.
-     */
+    /// @dev Graduates the collection: opens the venue pool at the curve's marginal price (see
+    /// {_sizePoolAtCurvePrice}), settles the raise through the deployer module and burns the coin
+    /// the pool does not take. Owner or agent, once, after the bonding open time and with a
+    /// non-zero raise. Emits {GraduationEthDiverted} and {LiquidityDeployed}.
     // slither-disable-next-line reentrancy-eth,timestamp,reentrancy-events
     function deployLiquidity(uint256 carveRequestBps) external nonReentrant {
         _requireOwnerOrAgent();
@@ -536,7 +522,8 @@ contract ERC404BondingOps is ERC404BondingStorage {
         // so the two agree on the pool's ETH.
         uint256 lp = RevenueSplitLib.split(ethToSend).remainder;
         // Floor an agent's request at the declared allowance; past `_requireOwnerOrAgent`, any caller
-        // that is not the owner is an agent.
+        // that is not the owner is an agent. Only the owner may waive the creator's carve below that
+        // floor, so an agent cannot do it on the creator's behalf.
         uint256 carveBps = carveRequestBps;
         if (msg.sender != owner()) {
             uint256 declaredBps = declaredMaxAllowanceBps;
@@ -574,7 +561,8 @@ contract ERC404BondingOps is ERC404BondingStorage {
 
         // Second burn pass: coin the venue declined and the deployer module returned (a pool already
         // initialized off the graduation price takes one side in full). `_placeableCoin` nets out
-        // custodial coin, so this reaches only what came back.
+        // custodial coin, so this reaches only what came back. Burned, not refunded: past `graduated`
+        // no path can move it, and paying it to the creator would reward cutting the sale early.
         uint256 declined = _placeableCoin();
         if (declined != 0) {
             _burn(address(this), declined);
