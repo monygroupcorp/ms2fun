@@ -170,6 +170,9 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         uint256 amount1;
         address instance;
         IPoolManager poolManager;
+        bool resetPrice;
+        bool resetZeroForOne;
+        uint160 resetSqrtPriceLimitX96;
     }
 
     struct PoolSetupResult {
@@ -376,7 +379,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         setup.poolKey =
             PoolKey({ currency0: currency0, currency1: currency1, fee: fee, tickSpacing: tickSpacing, hooks: hooks });
 
-        _initOrValidatePool(setup.poolKey, sqrtPriceX96);
+        (bool resetPrice, bool resetZeroForOne) = _initOrValidatePool(setup.poolKey, sqrtPriceX96);
 
         uint256 amount0 = setup.token0IsThis ? r.tokensForPool : r.ethForPool;
         uint256 amount1 = setup.token0IsThis ? r.ethForPool : r.tokensForPool;
@@ -388,7 +391,10 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
             amount0: amount0,
             amount1: amount1,
             instance: p.instance,
-            poolManager: v4PoolManager
+            poolManager: v4PoolManager,
+            resetPrice: resetPrice,
+            resetZeroForOne: resetZeroForOne,
+            resetSqrtPriceLimitX96: sqrtPriceX96
         });
 
         bytes memory result = v4PoolManager.unlock(abi.encode(uint8(0)));
@@ -464,8 +470,9 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     /// ranged strictly above the live price so the coin leg is zero. Emits
     /// {ProtocolOwnedLiquidityFunded}.
     ///
-    /// Note: When no usable tick range lies above the live price, pays `treasury` instead and emits
-    /// {ProtocolOwnedLiquidityFundingSkipped}, rather than brick graduation.
+    /// Note: When no usable tick range lies above the live price, or `receivePOL` reverts for any
+    /// reason, pays `treasury` instead and emits {ProtocolOwnedLiquidityFundingSkipped}, rather than
+    /// brick graduation on a POL-side failure.
     function _fundProtocolOwnedLiquidity(PoolKey memory poolKey, address instance, uint256 ethAmount, address treasury)
         private
     {
@@ -481,11 +488,7 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         int24 polTickUpper = TickMath.maxUsableTick(tickSpacing);
 
         if (polTickLower >= polTickUpper) {
-            if (treasury != address(0)) {
-                SafeTransferLib.safeTransferETH(treasury, ethAmount);
-                emit GraduationFeePaid(treasury, ethAmount);
-            }
-            emit ProtocolOwnedLiquidityFundingSkipped(instance, ethAmount);
+            _sendPolFallback(instance, ethAmount, treasury);
             return;
         }
 
@@ -493,10 +496,23 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         uint256 amount0 = ethIsCurrency0 ? ethAmount : 0;
         uint256 amount1 = ethIsCurrency0 ? 0 : ethAmount;
 
-        IProtocolOwnedLiquidity(protocolOwnedLiquidity).receivePOL{ value: ethAmount }(
+        try IProtocolOwnedLiquidity(protocolOwnedLiquidity).receivePOL{ value: ethAmount }(
             instance, poolKey, polTickLower, polTickUpper, amount0, amount1
-        );
-        emit ProtocolOwnedLiquidityFunded(instance, ethAmount);
+        ) {
+            emit ProtocolOwnedLiquidityFunded(instance, ethAmount);
+        } catch {
+            _sendPolFallback(instance, ethAmount, treasury);
+        }
+    }
+
+    /// @dev Pays a POL cut that was not deposited to `treasury` instead, and emits
+    /// {ProtocolOwnedLiquidityFundingSkipped}.
+    function _sendPolFallback(address instance, uint256 ethAmount, address treasury) private {
+        if (treasury != address(0)) {
+            SafeTransferLib.safeTransferETH(treasury, ethAmount);
+            emit GraduationFeePaid(treasury, ethAmount);
+        }
+        emit ProtocolOwnedLiquidityFundingSkipped(instance, ethAmount);
     }
 
     /// @dev V4 unlock callback: adds the graduation liquidity in `_ctx`, or (tag 1) collects a
@@ -507,6 +523,8 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         if (abi.decode(data, (uint8)) == 1) return _collectCallback(data);
 
         CallbackContext memory ctx = _ctx;
+
+        if (ctx.resetPrice) _resetEmptyPoolPrice(ctx);
 
         PoolId poolId = ctx.poolKey.toId();
         (uint160 sqrtPriceX96,,,) = ctx.poolManager.getSlot0(poolId);
@@ -577,6 +595,28 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
     // Internal helpers
     // -------------------------------------------------------------------------
 
+    /// @dev Moves a graduation pool that holds no liquidity back onto `ctx.resetSqrtPriceLimitX96`.
+    /// With no liquidity resting in the pool, a swap reaches its price limit for free, so the 1 wei
+    /// specified is never actually taken. Settles whatever the pool manager's delta reports, as the
+    /// liquidity-add step below does.
+    function _resetEmptyPoolPrice(CallbackContext memory ctx) private {
+        BalanceDelta delta = ctx.poolManager.swap(
+            ctx.poolKey,
+            IPoolManager.SwapParams({
+                zeroForOne: ctx.resetZeroForOne,
+                amountSpecified: -1,
+                sqrtPriceLimitX96: ctx.resetSqrtPriceLimitX96
+            }),
+            ""
+        );
+        int256 delta0 = delta.amount0();
+        int256 delta1 = delta.amount1();
+        if (delta0 < 0) ctx.poolKey.currency0.settle(ctx.poolManager, address(this), uint256(-delta0), false);
+        if (delta1 < 0) ctx.poolKey.currency1.settle(ctx.poolManager, address(this), uint256(-delta1), false);
+        if (delta0 > 0) ctx.poolKey.currency0.take(ctx.poolManager, address(this), uint256(delta0), false);
+        if (delta1 > 0) ctx.poolKey.currency1.take(ctx.poolManager, address(this), uint256(delta1), false);
+    }
+
     /// @dev The graduation position's salt: the instance, which has one position.
     function _positionSalt(address instance) private pure returns (bytes32) {
         return bytes32(uint256(uint160(instance)));
@@ -620,39 +660,48 @@ contract LiquidityDeployerModule is IUnlockCallback, ILiquidityDeployerModule, O
         if (sqrtPriceX96 > TickMath.MAX_SQRT_PRICE - 1) sqrtPriceX96 = TickMath.MAX_SQRT_PRICE - 1;
     }
 
-    /// @dev Initializes a fresh pool at `intendedSqrtPriceX96`, or accepts an already-initialized one
-    /// only within {MAX_INIT_PRICE_DEVIATION_BPS}, else reverts {PoolPriceMismatch}.
+    /// @dev Initializes a fresh pool at `intendedSqrtPriceX96`; accepts an already-initialized one
+    /// within {MAX_INIT_PRICE_DEVIATION_BPS}; or, for one outside that band holding no liquidity,
+    /// returns the swap direction that moves it back, performed inside the same unlock as the
+    /// liquidity add. Reverts {PoolPriceMismatch} only when liquidity is already resting at the
+    /// skewed price — restoring that would take value from its owner, so it stays a dead end.
     ///
     /// Note: V4 `initialize` reverts on an initialized pool, so an unconditional call would let a
     /// front-runner block graduation permanently.
-    function _initOrValidatePool(PoolKey memory poolKey, uint160 intendedSqrtPriceX96) internal {
+    function _initOrValidatePool(PoolKey memory poolKey, uint160 intendedSqrtPriceX96)
+        internal
+        returns (bool needsPriceReset, bool zeroForOne)
+    {
         PoolId poolId = poolKey.toId();
         (uint160 existingSqrtPriceX96,,,) = v4PoolManager.getSlot0(poolId);
         if (existingSqrtPriceX96 == 0) {
             v4PoolManager.initialize(poolKey, intendedSqrtPriceX96);
-        } else {
-            _requireSqrtPriceWithinTolerance(existingSqrtPriceX96, intendedSqrtPriceX96);
+            return (false, false);
         }
+        if (_isSqrtPriceWithinTolerance(existingSqrtPriceX96, intendedSqrtPriceX96)) {
+            return (false, false);
+        }
+        if (v4PoolManager.getLiquidity(poolId) != 0) revert PoolPriceMismatch();
+        return (true, existingSqrtPriceX96 > intendedSqrtPriceX96);
     }
 
-    /// @dev Reverts {PoolPriceMismatch} unless the existing pool's price is within
-    /// {MAX_INIT_PRICE_DEVIATION_BPS} of the intended price.
+    /// @dev True iff the existing pool's price is within {MAX_INIT_PRICE_DEVIATION_BPS} of the
+    /// intended price.
     ///
     /// Note: Measured on price, since a band on the root would be about twice its label. The deviation
     /// `|e² − i²| / i² = diff·sum / i²` overflows at the top of the `uint160` range, so the comparison is
     /// `(diff·sum / i)·10000 <= i·bps`, with one floor from `fullMulDiv`.
-    function _requireSqrtPriceWithinTolerance(uint160 existingSqrtPriceX96, uint160 intendedSqrtPriceX96)
+    function _isSqrtPriceWithinTolerance(uint160 existingSqrtPriceX96, uint160 intendedSqrtPriceX96)
         internal
         pure
+        returns (bool)
     {
         uint256 diff = existingSqrtPriceX96 > intendedSqrtPriceX96
             ? existingSqrtPriceX96 - intendedSqrtPriceX96
             : intendedSqrtPriceX96 - existingSqrtPriceX96;
         uint256 sum = uint256(existingSqrtPriceX96) + intendedSqrtPriceX96;
         uint256 deviation = FixedPointMathLib.fullMulDiv(diff, sum, intendedSqrtPriceX96);
-        if (deviation * 10_000 > uint256(intendedSqrtPriceX96) * MAX_INIT_PRICE_DEVIATION_BPS) {
-            revert PoolPriceMismatch();
-        }
+        return deviation * 10_000 <= uint256(intendedSqrtPriceX96) * MAX_INIT_PRICE_DEVIATION_BPS;
     }
 
     /// @dev Permissionlessly re-sends `instance`'s stashed vault cut to its bound vault, or to the
