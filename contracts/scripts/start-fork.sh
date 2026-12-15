@@ -24,4 +24,4 @@ echo ""
 echo "Once anvil is running, use scripts/test-fork.sh to run tests"
 echo ""
 
-anvil --fork-url "$ETH_RPC_URL" --fork-block-number 23724000 --hardfork cancun
+anvil --fork-url "$ETH_RPC_URL" --fork-block-number 23724000 --hardfork prague

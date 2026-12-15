@@ -6,7 +6,7 @@
 # config answers both at once.
 #
 #   1. PRAGMA. Three of the proofs drive v4-core's real `PoolManager`, whose pragma is EXACTLY
-#      `0.8.26`. The default profile is deterministically pinned to `solc = "0.8.28"` for
+#      `0.8.26`. The default profile is deterministically pinned to `solc = "0.8.38"` for
 #      deploy-determinism, and `skip=` drops a file from the compile set without
 #      exempting an imported dependency from the version check — so, exactly as with
 #      `foundry.v4.toml`, the only way to compile them is a standalone config whose own
@@ -39,7 +39,7 @@
 # WHEN A FIX LANDS, the proof has to end up somewhere a job runs it, and which somewhere depends
 # on which of the two reasons above put it here:
 #
-#   * Reason 2 only (fails on purpose, compiles fine under 0.8.28): delete its line from `skip`
+#   * Reason 2 only (fails on purpose, compiles fine under 0.8.38): delete its line from `skip`
 #     in `foundry.toml` so it joins the default set and the sharded suite keeps it honest.
 #   * Reason 1 (pragma-bound to 0.8.26): it CANNOT join the default set — the version check
 #     rejects it however green it is. Move it into RUN in `scripts/real-v4-gate.sh` instead,
@@ -71,7 +71,7 @@ auto_detect_solc = true
 optimizer = true
 optimizer_runs = 100
 via_ir = true
-evm_version = "cancun"
+evm_version = "prague"
 test = "test"
 script = "script"
 broadcast = "broadcast"

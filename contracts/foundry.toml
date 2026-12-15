@@ -6,13 +6,13 @@ libs = ["lib"]
 # solc so the deployed bytecode is never ambiguous. Do NOT re-enable auto_detect_solc on
 # the default (deploy) profile — the real-v4 RealSettlement test imports v4-core's real
 # PoolManager (exact pragma 0.8.26), which would silently float the default compiler off
-# 0.8.28. That regression is what this pin prevents: the RealSettlement test is skip-excluded
+# 0.8.38. That regression is what this pin prevents: the RealSettlement test is skip-excluded
 # here and runs under the companion config `foundry.v4.toml` (auto-detect) instead.
-solc = "0.8.28"
+solc = "0.8.38"
 optimizer = true
 optimizer_runs = 100
 via_ir = true
-evm_version = "cancun"
+evm_version = "prague"
 gas_reports = ["*"]
 test = "test"
 script = "script"
@@ -34,7 +34,7 @@ fs_permissions = [
 # source comments to fit a test's gas budget.
 gas_limit = 4294967296
 # These import v4-core's real PoolManager (exact pragma 0.8.26), which cannot compile under the
-# pinned 0.8.28 default. Excluding a file here drops it from the default compile set and so from
+# pinned 0.8.38 default. Excluding a file here drops it from the default compile set and so from
 # every job that uses it — which is the whole of CI bar one. The one is scripts/real-v4-gate.sh,
 # run by contracts-ci's `real-settlement` job and before pushing, and it is
 # where a file listed below is either run or recorded as deliberately not run. It refuses if a
@@ -152,11 +152,11 @@ out = "out"
 libs = ["lib"]
 test = "test"
 script = "script"
-solc = "0.8.28"
+solc = "0.8.38"
 optimizer = true
 optimizer_runs = 100
 via_ir = true
-evm_version = "cancun"
+evm_version = "prague"
 
 # Fork configuration
 # eth_rpc_url should be passed via --fork-url flag or loaded from .env
