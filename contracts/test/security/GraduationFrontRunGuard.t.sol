@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import { Test } from "forge-std/Test.sol";
 import { FixedPointMathLib } from "solady/utils/FixedPointMathLib.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
+import { PoolId, PoolIdLibrary } from "v4-core/types/PoolId.sol";
 import { Currency } from "v4-core/types/Currency.sol";
 import { IHooks } from "v4-core/interfaces/IHooks.sol";
 
@@ -37,34 +38,52 @@ import { LibClone } from "solady/utils/LibClone.sol";
 contract V4InitGuardHarness is LiquidityDeployerModule {
     constructor(address pm) LiquidityDeployerModule(pm, address(0x3), 3000, 60, address(0)) { }
 
-    function initOrValidate(PoolKey memory key, uint160 intendedSqrtPriceX96) external {
-        _initOrValidatePool(key, intendedSqrtPriceX96);
+    function initOrValidate(PoolKey memory key, uint160 intendedSqrtPriceX96)
+        external
+        returns (bool needsPriceReset, bool zeroForOne)
+    {
+        return _initOrValidatePool(key, intendedSqrtPriceX96);
     }
 
     function requireTol(uint160 existing, uint160 intended) external pure {
-        _requireSqrtPriceWithinTolerance(existing, intended);
+        if (!_isSqrtPriceWithinTolerance(existing, intended)) revert PoolPriceMismatch();
     }
 }
 
-/// @dev Minimal V4 PoolManager: getSlot0 reads a single stored slot0 word (only one pool per test),
-///      and initialize mimics V4's revert-on-already-initialized. seed() stands in for a front-runner.
+/// @dev Minimal V4 PoolManager: getSlot0 and getLiquidity read real per-pool slots (keyed exactly as
+///      `StateLibrary` computes them), so the two are independently seedable; initialize mimics V4's
+///      revert-on-already-initialized. seed()/setLiquidity() stand in for a front-runner / a real LP.
 contract MockV4Slot0Manager {
-    bytes32 private _slot0;
+    using PoolIdLibrary for PoolKey;
+
+    bytes32 private constant POOLS_SLOT = bytes32(uint256(6));
+    uint256 private constant LIQUIDITY_OFFSET = 3;
+
+    mapping(bytes32 => bytes32) private _store;
     bool public initializeCalled;
 
-    function extsload(bytes32) external view returns (bytes32) {
-        return _slot0;
+    function extsload(bytes32 slot) external view returns (bytes32) {
+        return _store[slot];
     }
 
-    function initialize(PoolKey calldata, uint160 sqrtPriceX96) external returns (int24) {
-        require(uint160(uint256(_slot0)) == 0, "AlreadyInitialized");
-        _slot0 = bytes32(uint256(sqrtPriceX96));
+    function _stateSlot(PoolKey calldata key) private pure returns (bytes32) {
+        return keccak256(abi.encodePacked(PoolId.unwrap(key.toId()), POOLS_SLOT));
+    }
+
+    function initialize(PoolKey calldata key, uint160 sqrtPriceX96) external returns (int24) {
+        bytes32 slot = _stateSlot(key);
+        require(uint160(uint256(_store[slot])) == 0, "AlreadyInitialized");
+        _store[slot] = bytes32(uint256(sqrtPriceX96));
         initializeCalled = true;
         return 0;
     }
 
-    function seed(uint160 sqrtPriceX96) external {
-        _slot0 = bytes32(uint256(sqrtPriceX96));
+    function seed(PoolKey calldata key, uint160 sqrtPriceX96) external {
+        _store[_stateSlot(key)] = bytes32(uint256(sqrtPriceX96));
+    }
+
+    function setLiquidity(PoolKey calldata key, uint128 liquidity) external {
+        _store[bytes32(uint256(_stateSlot(key)) + LIQUIDITY_OFFSET)] = bytes32(uint256(liquidity));
     }
 }
 
@@ -97,14 +116,27 @@ contract V4FrontRunGuardTest is Test {
 
     /// @notice Pre-initialized at the correct price: idempotent — no re-init, no revert (no DoS).
     function test_v4_preInitCorrectPrice_idempotent() public {
-        pm.seed(INTENDED);
+        pm.seed(_key(), INTENDED);
         harness.initOrValidate(_key(), INTENDED); // must not revert
         assertFalse(pm.initializeCalled(), "already-initialized pool must not be re-initialized");
     }
 
-    /// @notice Pre-initialized at a skewed price (>1%): reverts instead of seeding LP at attacker price.
-    function test_v4_preInitSkewedPrice_reverts() public {
-        pm.seed(uint160(uint256(INTENDED) * 2)); // ~4x price — far outside tolerance
+    /// @notice Pre-initialized at a skewed price (~2x) with no liquidity resting in it: not a revert —
+    ///         the caller is told to swap the empty pool back onto the intended price, price-down since
+    ///         the skew sits above it (audit M-1's griefing leftover, not the guard itself).
+    function test_v4_preInitSkewedPrice_emptyPool_needsReset() public {
+        pm.seed(_key(), uint160(uint256(INTENDED) * 2)); // ~4x price — far outside tolerance
+        (bool needsPriceReset, bool zeroForOne) = harness.initOrValidate(_key(), INTENDED);
+        assertTrue(needsPriceReset, "an empty, skewed pool is recoverable, not a dead end");
+        assertTrue(zeroForOne, "existing price is above intended, so the reset swap moves price down");
+        assertFalse(pm.initializeCalled(), "an already-initialized pool is never re-initialized");
+    }
+
+    /// @notice Pre-initialized at a skewed price AND already holding liquidity: still reverts — the
+    ///         M-1 guard is unchanged, since restoring the price would take value from its owner.
+    function test_v4_preInitSkewedPrice_withLiquidity_reverts() public {
+        pm.seed(_key(), uint160(uint256(INTENDED) * 2));
+        pm.setLiquidity(_key(), 1);
         vm.expectRevert(LiquidityDeployerModule.PoolPriceMismatch.selector);
         harness.initOrValidate(_key(), INTENDED);
     }
