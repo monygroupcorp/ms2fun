@@ -969,15 +969,9 @@ contract zRouter {
     /// @dev The ETH that was already sitting here before this transaction put anything in; the line a
     ///      leg's refund is measured against.
     ///
-    ///      Recorded once and reused, because `multicall` reaches the legs by `delegatecall` and every
-    ///      sub-call sees the original `msg.value`. Recomputing `balance - msg.value` per leg would
-    ///      subtract the same wei once per hop, reading a chained multicall's own staged ETH as resting
-    ///      and underflowing once an earlier hop has spent below `msg.value`. Transient storage clears
-    ///      at the end of the transaction, which is exactly the baseline's lifetime.
-    ///
-    ///      Every entry point that can spend ETH records it before spending, `multicall` ahead of its
-    ///      loop, so the first writer sees a balance that still holds the whole of `msg.value`. The
-    ///      clamp covers a caller that does not.
+    ///      Note: Recorded once and reused, since `multicall`'s legs share one `msg.value` by
+    ///      `delegatecall`; recomputing `balance - msg.value` per leg would double-count a chained
+    ///      leg's own staged ETH as resting.
     function _restingEth() internal returns (uint256 resting) {
         assembly ("memory-safe") {
             resting := tload(_RESTING_ETH_SLOT)
@@ -1013,15 +1007,11 @@ contract zRouter {
 
     /// @dev The authentication the value-moving hatches share: a caller may move the router's balance
     ///      only to the extent this transaction credited it to the router, and the owner may move it
-    ///      regardless.
+    ///      regardless (the recovery path for a balance no credit describes).
     ///
-    ///      The credit is the router's own model of whose money is here: `depositFor` writes it on every
-    ///      deposit and on every leg that ships its output back to the router, and every swap leg spends
-    ///      against it. Transient storage is cleared at the end of the transaction, so the credit only
-    ///      describes money that arrived in the same transaction as the call spending it.
-    ///
-    ///      The owner branch does not consume credit: it is the recovery path for a balance no credit
-    ///      describes (a donation, a rebase, a token sent here by mistake).
+    ///      Note: `depositFor` writes credit on every deposit and on every leg that ships its output
+    ///      back to the router; transient storage clears at the end of the transaction, so credit
+    ///      only ever describes money that arrived in the same transaction as the spend.
     function _requireOwnBalance(address token, uint256 id, uint256 amount) internal {
         if (msg.sender == _owner) return;
         require(_useTransientBalance(address(this), token, id, amount), Unauthorized());
