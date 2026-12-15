@@ -55,7 +55,8 @@ contract DeployMainnet is DeployCore {
     //   SPX6900  0.3%    ~29 WETH, within 0.15% of the WETH/SPX V2 pair (~2,451 WETH)
     //   MOG      1%     ~1.2 WETH, within 0.8% of the WETH/MOG V2 pair (~1,164 WETH); the deepest V3 tier
     // ZAMM trades on no V3 pool; its market is a ZAMM pool, and the deploy pins that pool as a kind-1
-    // reference from its known venue below. MS2 is left unpinned here, and its vaults cannot convert
+    // reference from its known venue below (`PinZammReference` re-pins it later, through the Timelock,
+    // should ZAMM's market move). MS2 is left unpinned here, and its vaults cannot convert
     // until it is: its market is the hookless V4 CULT/MS2 1% pool, pinned afterwards as a kind-2
     // reference through CULT (`PinLaunchReferences`). MS2's only V3 pool (1%,
     // 0xdC7e9E9808BB28aa4cbef08Fe604C4AB4CfE0402) is empty and sits at the minimum tick. See the runbook,

@@ -102,7 +102,8 @@ As Sepolia §4, against an anvil fork of mainnet, from the vanity deployer addre
   converting 0.05 ETH twice through it;
 - every launch target's reference pin read back off the registry against the pools `DeployMainnet`
   names (§7), and every launch Uni vault taking 0.05 ETH and converting once: CULT's, SPX6900's and
-  MOG's and ZAMM's must buy and add liquidity, MS2's must revert `NoReferencePool()`;
+  MOG's and ZAMM's must buy and add liquidity, and ZAMM's ZAMM vault too, since it reads the same
+  checkpoint; MS2's must revert `NoReferencePool()`;
 - `ValidateMainnet` (§4.6.1) read green over what the run leaves, then red on four forks each altered
   in one place it checks (a registry proxy, a preset rung, an owner, one vault's acquirer), each
   reverted before the next;
@@ -132,20 +133,34 @@ Runs on record: `fork-rehearsal-2026-11-13/` (a37800a3), `fork-rehearsal-2026-11
 `fork-rehearsal-2026-12-05/` (7fe66262, whose `contracts/` is `main` at daff0a51),
 `fork-rehearsal-2026-12-05-acquirer-rotation/` (fecbdb17),
 `fork-rehearsal-2026-12-06-reference-pools/` (7859faf7), `fork-rehearsal-2026-12-06-validator/`
-(60cef6c1), `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6) and
-`fork-rehearsal-2026-12-07/` (15d54c31) and `fork-rehearsal-2026-12-12/` (a24a3fee), all passing. The 12-06 pair ran side by side, one adding the
+(60cef6c1), `fork-rehearsal-2026-12-07-reference-pools-validator/` (adc33bd6),
+`fork-rehearsal-2026-12-07/` (15d54c31), `fork-rehearsal-2026-12-07-zamm-reference/` (6e5928a3),
+`fork-rehearsal-2026-12-09/` (6e8f3bda), `fork-rehearsal-2026-12-12/` (a24a3fee) and
+`fork-rehearsal-2026-12-15/` (815e1d90), all passing. The 12-06 pair ran side by side, one adding the
 deploy's reference pins (§7) and a convert on every launch Uni vault, the other `ValidateMainnet`
-(§4.6.1); adc33bd6 was the first run with both. 15d54c31 added the graduated-pool LP fee routing,
-the zRouter funding fixes and the on-demand V4 reference mark. The last, a24a3fee, is the launch gate:
-it is the first run with the deploy's ZAMM kind-1 pin and the cold-reference handling in the vaults. None is the freeze run: the rehearsal is re-run on the
-exact commit that will be broadcast.
+(§4.6.1); adc33bd6 was the first run with both. 15d54c31 added the graduated-pool LP fee routing, the
+zRouter funding fixes and the on-demand V4 reference mark, but still left ZAMM unpinned and reverting;
+6e5928a3 was the first with ZAMM pinned by the deploy, on a tree cut before those landed. The 12-09 run
+had both together, and is the first record where ZAMM's ZAMM vault converts off the deploy's checkpoint.
+a24a3fee was the launch gate: the deploy's ZAMM kind-1 pin and the cold-reference handling in the
+vaults, on `main`; the launch was broadcast from `main` after it. The 12-15 run is the first since the
+launch: it reads ZAMM's pin back as the checkpoint of the exact pool `DeployMainnet` names and
+converts ZAMM's ZAMM vault off it, on the launched tree.
+
+Since the launch, the head of mainnet is no longer launch day (the deployer's nonce is spent and the
+registry addresses hold code), so the rehearsal forks the block before the launch's deploy block,
+which it reads from `contracts/deployments/mainnet-launch.json`; `--fork-block` names another. The
+live record at `contracts/deployments/mainnet.json` is held aside for the deploy step and put back.
 
 **Reference pools.** The acquirer-rotation run found that `DeployMainnet` pinned no reference pool, so every Uni and
 ZAMM vault's convert reverted `NoReferencePool()` until the Timelock pinned one; the run pinned
-CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's as it registers each target, and
-the 2026-12-06 and 2026-12-07 runs read every pin back and converts each launch Uni vault (step 9). ZAMM has no V3 pool; the deploy pins its ZAMM V0 pool through a
-checkpoint as a kind-1 reference, read back from `fork-rehearsal-2026-12-12/` on. MS2 launches
-unpinned; §7 says what its vaults can and cannot do.
+CULT's by hand. `DeployMainnet` now pins CULT's, SPX6900's and MOG's V3 pools and ZAMM's ZAMM pool as it registers
+each target, and the 2026-12-06 and 2026-12-07 runs read every pin back and convert each launch Uni
+vault (step 9). ZAMM has no V3 pool; the deploy pins its ZAMM V0 pool through a checkpoint as a kind-1
+reference. The `zamm-reference` run of 2026-12-07 is the first with ZAMM pinned, and converts its ZAMM
+vault too, as do the 2026-12-09 and 2026-12-15 runs; `fork-rehearsal-2026-12-12/` reads the pin back
+as well. MS2 has no pool the deploy can pin and launches unpinned; §7 says what its vaults can and
+cannot do.
 
 ## 4. Launch day
 
@@ -392,9 +407,11 @@ A Uni or ZAMM vault prices every swap it makes against the reference pool the al
 holds for its `(target, token)`: the buy in a convert, and the sale of the token fees its position
 earns. The floor is the pool's 30-minute TWAP less the vault's 5% deviation, so a sandwich cannot move
 it within a transaction. Without a pinned pool the vault reverts `NoReferencePool()` rather than swap
-unguarded. The registry accepts one kind of pool, a Uniswap V3 pool the canonical factory deployed for
-exactly `{token, WETH}` and that answers `observe` over the window. It checks origin, not depth.
-Depth is the pinning owner's judgement.
+unguarded. The registry accepts three kinds: a Uniswap V3 pool the canonical factory deployed for
+exactly `{token, WETH}` and that answers `observe` over the window (kind 0); a ZAMM pool against ETH,
+named by the `ZAMMReferenceCheckpoint` the registry's checkpoint factory deployed for it (kind 1); and a
+hookless V4 pool against another target's token (kind 2, below). It checks origin, not depth. Depth is
+the pinning owner's judgement.
 
 `DeployMainnet` pins these as it registers each target (`AlignmentTargetConfig.referencePool`, over
 `twapSeconds`, 1800s). They were measured on mainnet at block 26,572,060:
@@ -413,14 +430,20 @@ the pool off the market for most of 30 minutes and paying arbitrage the whole ti
 on the MOG converts that land in that window. Pin a deeper MOG pool (§7, pinning one later) if one
 appears.
 
-Neither MS2's nor ZAMM's market is a V3 pool:
+Neither ZAMM's market nor MS2's is a V3 pool:
 
 - **ZAMM** trades on the original ZAMM deployment's 1% pool, keyed through the Coins ledger (~3.2 ETH
   at block 26,572,060). A ZAMM pool keeps V2-style price accumulators (`price0CumulativeLast`,
   `price1CumulativeLast`), which give a TWAP as manipulation-resistant as V3's once a checkpoint at
-  least a window old is recorded. The deploy creates that checkpoint from ZAMM's known venue and pins
-  it as a kind-1 reference; every floor read records an observation on it.
-- **MS2**'s canonical market is the V4 CULT/MS2 1% / 200 pool, which has no hook (pool id
+  least a window old is recorded. **The deploy pins it**: it creates that pool's
+  `ZAMMReferenceCheckpoint` from ZAMM's known venue and pins it as a kind-1 reference over 30 minutes. A vault's convert pokes
+  the checkpoint, so no keeper is needed; the floor reads once the checkpoint is a window old, which the
+  24h Timelock handover alone guarantees before launch. To re-pin it later, to the same pool or another
+  ZAMM pool if ZAMM's market moves, use `PinZammReference.s.sol`: `createCheckpoint()` when the batch is
+  proposed, so the Timelock delay warms a new checkpoint before the pin lands, then `printPinBatch()`
+  for the Safe and `verify()` after execution. `ZAMM_REFERENCE_ZAMM`, `ZAMM_REFERENCE_FEE_OR_HOOK` and
+  `ZAMM_REFERENCE_BY_ERC20` name a pool other than the deploy's.
+- **MS2** is not pinned by the deploy. Its canonical market is the V4 CULT/MS2 1% / 200 pool, which has no hook (pool id
   `0xba85ae125f0da0e2c553db71525a16ba681b54ac9dce314c62b18f51ff197d33`); its ETH price is that pool's
   price times CULT's. V4 core keeps no price history, so the registry prices it as a V4 reference
   (kind 2): the pool's time-weighted price from `V4PriceCheckpoint`, which averages what callers have

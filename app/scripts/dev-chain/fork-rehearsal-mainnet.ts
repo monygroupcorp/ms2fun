@@ -19,8 +19,9 @@
  *      back with `verify()`, and the CULT Uni vault converting 0.05 ETH twice through it;
  *   9. the reference pools `DeployMainnet` pinned, read back off the registry for every launch target
  *      against the pools it names or, for a target with a ZAMM venue, the checkpoint the deploy
- *      created for it, and every launch Uni vault converting 0.05 ETH once: a pinned target's vault
- *      converts, and an unpinned one's reverts `NoReferencePool`, as the runbook says;
+ *      created for its ZAMM V0 pool, and every launch Uni vault converting 0.05 ETH once: a pinned
+ *      target's vault converts, and an unpinned one's reverts `NoReferencePool`, as the runbook says.
+ *      ZAMM, priced from its ZAMM V0 pool's checkpoint, has its ZAMM vault convert once as well;
  *  10. `ValidateMainnet`, the read-only check of the live deploy after launch: green on what the
  *      rehearsal leaves, and red on four forks each altered in one of the places it checks;
  *
@@ -42,10 +43,11 @@
  * dev channels raise it to 30000; a rehearsal that did would pass a contract mainnet refuses.
  *
  * Nothing in the working tree outside the record directory is left changed. `DeployMainnet` writes
- * `contracts/deployments/mainnet.json`, the live record's path, so the run refuses to start if that
- * file exists and moves what it writes into the record directory, stamped as a rehearsal. Forge's
- * broadcast logs go to an ignored cache directory, not `contracts/broadcast/`, where the live run's
- * logs will land.
+ * `contracts/deployments/mainnet.json`, the live record's path, so the run moves what it writes into
+ * the record directory, stamped as a rehearsal. The live record, once the launch has committed one
+ * there, is held in memory for the deploy step and put back as soon as the rehearsal's record is moved
+ * out, so a run on the launched tree leaves it as it found it. Forge's broadcast logs go to an ignored
+ * cache directory, not `contracts/broadcast/`, where the live run's logs land.
  *
  * Run (from `app/`; reads MAINNET_RPC_URL from the environment or the repo-root .env, never prints it):
  *
@@ -53,6 +55,11 @@
  *                               [--overwrite] [--keep-fork]
  *
  * `--name` appends `-<suffix>` to the record directory, for a second run on the same day.
+ *
+ * Since the launch, the head of mainnet is no longer launch day: the deployer's nonce is spent and the
+ * six registry addresses hold code, so the preflight fails there. When the launch record
+ * (`contracts/deployments/mainnet-launch.json`) names a `deployBlock` and no `--fork-block` is given,
+ * the run forks the block before it, the last block that was still launch day.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -127,7 +134,14 @@ const port = Number(option('port') ?? 8547)
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error(`--port ${port} is not a port`)
 const rpcUrl = `http://127.0.0.1:${port}`
-const forkBlock = option('fork-block')
+const LAUNCH_RECORD = resolve(contractsDir, 'deployments/mainnet-launch.json')
+/** The block before the launch's deploy block, if the launch record names one: the last launch-day block. */
+function blockBeforeTheLaunch(): string | undefined {
+  if (!existsSync(LAUNCH_RECORD)) return undefined
+  const launch = JSON.parse(readFileSync(LAUNCH_RECORD, 'utf8')) as { deployBlock?: string }
+  return launch.deployBlock ? String(BigInt(launch.deployBlock) - 1n) : undefined
+}
+const forkBlock = option('fork-block') ?? blockBeforeTheLaunch()
 const titheOn = !flag('no-tithe')
 const keepFork = flag('keep-fork')
 const date = new Date().toISOString().slice(0, 10)
@@ -619,56 +633,123 @@ async function rotateAcquirer(
 const registryAbi = parseAbi([
   'function getReferencePool(uint256 targetId, address token) view returns ((address pool, uint8 kind, uint32 twapWindow))',
 ])
-const zammCheckpointFactoryAbi = parseAbi([
-  'function isCheckpoint(address checkpoint) view returns (bool)',
+const checkpointFactoryAbi = parseAbi([
+  'function checkpointOf(address zamm, uint256 poolId) view returns (address)',
 ])
 const convertAbi = parseAbi([
   'function convertAndAddLiquidity(uint256 minOutTarget) returns (uint256)',
   'error NoReferencePool()',
 ])
+const zammVaultAbi = parseAbi([
+  'function convertAndAddLiquidity(uint256 minTokenOut, uint256 minEth, uint256 minToken) returns (uint256)',
+  'event LiquidityAdded(uint256 ethSwapped, uint256 tokenReceived, uint256 lpMinted)',
+])
 
-/**
- * The reference pools as `DeployMainnet` states them: every `<NAME>_TOKEN` constant, with the
- * `<NAME>_REFERENCE_POOL` beside it, or none for a token it leaves unpinned. A target whose config
- * names a ZAMM known venue is pinned by the deploy to a checkpoint on that pool, as kind 1.
- */
-function launchReferencePools(): {
-  name: string
-  token: Address
-  pool?: Address
-  zammVenue: boolean
-}[] {
-  const source = readFileSync(resolve(contractsDir, 'script/DeployMainnet.s.sol'), 'utf8')
+/** Every `address internal constant` a contracts source file names. */
+function addressConstants(path: string): Map<string, Address> {
+  const source = readFileSync(resolve(contractsDir, path), 'utf8')
   const constants = new Map<string, Address>()
   for (const m of source.matchAll(/address internal constant (\w+) = (0x[0-9a-fA-F]{40});/g))
     constants.set(m[1] as string, m[2] as Address)
-  const zammVenues = new Set<string>()
-  for (const m of source.matchAll(/AlignmentTargetConfig\(\{([\s\S]*?)\}\);/g)) {
-    const body = m[1] as string
-    const token = /token: (\w+)_TOKEN,/.exec(body)?.[1]
-    if (token && /VenueKind\.ZAMM(_V0)?\b/.test(body)) zammVenues.add(token)
-  }
+  return constants
+}
+
+type LaunchReference =
+  | { name: string; token: Address; via: 'v3'; pool: Address }
+  | { name: string; token: Address; via: 'zamm-v0'; zamm: Address; poolId: bigint }
+  | { name: string; token: Address; via: 'none' }
+
+/**
+ * The reference pools as `DeployMainnet` states them: every `<NAME>_TOKEN` constant, pinned to the
+ * `<NAME>_REFERENCE_POOL` beside it, or, where it names a `<NAME>_V0_FEE_OR_HOOK` instead, to the
+ * checkpoint of the token's ZAMM V0 pool against native ETH, keyed by its Coins entry; or to none.
+ */
+function launchReferencePools(): LaunchReference[] {
+  const constants = addressConstants('script/DeployMainnet.s.sol')
+  const mainnet = addressConstants('script/MainnetAddresses.sol')
+  const source = readFileSync(resolve(contractsDir, 'script/DeployMainnet.s.sol'), 'utf8')
+  const v0Fees = new Map<string, bigint>()
+  for (const m of source.matchAll(/uint256 internal constant (\w+)_V0_FEE_OR_HOOK = (\d+);/g))
+    v0Fees.set(m[1] as string, BigInt(m[2] as string))
   const targets = [...constants.keys()]
     .filter((k) => k.endsWith('_TOKEN'))
-    .map((k) => {
+    .map((k): LaunchReference => {
       const name = k.slice(0, -'_TOKEN'.length)
-      return {
-        name,
-        token: constants.get(k) as Address,
-        pool: constants.get(`${name}_REFERENCE_POOL`),
-        zammVenue: zammVenues.has(name),
-      }
+      const token = constants.get(k) as Address
+      const pool = constants.get(`${name}_REFERENCE_POOL`)
+      if (pool) return { name, token, via: 'v3', pool }
+      const fee = v0Fees.get(name)
+      if (fee === undefined) return { name, token, via: 'none' }
+      const coins = mainnet.get('COINS')
+      const zamm = mainnet.get('ZAMM_V0')
+      if (!coins || !zamm) throw new Error('MainnetAddresses names no COINS or ZAMM_V0')
+      // `ZAMMPoolKey` (id0, id1, token0, token1, feeOrHook): native ETH against the token's Coins entry.
+      const poolId = BigInt(
+        keccak256(
+          encodeAbiParameters(
+            [
+              { type: 'uint256' },
+              { type: 'uint256' },
+              { type: 'address' },
+              { type: 'address' },
+              { type: 'uint256' },
+            ],
+            [0n, BigInt(token), zeroAddress, coins, fee],
+          ),
+        ),
+      )
+      return { name, token, via: 'zamm-v0', zamm, poolId }
     })
   if (targets.length !== 5)
     throw new Error(`DeployMainnet names ${targets.length} launch tokens, the rehearsal expects 5`)
   return targets
 }
 
+/** The innermost revert a call raised, decoded against `abi`, or `undefined` if it succeeded. */
+async function revertOf(to: Address, data: Hex): Promise<string | undefined> {
+  try {
+    await publicClient.call({ account: EXECUTOR, to, data })
+    return undefined
+  } catch (err) {
+    // The revert data sits on the innermost error that carries it; anything else is a failure.
+    const raw =
+      err instanceof BaseError
+        ? err.walk((e) => typeof (e as { data?: unknown }).data === 'string')
+        : undefined
+    const data = (raw as { data?: Hex } | undefined)?.data
+    return data ? decodeErrorResult({ abi: convertAbi, data }).errorName : String(err)
+  }
+}
+
+/** Sends a vault's convert, gas estimated first, and returns the `LiquidityAdded` it emitted. */
+async function convertOnce(
+  step: string,
+  vault: Address,
+  data: Hex,
+  abi: typeof vaultAbi | typeof zammVaultAbi,
+) {
+  const estimate = await publicClient.estimateGas({ account: EXECUTOR, to: vault, data })
+  const receipt = await send(step, EXECUTOR, vault, data, 0n, (estimate * 3n) / 2n)
+  const added = receipt.logs
+    .filter((l) => l.address.toLowerCase() === vault.toLowerCase())
+    .flatMap((l) => {
+      try {
+        return [decodeEventLog({ abi, data: l.data, topics: l.topics })]
+      } catch {
+        return []
+      }
+    })
+    .find((e) => e.eventName === 'LiquidityAdded')
+  if (!added) throw new Error(`${step}: the convert emitted no LiquidityAdded`)
+  return { receipt, args: added.args as Record<string, bigint> }
+}
+
 /**
  * The reference pools are pinned by the deploy itself, so this reads each launch target's pin back off
  * the registry against the pool `DeployMainnet` names, then has every launch Uni vault take 0.05 ETH and
  * convert once. A pinned target's vault must buy and add liquidity; an unpinned one's convert must
- * revert `NoReferencePool`, the state the runbook says it launches in.
+ * revert `NoReferencePool`, the state the runbook says it launches in. A target priced from a ZAMM pool
+ * has its ZAMM vault convert once too, since that vault reads the same checkpoint.
  */
 async function referencePoolsAndConverts(record: DeployRecord) {
   const vaults = JSON.parse(record.vaults) as {
@@ -679,38 +760,37 @@ async function referencePoolsAndConverts(record: DeployRecord) {
   }[]
   const pins: Record<string, unknown>[] = []
   for (const t of launchReferencePools()) {
-    const uni = vaults.find(
-      (v) => v.type === 'UNIv4' && v.alignmentToken.toLowerCase() === t.token.toLowerCase(),
-    )
-    if (!uni) throw new Error(`the record has no ${t.name} Uni vault`)
+    const vaultOf = (type: string) => {
+      const v = vaults.find(
+        (v) => v.type === type && v.alignmentToken.toLowerCase() === t.token.toLowerCase(),
+      )
+      if (!v) throw new Error(`the record has no ${t.name} ${type} vault`)
+      return v
+    }
+    const uni = vaultOf('UNIv4')
     const ref = await publicClient.readContract({
       address: record.contracts.AlignmentRegistry,
       abi: registryAbi,
       functionName: 'getReferencePool',
       args: [BigInt(uni.targetId), t.token],
     })
-    if (t.zammVenue) {
-      // The deploy creates this checkpoint itself, so no constant names it: it must be kind 1 and one
-      // the deploy's own checkpoint factory made.
-      const made =
-        ref.pool !== zeroAddress &&
-        (await publicClient.readContract({
-          address: record.contracts.ZAMMReferenceCheckpointFactory as Address,
-          abi: zammCheckpointFactoryAbi,
-          functionName: 'isCheckpoint',
-          args: [ref.pool],
-        }))
-      if (ref.kind !== 1 || !made)
-        throw new Error(
-          `${t.name}: has a ZAMM venue, but the registry pins ${ref.pool} as kind ${ref.kind}, not a deploy checkpoint as kind 1`,
-        )
-    } else {
-      const expected = (t.pool ?? zeroAddress).toLowerCase()
-      if (ref.pool.toLowerCase() !== expected)
-        throw new Error(`${t.name}: the registry pins ${ref.pool}, DeployMainnet names ${expected}`)
-      if (t.pool && (ref.kind !== 0 || ref.twapWindow === 0))
-        throw new Error(`${t.name}: pinned as kind ${ref.kind} over ${ref.twapWindow}s`)
+    let expected: Address = zeroAddress
+    if (t.via === 'v3') expected = t.pool
+    if (t.via === 'zamm-v0') {
+      expected = await publicClient.readContract({
+        address: record.contracts.ZAMMReferenceCheckpointFactory,
+        abi: checkpointFactoryAbi,
+        functionName: 'checkpointOf',
+        args: [t.zamm, t.poolId],
+      })
+      if (expected === zeroAddress)
+        throw new Error(`${t.name}: the deploy created no checkpoint for its ZAMM V0 pool`)
     }
+    if (ref.pool.toLowerCase() !== expected.toLowerCase())
+      throw new Error(`${t.name}: the registry pins ${ref.pool}, DeployMainnet names ${expected}`)
+    const kind = t.via === 'zamm-v0' ? 1 : 0
+    if (t.via !== 'none' && (ref.kind !== kind || ref.twapWindow === 0))
+      throw new Error(`${t.name}: pinned as kind ${ref.kind} over ${ref.twapWindow}s`)
 
     await send(
       `reference pools: ${t.name} Uni vault, contribution`,
@@ -733,19 +813,8 @@ async function referencePoolsAndConverts(record: DeployRecord) {
       twapWindow: ref.twapWindow,
       uniVault: uni.address,
     }
-    if (!t.pool && !t.zammVenue) {
-      let reverted: string | undefined
-      try {
-        await publicClient.call({ account: EXECUTOR, to: uni.address, data: convertData })
-      } catch (err) {
-        // The revert data sits on the innermost error that carries it; anything else is a failure.
-        const raw =
-          err instanceof BaseError
-            ? err.walk((e) => typeof (e as { data?: unknown }).data === 'string')
-            : undefined
-        const data = (raw as { data?: Hex } | undefined)?.data
-        reverted = data ? decodeErrorResult({ abi: convertAbi, data }).errorName : String(err)
-      }
+    if (t.via === 'none') {
+      const reverted = await revertOf(uni.address, convertData)
       if (reverted !== 'NoReferencePool')
         throw new Error(
           `${t.name}: an unpinned vault's convert did not revert NoReferencePool (${reverted ?? 'it succeeded'})`,
@@ -754,54 +823,72 @@ async function referencePoolsAndConverts(record: DeployRecord) {
       console.log(
         `✓ ${t.name}: no reference pool pinned, and its Uni vault's convert reverts NoReferencePool`,
       )
-    } else {
-      const lpBefore = await publicClient.readContract({
-        address: uni.address,
-        abi: vaultAbi,
-        functionName: 'totalLPUnits',
-      })
-      const estimate = await publicClient.estimateGas({
-        account: EXECUTOR,
-        to: uni.address,
-        data: convertData,
-      })
-      const receipt = await send(
-        `reference pools: ${t.name} Uni vault, convert`,
-        EXECUTOR,
-        uni.address,
-        convertData,
-        0n,
-        (estimate * 3n) / 2n,
+      pins.push(pin)
+      continue
+    }
+
+    const lpBefore = await publicClient.readContract({
+      address: uni.address,
+      abi: vaultAbi,
+      functionName: 'totalLPUnits',
+    })
+    const { receipt, args } = await convertOnce(
+      `reference pools: ${t.name} Uni vault, convert`,
+      uni.address,
+      convertData,
+      vaultAbi,
+    )
+    if (args.tokenReceived === 0n) throw new Error(`${t.name}: the convert bought nothing`)
+    const lpAfter = await publicClient.readContract({
+      address: uni.address,
+      abi: vaultAbi,
+      functionName: 'totalLPUnits',
+    })
+    if (lpAfter <= lpBefore) throw new Error(`${t.name}: the vault's LP did not grow`)
+    pin.convert = {
+      contributionWei: ROTATION_CONVERT_ETH.toString(),
+      ethSwappedWei: String(args.ethSwapped),
+      tokenReceived: String(args.tokenReceived),
+      lpUnitsBefore: lpBefore.toString(),
+      lpUnitsAfter: lpAfter.toString(),
+      gasUsed: receipt.gasUsed.toString(),
+    }
+    console.log(
+      `✓ ${t.name}: reference pool ${ref.pool} pinned by the deploy, and its Uni vault converted once`,
+    )
+
+    if (t.via === 'zamm-v0') {
+      const zammVault = vaultOf('ZAMM')
+      await send(
+        `reference pools: ${t.name} ZAMM vault, contribution`,
+        BUYER,
+        zammVault.address,
+        '0x',
+        ROTATION_CONVERT_ETH,
       )
-      const added = receipt.logs
-        .filter((l) => l.address.toLowerCase() === uni.address.toLowerCase())
-        .flatMap((l) => {
-          try {
-            return [decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics })]
-          } catch {
-            return []
-          }
-        })
-        .find((e) => e.eventName === 'LiquidityAdded')
-      if (!added) throw new Error(`${t.name}: the convert emitted no LiquidityAdded`)
-      if (added.args.tokenReceived === 0n) throw new Error(`${t.name}: the convert bought nothing`)
-      const lpAfter = await publicClient.readContract({
-        address: uni.address,
-        abi: vaultAbi,
-        functionName: 'totalLPUnits',
-      })
-      if (lpAfter <= lpBefore) throw new Error(`${t.name}: the vault's LP did not grow`)
-      pin.convert = {
+      const zammConvert = await convertOnce(
+        `reference pools: ${t.name} ZAMM vault, convert`,
+        zammVault.address,
+        encodeFunctionData({
+          abi: zammVaultAbi,
+          functionName: 'convertAndAddLiquidity',
+          args: [1n, 0n, 0n],
+        }),
+        zammVaultAbi,
+      )
+      if (zammConvert.args.tokenReceived === 0n)
+        throw new Error(`${t.name}: the ZAMM vault's convert bought nothing`)
+      if (zammConvert.args.lpMinted === 0n)
+        throw new Error(`${t.name}: the ZAMM vault's convert minted no LP`)
+      pin.zammVault = zammVault.address
+      pin.zammConvert = {
         contributionWei: ROTATION_CONVERT_ETH.toString(),
-        ethSwappedWei: added.args.ethSwapped.toString(),
-        tokenReceived: added.args.tokenReceived.toString(),
-        lpUnitsBefore: lpBefore.toString(),
-        lpUnitsAfter: lpAfter.toString(),
-        gasUsed: receipt.gasUsed.toString(),
+        ethSwappedWei: String(zammConvert.args.ethSwapped),
+        tokenReceived: String(zammConvert.args.tokenReceived),
+        lpMinted: String(zammConvert.args.lpMinted),
+        gasUsed: zammConvert.receipt.gasUsed.toString(),
       }
-      console.log(
-        `✓ ${t.name}: reference pool ${ref.pool} pinned by the deploy, and its Uni vault converted once`,
-      )
+      console.log(`✓ ${t.name}: its ZAMM vault converted once off the same checkpoint`)
     }
     pins.push(pin)
   }
@@ -948,11 +1035,14 @@ async function validateDeploy(record: DeployRecord, timelock: Address) {
 }
 
 async function main(): Promise<void> {
-  if (existsSync(LIVE_RECORD)) {
-    throw new Error(
-      `${relative(repoRoot, LIVE_RECORD)} exists. It is the live record's path, and DeployMainnet would overwrite it; refusing.`,
-    )
+  // The live record, if the launch has committed one: `DeployMainnet` writes to its path, so it is
+  // lifted out for the deploy step and put back the moment the rehearsal's record is moved out, on
+  // every exit path.
+  const liveRecord = existsSync(LIVE_RECORD) ? readFileSync(LIVE_RECORD) : undefined
+  const restoreLiveRecord = () => {
+    if (liveRecord && !existsSync(LIVE_RECORD)) writeFileSync(LIVE_RECORD, liveRecord)
   }
+  process.on('exit', restoreLiveRecord)
   if (existsSync(recordDir) && !flag('overwrite')) {
     throw new Error(`${relative(repoRoot, recordDir)} exists; pass --overwrite to replace it`)
   }
@@ -1020,7 +1110,10 @@ async function main(): Promise<void> {
 
     // ── Preflight, as launch day's (Sepolia §3): nonce 0, the salt set unspent ──
     const nonce = await publicClient.getTransactionCount({ address: deployer })
-    if (nonce !== 0) throw new Error(`the deployer's mainnet nonce is ${nonce}, not 0`)
+    if (nonce !== 0)
+      throw new Error(
+        `the deployer's mainnet nonce is ${nonce}, not 0; since the launch, fork a block before its first transaction (--fork-block)`,
+      )
     const saltSource = readFileSync(resolve(contractsDir, 'script/SepoliaSalts.sol'), 'utf8')
     const registryAddrs = [...saltSource.matchAll(/=> (0x[0-9a-fA-F]{40})/g)].map(
       (m) => m[1] as Address,
@@ -1040,6 +1133,7 @@ async function main(): Promise<void> {
     )
 
     // ── 1. DeployMainnet ──
+    if (liveRecord) rmSync(LIVE_RECORD)
     try {
       broadcast('script/DeployMainnet.s.sol', deployer)
     } finally {
@@ -1055,6 +1149,8 @@ async function main(): Promise<void> {
           `✓ moved the deploy record to ${relative(repoRoot, recordDir)}/mainnet.json, stamped`,
         )
       }
+      restoreLiveRecord()
+      if (liveRecord) console.log('✓ put the live record back where the deploy wrote')
     }
     ledger('DeployMainnet', broadcastLog('DeployMainnet.s.sol'))
     deployRecord = JSON.parse(
