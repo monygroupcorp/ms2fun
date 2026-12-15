@@ -846,6 +846,18 @@
           "do": "add the second address as a collaborator, edit the set from that address, then revoke it from the first",
           "expect": "the collaborator can edit while allowed and cannot once revoked; the curator cannot add or revoke itself — the app refuses with 'you are the curator' rather than sending the call",
           "blocking": false
+        },
+        {
+          "id": "B-28",
+          "title": "harvest a ZAMM liquidity vault, cold and warm",
+          "route": "/vault/:address",
+          "calls": [
+            "zammHarvestAbi.harvest"
+          ],
+          "given": "a ZAMM liquidity vault reached from /vaults, walked once while its price reference is still unpinned (the Harvest panel's button disabled, same warm-up state B-21's conversion wait reads) and once after the reference has warmed",
+          "do": "press harvest fees in both states, then open Your position and claim",
+          "expect": "harvest is permissionless and pays its caller nothing; pressed with nothing accrued it no-ops rather than reverting. While the reference is cold, it marks the pool and pays only the ETH side, leaving the token side in the vault for a later harvest, which the panel's own note states before the press. Afterward, the claim in B-21 has fresh fees crystallized to pay out",
+          "blocking": true
         }
       ]
     },
