@@ -13,6 +13,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { BenefactorPosition, parseAddressList } from './BenefactorPosition'
+import type { SweepReference } from './useV4Reference'
 
 type Result = { status: 'success'; result: unknown } | { status: 'failure' }
 
@@ -267,6 +268,61 @@ test('claiming for nobody is not offered', () => {
   position()
   render(<BenefactorPosition vault={VAULT} isEndowment={false} />)
   expect(screen.getByTestId('vault-position-claim-for-btn')).toBeDisabled()
+})
+
+const T0 = 1_700_000_000
+const CHECKPOINT = '0xcccccccccccccccccccccccccccccccccccccccc' as const
+const POOL = `0x${'ba'.repeat(32)}` as const
+
+function coldV4(): SweepReference {
+  return {
+    kind: 'v4',
+    checkpoint: CHECKPOINT,
+    poolId: POOL,
+    twapWindow: 1800,
+    readyNow: false,
+    records: [],
+  }
+}
+
+test('a Uni claim against a cold V4 reference says the token side is waiting on warm-up', () => {
+  mockAccount.mockReturnValue({ address: WALLET })
+  position()
+  render(
+    <BenefactorPosition vault={VAULT} isEndowment={false} isUniV4 reference={coldV4()} now={T0} />,
+  )
+  expect(screen.getByTestId('vault-reference-warmup-notice')).toHaveTextContent(
+    /token side stays in the vault/,
+  )
+})
+
+test('off a Uni vault, the same cold reference says nothing — the notice is Uni-only', () => {
+  mockAccount.mockReturnValue({ address: WALLET })
+  position()
+  render(<BenefactorPosition vault={VAULT} isEndowment={false} reference={coldV4()} now={T0} />)
+  expect(screen.queryByTestId('vault-reference-warmup-notice')).not.toBeInTheDocument()
+})
+
+test('a Uni vault with a warm reference has nothing to explain', () => {
+  mockAccount.mockReturnValue({ address: WALLET })
+  position()
+  render(
+    <BenefactorPosition
+      vault={VAULT}
+      isEndowment={false}
+      isUniV4
+      reference={{
+        kind: 'v4',
+        checkpoint: CHECKPOINT,
+        poolId: POOL,
+        twapWindow: 1800,
+        readyNow: true,
+        records: [],
+      }}
+      now={T0}
+    />,
+  )
+  expect(screen.queryByTestId('vault-reference-warmup-notice')).not.toBeInTheDocument()
 })
 
 test('the address list takes commas, spaces and newlines, and drops what is not an address', () => {

@@ -16,11 +16,14 @@ import { formatEther } from 'viem'
 import { truncateAddress } from '../lib/format'
 import { useAllCollections } from '../lib/discovery'
 import { useVaultOverview, vaultFamilyLabel } from '../components/vault/useVaultOverview'
+import { useV4Reference } from '../components/vault/useV4Reference'
+import { useChainNow } from '../lib/time/useChainNow'
 import { communityCutSentence } from '../lib/vaults/alignmentWording'
 import { CommunityPayoutPanel } from '../components/vault/CommunityPayoutPanel'
 import { VaultDeliveries } from '../components/vault/VaultDeliveries'
 import { BenefactorPosition } from '../components/vault/BenefactorPosition'
 import { VaultSweepPanel } from '../components/vault/VaultSweepPanel'
+import { VaultHarvestPanel } from '../components/vault/VaultHarvestPanel'
 import { useCollectionMetadata } from '../components/useCollectionMetadata'
 import { IpfsImage } from '../components/ui/IpfsImage'
 import { MessageFeed } from '../components/MessageFeed'
@@ -73,6 +76,10 @@ export function VaultPage() {
   const vault = toAddress(params.address)
 
   const overview = useVaultOverview(vault)
+  // Shared by BenefactorPosition's claim notice and VaultHarvestPanel's harvest notice — both explain
+  // the same checkpoint state VaultSweepPanel's sweep already walks for this vault.
+  const { reference, refetch: refetchReference } = useV4Reference(vault, vault !== undefined)
+  const now = Number(useChainNow())
   const { data: collections } = useAllCollections(vault ? { vault } : undefined)
   // Every message in this feed is posted to the vault's own channel, so the one address it needs to
   // recognise as a vault is known here — no collections-wide vault index required.
@@ -137,7 +144,13 @@ export function VaultPage() {
 
           {/* The connected wallet's own stake, and the claim/delegate calls that act on it. Every
               figure above this point is the vault's; these are the reader's. */}
-          <BenefactorPosition vault={vault} isEndowment={overview.isEndowment} />
+          <BenefactorPosition
+            vault={vault}
+            isEndowment={overview.isEndowment}
+            isUniV4={overview.vaultType === 'UniswapV4LP'}
+            reference={reference}
+            now={now}
+          />
 
           {/* The vault's pending ETH and the permissionless sweep that converts it (Uni V4 only),
               including the guided warm-up a V4-priced reference needs. */}
@@ -145,6 +158,17 @@ export function VaultPage() {
             vault={vault}
             isUniV4={overview.vaultType === 'UniswapV4LP'}
             vaultName={title}
+          />
+
+          {/* The permissionless harvest that crystallizes LP fee growth (ZAMM only) — the equivalent
+              of the Uni claim's own fresh-collect, surfaced on its own since ZAMM's claimFees does
+              not call it. */}
+          <VaultHarvestPanel
+            vault={vault}
+            isZammLP={overview.vaultType === 'ZAMMLP'}
+            reference={reference}
+            now={now}
+            onHarvested={refetchReference}
           />
 
           {/* The protocol's 1%, accrued here and not yet pushed to its treasury (liquidity only). */}
