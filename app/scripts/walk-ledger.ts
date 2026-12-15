@@ -43,6 +43,7 @@ import * as generated from '../src/generated/contracts'
 import { lpVaultAbi } from '../src/lib/vaults/lpVaultAbi'
 import { communityPayoutAbi } from '../src/lib/vaults/communityPayoutAbi'
 import { benefactorPositionAbi } from '../src/lib/vaults/benefactorPositionAbi'
+import { vaultSweepAbi } from '../src/lib/vaults/vaultSweepAbi'
 import { anvilRpcUrl } from './dev-chain/anvil-port'
 // @ts-expect-error -- plain ESM tool module, no declarations
 import { writeSurface } from '../../tools/lib/walk-surface.mjs'
@@ -68,6 +69,7 @@ const abis: Record<string, Abi> = {
   lpVaultAbi: lpVaultAbi as Abi,
   communityPayoutAbi: communityPayoutAbi as Abi,
   benefactorPositionAbi: benefactorPositionAbi as Abi,
+  vaultSweepAbi: vaultSweepAbi as Abi,
 }
 
 /** The instance ABI each deployed factory makes. */
