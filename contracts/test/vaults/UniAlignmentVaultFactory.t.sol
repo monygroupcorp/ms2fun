@@ -9,6 +9,7 @@ import { IAlignmentRegistry } from "../../src/master/interfaces/IAlignmentRegist
 import { MockZRouter } from "../mocks/MockZRouter.sol";
 import { MockVaultPriceValidator } from "../mocks/MockVaultPriceValidator.sol";
 import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
+import { MockMasterRegistry } from "../mocks/MockMasterRegistry.sol";
 import { MockEXECToken } from "../mocks/MockEXECToken.sol";
 import { CREATEX } from "../../src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
@@ -65,6 +66,7 @@ contract UniAlignmentVaultFactoryTest is Test {
             TREASURY,
             IVaultPriceValidator(address(mockPriceValidator)),
             IAlignmentRegistry(address(mockRegistry)),
+            address(new MockMasterRegistry()),
             address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
@@ -281,6 +283,7 @@ contract UniAlignmentVaultFactoryTest is Test {
             TREASURY,
             IVaultPriceValidator(address(mockPriceValidator)),
             IAlignmentRegistry(address(mockRegistry)),
+            address(new MockMasterRegistry()),
             address(new RouteAcquirer(address(mockZRouter), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
     }
@@ -305,9 +308,18 @@ contract UniAlignmentVaultFactoryTest is Test {
         factory.setDefaultAcquirer(newAcq);
 
         assertEq(factory.defaultAcquirer(), newAcq);
+        // A second vault needs its own target: the factory keeps one vault per (target, token).
+        mockRegistry.setTargetActive(2, true);
+        mockRegistry.setTokenInTarget(2, address(alignmentToken), true);
         assertEq(address(UniAlignmentVault(payable(before)).acquirer()), oldAcq, "existing vault keeps its acquirer");
         assertEq(
-            address(UniAlignmentVault(payable(_deploy())).acquirer()),
+            address(
+                UniAlignmentVault(
+                        payable(factory.deployVault(
+                                _nextSalt(), address(alignmentToken), 2, IVaultPriceValidator(address(0))
+                            ))
+                    ).acquirer()
+            ),
             newAcq,
             "vault deployed after gets the new default"
         );

@@ -8,7 +8,10 @@ import { IComponentRegistry } from "./interfaces/IComponentRegistry.sol";
  * @title ComponentRegistry
  * @notice Protocol-level registry for owner-approved, user-selectable singleton contracts.
  * @dev Note:
- *      - Factories check a user's selection with {isApprovedForTag} at instance creation.
+ *      - Factories check a user's selection with {isApprovedForTag} at instance creation, tag-scoped
+ *        per component slot (gating, liquidity deployer, dynamic pricing, staking, alignment hook,
+ *        resolver, overlay, tier; see FeatureUtils), so a right-approved component cannot fill the
+ *        wrong slot. {isApprovedComponent} is the untagged, coarser read; no factory calls it.
  *      - UUPS upgradeable; the owner is the protocol Safe through a Timelock.
  *      - Revocation blocks new instance creation only; existing instances are unaffected.
  */

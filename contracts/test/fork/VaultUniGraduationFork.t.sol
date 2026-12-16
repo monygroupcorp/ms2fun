@@ -8,6 +8,7 @@ import { UniswapVaultPriceValidator } from "src/peripherals/UniswapVaultPriceVal
 import { IVaultPriceValidator } from "src/interfaces/IVaultPriceValidator.sol";
 import { zRouter } from "src/peripherals/zRouter.sol";
 import { MockAlignmentRegistry } from "../mocks/MockAlignmentRegistry.sol";
+import { MockMasterRegistry } from "../mocks/MockMasterRegistry.sol";
 import { IAlignmentRegistry } from "src/master/interfaces/IAlignmentRegistry.sol";
 import { CREATEX } from "src/shared/CreateXConstants.sol";
 import { CREATEX_BYTECODE } from "createx-forge/script/CreateX.d.sol";
@@ -89,6 +90,7 @@ contract VaultUniGraduationForkTest is ForkTestBase {
 
         // Deploy the vault through the real factory (matches DeployCore) and wire the pool key the way
         // DeployCore now does — via the factory (the factory owns the vault).
+        MockMasterRegistry masterRegistry = new MockMasterRegistry();
         UniAlignmentVaultFactory factory = new UniAlignmentVaultFactory(
             WETH,
             UNISWAP_V4_POOL_MANAGER,
@@ -98,6 +100,7 @@ contract VaultUniGraduationForkTest is ForkTestBase {
             TREASURY,
             IVaultPriceValidator(address(priceValidator)),
             IAlignmentRegistry(address(registry)),
+            address(masterRegistry),
             address(new RouteAcquirer(address(router), address(0), new RouteAcquirer.KnownVenue[](0)))
         );
         vault = UniAlignmentVault(

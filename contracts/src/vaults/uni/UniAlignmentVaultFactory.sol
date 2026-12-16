@@ -4,6 +4,8 @@ pragma solidity ^0.8.20;
 import { UniAlignmentVault } from "./UniAlignmentVault.sol";
 import { IVaultPriceValidator } from "../../interfaces/IVaultPriceValidator.sol";
 import { IAlignmentRegistry } from "../../master/interfaces/IAlignmentRegistry.sol";
+import { IFactory } from "../../interfaces/IFactory.sol";
+import { IMasterRegistry } from "../../master/interfaces/IMasterRegistry.sol";
 import { PoolKey } from "v4-core/types/PoolKey.sol";
 import { CreateXSalt, ICreateX, CREATEX } from "../../shared/CreateXConstants.sol";
 import { SafeOwnable } from "../../shared/SafeOwnable.sol";
@@ -15,10 +17,18 @@ import { SafeOwnable } from "../../shared/SafeOwnable.sol";
 ///        through this factory's owner-only passthroughs.
 ///      - Vault creation is owner-only: a vault binds to an alignment target and takes a caller-supplied
 ///        price validator, so creating one is a protocol act.
-contract UniAlignmentVaultFactory is SafeOwnable {
+///      - Each vault self-registers in the MasterRegistry under a name derived on chain and a hardcoded
+///        metadata URI; neither is caller-supplied, so the roster cannot be used for phishing.
+///      - The factory MUST be an active `IFactory` in the MasterRegistry to register vaults.
+contract UniAlignmentVaultFactory is SafeOwnable, IFactory {
+    /// @dev Metadata URI of every self-registered vault.
+    string constant METADATA_URI = "https://ms2.fun";
+
     address public immutable vaultImplementation;
     IVaultPriceValidator public immutable defaultPriceValidator;
     IAlignmentRegistry public immutable alignmentRegistry;
+    /// @notice The registry each deployed vault self-registers in.
+    address public immutable masterRegistry;
 
     address public immutable weth;
     address public immutable poolManager;
@@ -33,10 +43,16 @@ contract UniAlignmentVaultFactory is SafeOwnable {
     ///         rotates it with `setDefaultAcquirer`, and existing vaults with `setVaultAcquirer`.
     address public defaultAcquirer;
 
+    /// @dev The canonical vault per `keccak256(abi.encode(alignmentTargetId, alignmentToken))`. The
+    ///      registry dedups on vault address only, so this is what stops roster spam.
+    mapping(bytes32 => address) public canonicalVault;
+
     event VaultDeployed(address indexed vault, address indexed alignmentToken);
     event DefaultAcquirerUpdated(address indexed acquirer);
 
     error InvalidAddress();
+    /// @dev A vault for this `(targetId, token)` already exists.
+    error VaultAlreadyExists();
 
     constructor(
         // slither-disable-next-line missing-zero-check
@@ -50,6 +66,8 @@ contract UniAlignmentVaultFactory is SafeOwnable {
         address _protocolTreasury,
         IVaultPriceValidator _defaultPriceValidator,
         IAlignmentRegistry _alignmentRegistry,
+        // slither-disable-next-line missing-zero-check
+        address _masterRegistry,
         address _defaultAcquirer
     ) {
         if (_defaultAcquirer == address(0)) revert InvalidAddress();
@@ -62,8 +80,27 @@ contract UniAlignmentVaultFactory is SafeOwnable {
         protocolTreasury = _protocolTreasury;
         defaultPriceValidator = _defaultPriceValidator;
         alignmentRegistry = _alignmentRegistry;
+        masterRegistry = _masterRegistry;
         defaultAcquirer = _defaultAcquirer;
         vaultImplementation = address(new UniAlignmentVault());
+    }
+
+    // ==== IFactory ====
+    // A vault factory contributes no wizard component-steps, so its feature sets are empty.
+
+    /// @inheritdoc IFactory
+    function protocol() external view returns (address) {
+        return owner();
+    }
+
+    /// @inheritdoc IFactory
+    function features() external pure returns (bytes32[] memory) {
+        return new bytes32[](0);
+    }
+
+    /// @inheritdoc IFactory
+    function requiredFeatures() external pure returns (bytes32[] memory) {
+        return new bytes32[](0);
     }
 
     /// @notice Set the V4 pool key on a vault deployed by this factory.
@@ -114,6 +151,10 @@ contract UniAlignmentVaultFactory is SafeOwnable {
         uint256 alignmentTargetId,
         IVaultPriceValidator priceValidator
     ) external onlyOwner returns (address vault) {
+        // One canonical vault per (target, token); the registry dedups on vault address only.
+        bytes32 dedupKey = keccak256(abi.encode(alignmentTargetId, alignmentToken));
+        if (canonicalVault[dedupKey] != address(0)) revert VaultAlreadyExists();
+
         bytes memory proxyCreationCode = abi.encodePacked(
             hex"3d602d80600a3d3981f3363d3d373d3d3d363d73", vaultImplementation, hex"5af43d82803e903d91602b57fd5bf3"
         );
@@ -140,6 +181,15 @@ contract UniAlignmentVaultFactory is SafeOwnable {
 
         // The factory is the vault owner, so it wires the acquirer after initialize.
         UniAlignmentVault(payable(vault)).setAcquirer(defaultAcquirer);
+
+        canonicalVault[dedupKey] = vault;
+
+        // Self-register in the MasterRegistry with an on-chain-derived name (never caller-supplied) and
+        // the factory-hardcoded metadataURI, the same pattern as AlignmentEndowmentVaultFactory. Requires
+        // this factory to be an active IFactory in the MasterRegistry (see MasterRegistryV1.registerVault).
+        string memory derivedName =
+            string.concat(alignmentRegistry.getAlignmentTarget(alignmentTargetId).title, " Uniswap LP Vault");
+        IMasterRegistry(masterRegistry).registerVault(vault, msg.sender, derivedName, METADATA_URI, alignmentTargetId);
 
         emit VaultDeployed(vault, alignmentToken);
     }
