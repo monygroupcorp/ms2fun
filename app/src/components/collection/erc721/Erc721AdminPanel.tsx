@@ -29,6 +29,9 @@ import { useOwnerGate } from '../../ui/useOwnerGate'
 import { useTxAction } from '../../ui/useTxAction'
 import { useCollectionChainId } from '../useCollectionChain'
 import { useClaimVaultFeesGate } from '../useClaimVaultFeesGate'
+import { artHostBase } from '../../../lib/art/hostClient'
+import { ArtUploadPanel } from '../../wizard/ArtUploadPanel'
+import { ImageSourceInput } from '../../wizard/ImageSourceInput'
 import {
   useReadErc721AuctionInstanceAgentDelegationEnabled,
   useReadErc721AuctionInstancePendingVaultCut,
@@ -58,6 +61,7 @@ export function Erc721AdminPanel({ instance }: { instance: `0x${string}` }) {
 
 function QueuePieceRow({ instance }: { instance: `0x${string}` }) {
   const chainId = useCollectionChainId()
+  const artHost = artHostBase()
   const [tokenURI, setTokenURI] = useState('')
   const [minBid, setMinBid] = useState('')
   const tx = useTxAction({
@@ -89,16 +93,20 @@ function QueuePieceRow({ instance }: { instance: `0x${string}` }) {
       hint="add a new auction piece — the min bid is your creator deposit; auto-starts if the line is idle"
     >
       <div className={formStyles.queueForm}>
-        <input
-          className={formStyles.uriInput}
-          type="text"
+        <ImageSourceInput
+          id="erc721-queue-uri"
+          label="Piece token URI"
           value={tokenURI}
-          onChange={(e) => setTokenURI(e.target.value)}
-          placeholder="tokenURI — data: or ipfs:// piece metadata"
-          disabled={tx.isBusy}
-          aria-label="piece token URI"
-          data-testid="erc721-queue-uri"
+          onChange={setTokenURI}
+          help="data: or ipfs:// piece metadata — or upload your art below and deploy before it's pinned."
         />
+        {artHost !== null && (
+          <ArtUploadPanel
+            host={artHost}
+            supply="1"
+            onUploaded={(base) => setTokenURI(`${base}1`)}
+          />
+        )}
         <AmountField
           value={minBid}
           onChange={setMinBid}
