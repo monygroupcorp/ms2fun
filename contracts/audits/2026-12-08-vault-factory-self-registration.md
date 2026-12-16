@@ -14,7 +14,7 @@ diff and settled by a Foundry test against the real `MasterRegistryV1` and `Alig
 (the factories' own unit tests use `MockMasterRegistry`, so none of them reach the registry's checks).
 A finding counts only if its proof holds on `0876a256`. Trust levels are those of the 2026-09-17
 audit (section 1.2): the factory owner (the Timelock) and the registry owner are trusted.
-**Fixes:** L-1 is fixed in `src/master/MasterRegistryV1.sol`. I-1 and I-2 are fixed by ruling
+**Fixes:** L-1 is fixed in `src/master/MasterRegistryV1.sol`. I-1 and I-2 are fixed in code too
 (2026-12-08: fix I-1 and I-2). Both depend on `0876a256`, so this branch merges it in and carries the
 fixes on top. I-3 is a pre-launch step, not a code change, and stays open.
 
