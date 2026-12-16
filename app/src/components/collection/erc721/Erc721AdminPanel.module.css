@@ -8,16 +8,6 @@
   width: 100%;
 }
 
-.uriInput {
-  font-family: var(--font-mono);
-  padding: var(--padding-sm);
-  border: 1px solid var(--border-secondary);
-  background: transparent;
-  color: var(--text-primary);
-  min-width: 0;
-  width: 100%;
-}
-
 .addrInput {
   font-family: var(--font-mono);
   padding: var(--padding-sm);
