@@ -9,6 +9,9 @@ import {
 } from './erc1155/editionDraft'
 import { useCollectionChainId } from './useCollectionChain'
 import { epochFromLocalInput, localInputFromEpoch } from '../../lib/time/scheduleInput'
+import { artHostBase } from '../../lib/art/hostClient'
+import { ArtUploadPanel } from '../wizard/ArtUploadPanel'
+import { ImageSourceInput } from '../wizard/ImageSourceInput'
 import styles from './AddEditionForm.module.css'
 
 export interface AddEditionFormProps {
@@ -26,6 +29,7 @@ type FormState = EditionDraft
 
 export function AddEditionForm({ instance, onAdded }: AddEditionFormProps) {
   const chainId = useCollectionChainId()
+  const artHost = artHostBase()
   const [form, setForm] = useState<FormState>(emptyEditionDraft)
   const [clientError, setClientError] = useState<string | null>(null)
 
@@ -201,18 +205,20 @@ export function AddEditionForm({ instance, onAdded }: AddEditionFormProps) {
       )}
 
       <div className={styles.field}>
-        <label className={styles.label} htmlFor="aef-metadata">
-          Metadata URI
-        </label>
-        <input
+        <ImageSourceInput
           id="aef-metadata"
-          className={styles.input}
-          type="text"
+          label="Metadata URI"
           value={form.metadataURI}
-          onChange={(e) => set('metadataURI', e.target.value)}
-          placeholder="ipfs://, ar://, https://, or data:"
-          disabled={isBusy}
+          onChange={(v) => set('metadataURI', v)}
+          help="Paste a link — ipfs://, ar://, https://, or data: — or upload your art below and deploy before it's pinned."
         />
+        {artHost !== null && (
+          <ArtUploadPanel
+            host={artHost}
+            supply="1"
+            onUploaded={(base) => set('metadataURI', `${base}1`)}
+          />
+        )}
       </div>
 
       <div className={styles.field}>
